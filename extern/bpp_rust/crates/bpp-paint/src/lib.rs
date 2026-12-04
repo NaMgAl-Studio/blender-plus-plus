@@ -1,7 +1,8 @@
 //! Paint/bake model boundary informed by TextureCraft's `paint`, `bake`, `texel`, `geom`,
-//! and `formats` crates; use selected `ui-egui` panels only for new studio tools. Keep
-//! Blender's native editors and painting workflows intact, and adapt GPU work to Blender's
-//! Vulkan context. Preserve MIT/Apache notices and strip ArtCraft names, marks, and assets.
+//! and `formats` crates; selected `ui-egui` panels serve new studio tools only. Planned
+//! cooked outputs stream directly into Blender `Image` (`ImBuf`) datablocks and Principled
+//! BSDF sockets using Blender's Vulkan context. Keep native editors intact; preserve
+//! MIT/Apache notices and strip ArtCraft names, marks, and assets.
 
 use bpp_ffi::{ImageHandle, ObjectHandle};
 

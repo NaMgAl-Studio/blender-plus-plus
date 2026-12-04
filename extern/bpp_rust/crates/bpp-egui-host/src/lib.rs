@@ -1,8 +1,8 @@
-//! Embeds `egui` regions for Blender++ studio tools; Blender's native editors and `bl_ui`
-//! remain intact. The audited UI references are selected `ui-egui` widgets from FilmCraft,
-//! TextureCraft, and MaterialCraft, not their `eframe` shells. Use Blender-owned Vulkan
-//! handles rather than constructing a standalone `wgpu::Device`; any adapted MIT/Apache
-//! code must retain notices and omit ArtCraft branding.
+//! Planned host draws studio-tool regions into Blender's active Vulkan swapchain/command
+//! buffer through `egui-ash` or `egui-wgpu`, sharing Blender's `VkDevice` and `VkQueue`.
+//! It must not create another device, queue, swapchain, or frame loop; native `bl_ui` panels
+//! and editors remain intact. Audited upstreams contribute selected `ui-egui` widgets only,
+//! not their `eframe` shells. Preserve MIT/Apache notices and omit ArtCraft branding.
 
 use bpp_ffi::BlenderHandle;
 

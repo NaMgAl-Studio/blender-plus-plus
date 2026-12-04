@@ -1,7 +1,8 @@
-//! Runtime boundary for the native Steam Audio SDK and Audaspace hooks; Steam Audio has no
-//! audited Rust crate or `egui` panel to port. Keep Blender's native UI and audio ownership
-//! intact, load the optional SDK at runtime, and preserve Apache, third-party, and trademark
-//! notices without bundling unreviewed binaries or implying Valve endorsement.
+//! Runtime boundary for Steam Audio (`libphonon.so`) and Audaspace hooks; there is no audited
+//! Rust crate or UI panel to port. Planned `Dialogue`, `Foley`, `SFX`, `Score`, and `Ambience`
+//! role/subrole tags annotate VSE strips and `Speaker` objects; listener/source transforms
+//! sync to Dōri's spatial mixer over the bridge. Keep Blender's native audio ownership,
+//! load the SDK optionally, and preserve Apache/third-party/trademark notices.
 
 use bpp_ffi::SpeakerHandle;
 use libloading::Library;

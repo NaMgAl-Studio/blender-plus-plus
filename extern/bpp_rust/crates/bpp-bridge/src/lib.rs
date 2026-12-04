@@ -1,7 +1,9 @@
-//! Bounded IPC framing for transport, marker, audio-role, and stem synchronization; no
-//! counterpart exists in the five audited `_refs` workspaces. Exposes lightweight controls
-//! only in new studio-tool regions while Blender's native UI remains intact. No upstream
-//! brand assets or app shell are included; preserve notices for any future adapted code.
+//! Planned Blender↔Dōri round-trip exports `.fcpxml` plus a timecode-burned proxy; Dōri groups
+//! Tracks/Buses by Audio Role, locks the proxy to its Global Video Track with cut markers, and
+//! returns SMPTE-timestamped BWF stems for timeline placement. Sync playhead frame/timecode,
+//! loop ranges, scene markers, and Steam Audio listener/source transforms over
+//! `/tmp/douri_blender.sock`. Keep IPC bounded/versioned and socket I/O off audio callbacks;
+//! expose controls only in new studio regions, preserving native Blender UI and license notices.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;

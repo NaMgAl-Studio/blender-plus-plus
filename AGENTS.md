@@ -40,6 +40,54 @@ These regions augment Blender; they are not replacements for its existing panels
 - Preserve Blender's existing render-thread and job-system boundaries. Do not perform UI,
   filesystem, or blocking work in render/audio loops.
 
+## Planned Vulkan, render, and datablock integration
+
+The following are design targets, not features implemented by the current Rust scaffold. Keep
+the native Blender UI and rendering paths intact while these adapters are developed.
+
+- `bpp-egui-host` should render studio-tool overlays into Blender's active Vulkan swapchain
+  using Blender's command buffer and shared `VkDevice`/`VkQueue` through `egui-ash` or
+  `egui-wgpu`. Do not create a second Vulkan device, queue, swapchain, or frame loop. Native
+  `scripts/startup/bl_ui/` panels, the 3D Viewport, Outliner, Properties, and Node Editors
+  remain available.
+- `bpp-paint` and `bpp-matgraph` should stream completed GPU outputs into Blender-owned
+  `Image`/`ImBuf` datablocks and Principled BSDF sockets. Route data changes through the
+  versioned FFI and RNA/Depsgraph update path; do not make Rust the owner of Blender data.
+- **EEVEE / FSR 4.1 target:** under `source/blender/draw/engines/eevee/`, scale internal
+  `RenderBuffers` (`color_tx`, `depth_tx`, `vector_tx`) to a preset in the 0.50–0.67 range.
+  Add Halton(2, 3) sub-pixel jitter in `Camera::sync` / `View::sync`; pass sampled-usage
+  `VkImage` handles to `ffxDispatch` before the viewport blit, avoiding CPU readback or
+  memory copies. Use `VK_IMAGE_USAGE_SAMPLED_BIT` images and preserve Vulkan barriers and
+  frame ownership.
+- **Cycles / HIP and Temporal-OIDN target:** under `intern/cycles/device/hip/`, run the
+  motion-reprojection EMA pre-filter at scaled resolution using `PASS_MOTION` and `PASS_DEPTH`
+  with YCoCg variance clamping, then denoise with `OIDNDenoiserHIP`. The proposed external
+  memory path shares Color, Depth, MotionVectors, and UpscaledOutput images through
+  `vkGetMemoryFdKHR`, `hipImportExternalMemory`, and `hipImportExternalSemaphore` using
+  `OPAQUE_FD`, then dispatches FSR 4.1 in place. Validate allocation compatibility, ownership,
+  synchronization, and supported HIP/Vulkan platforms before enabling this path.
+
+## Planned Dōri-matched theme
+
+`bpp-theme` exports Dōri's palette (`#6d9ac7`, `#1269cc`, `#51eefc`, `#ffffff`,
+`#303030`), sharp-edged monochrome panel borders, zero-transparency panels, and custom
+rotary-knob/phosphor-scope metrics into both `egui::Visuals` and Blender's generated XML at
+`scripts/presets/interface_theme/Douri_Default.xml`. Integrate the default under
+`release/datafiles/colormanagement/` and bake its defaults into `userdef_default_theme.c`.
+This styles, rather than replaces, Blender's native UI.
+
+## Planned Blender ↔ Dōri audio and IPC
+
+- Add Audio Role/Subrole tags (`Dialogue`, `Foley`, `SFX`, `Score`, `Ambience`) to VSE audio
+  strips and 3D `Speaker` objects.
+- `bpp-bridge` should export `.fcpxml` plus a timecode-burned proxy reference video. Dōri
+  groups Tracks/Buses by role, locks the proxy to its Global Video Track with cut markers,
+  and exports SMPTE-timestamped BWF stems that snap back onto Blender's timeline.
+- Synchronize transport frame/timecode, loop ranges, scene markers, and live Steam Audio
+  listener/source transforms to Dōri's spatial mixer over `/tmp/douri_blender.sock`.
+- Keep IPC versioned and bounded. Audio callbacks must not perform socket I/O, allocate,
+  block, or take unbounded locks; marshal state through a non-real-time worker.
+
 ## Rust and UI conventions
 
 - Prefer small, documented crates with explicit ownership and error types. Use `cargo fmt`,
@@ -82,7 +130,7 @@ Apache-2.0, but its third-party inventory includes separate terms; retain `LICEN
 `TRADEMARK_RIGHTS.md`, and `core/THIRDPARTY.md`, and do not bundle vendor binaries by default.
 
 Use runtime `dlopen`/platform-equivalent loading for the optional
-`amd_fidelityfx_upscaler_vk` integration and Steam Audio (`libphonon`). Keep vendor SDKs
+`amd_fidelityfx_upscaler_vk.so` integration and Steam Audio (`libphonon.so`). Keep vendor SDKs
 optional and avoid linking proprietary or separately licensed binaries into Blender++ by
 default. Record attribution and license changes with any future adapted code.
 

@@ -1,7 +1,8 @@
-//! Serializable material-graph boundary informed by MaterialCraft's `nodes`, `eval`, `core`,
-//! and `formats` crates; selected `ui-egui` graph widgets belong only in the new studio tools.
-//! Blender's native Node Editors remain intact. Preserve MIT/Apache notices for adapted code,
-//! remove ArtCraft brand material, and defer SBS assets whose redistribution rights are unclear.
+//! Serializable graph boundary informed by MaterialCraft's `nodes`, `eval`, `core`, and
+//! `formats` crates; selected `ui-egui` widgets belong only in new studio tools. Planned
+//! cooked outputs stream into Blender `Image` (`ImBuf`) datablocks and Principled BSDF sockets
+//! through Blender's Vulkan context. Native Node Editors remain intact. Preserve MIT/Apache
+//! notices, remove ArtCraft branding, and defer SBS assets with unclear redistribution rights.
 
 use serde::{Deserialize, Serialize};
 

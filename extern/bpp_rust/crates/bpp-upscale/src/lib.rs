@@ -1,7 +1,11 @@
-//! Runtime boundary for optional FSR and Temporal-OIDN integrations; neither has a
-//! counterpart in the audited reference workspaces. This crate adds no UI shell and exposes
-//! controls only through Blender++ studio-tool regions. Keep vendor code/binaries out of the
-//! port, honor each SDK's terms, and do not alter Blender's native interface.
+//! Planned FSR 4.1/Temporal-OIDN path loads `amd_fidelityfx_upscaler_vk.so` at runtime.
+//! EEVEE scales `RenderBuffers` (`color_tx`, `depth_tx`, `vector_tx`) to 0.50–0.67, jitters
+//! Halton(2, 3) in `Camera::sync`/`View::sync`, and dispatches `VK_IMAGE_USAGE_SAMPLED_BIT`
+//! `VkImage` handles before viewport blit without memory copies. Cycles/HIP runs
+//! `PASS_MOTION`/`PASS_DEPTH` EMA with YCoCg variance clamping, then `OIDNDenoiserHIP`;
+//! Color, Depth, MotionVectors, and UpscaledOutput images are shared via
+//! `vkGetMemoryFdKHR`, `hipImportExternalMemory`, and `hipImportExternalSemaphore` (`OPAQUE_FD`)
+//! for in-place FSR. This is a target design, not an implemented renderer path.
 
 use libloading::Library;
 use std::fmt;

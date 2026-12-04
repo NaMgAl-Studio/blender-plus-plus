@@ -1,7 +1,9 @@
-//! Shared tokens for the new studio-tool regions and a Blender XML theme preset; Blender's
-//! native interface is styled, not replaced. Theme/widget patterns were audited in the
-//! `ui-egui` crates from FilmCraft, TextureCraft, and MaterialCraft. This crate contains no
-//! ArtCraft assets or ported brand material; preserve upstream notices if future code is adapted.
+//! Planned Dōri palette (`#6d9ac7`, `#1269cc`, `#51eefc`, `#ffffff`, `#303030`), sharp
+//! monochrome borders, opaque panels, and rotary-knob/phosphor-scope metrics feed both
+//! `egui::Visuals` and Blender's generated `Douri_Default.xml` under
+//! `scripts/presets/interface_theme/`, integrated under `release/datafiles/colormanagement/`
+//! and baked into `userdef_default_theme.c`. This styles, not replaces, native Blender UI.
+//! Audited `ui-egui` references supply widget patterns only; preserve notices and omit ArtCraft marks.
 
 use egui::{Color32, Context, Stroke, Visuals};
 

@@ -17,9 +17,9 @@ production editors, effects, or renderer features are complete.
 | Core and project files | C++ application, DNA/RNA, `.blend` | Preserve the core and file compatibility; add Rust subsystems behind a versioned FFI |
 | Workstation UI | Native Blender UI, including Python `bl_ui`, Viewport, Outliner, Properties, and Node Editors | Keep all native UI intact; add `egui` only for new studio-tool regions, with a matching Blender XML theme preset |
 | Video editing | VSE sequencer and effect stack | Linear-light compositor, 90+ planned effects, Bezier value/velocity graphs, LUFS metering, Whisper captions, FCPXML/OTIO |
-| Painting and materials | Texture paint, bake tools, shader nodes | 8K UDIM/PBR layers, seam-aware 3D brush projection, GPU mesh-map baking, procedural graph and package tooling |
-| Fonts and rendering | Blender font support; Cycles and EEVEE | Deterministic font catalog; optional FSR 4.1 and Temporal-OIDN/HIP pre-filter integrations |
-| Audio and interchange | Audaspace playback and audio strips | Steam Audio/Embree, HRTF and ambisonics hooks; Dōri transport, markers, audio roles and BWF-timestamped stem round-trip |
+| Painting and materials | Texture paint, bake tools, shader nodes | 8K UDIM/PBR layers and procedural graphs; stream cooked results to Blender `Image`/`ImBuf` datablocks and Principled BSDF sockets |
+| Fonts and rendering | Blender font support; Cycles and EEVEE | Deterministic font catalog; planned EEVEE/Cycles FSR 4.1 and Temporal-OIDN/HIP integrations |
+| Audio and interchange | Audaspace playback and audio strips | Steam Audio/Embree hooks; role-tagged strips/speakers; Dōri proxy, FCPXML, transport, marker and SMPTE BWF-stem round-trip |
 
 ## Workspace architecture
 
@@ -30,11 +30,11 @@ compositing, editing tools, vendor SDK behavior, and full UI regions remain phas
 | Crate | Planned boundary |
 | --- | --- |
 | `bpp-ffi` | Typed Blender datablock handles, Depsgraph dirty masks, C ABI, and C++ bridge |
-| `bpp-egui-host` | Cross-platform Vulkan-backed overlay and Blender editor-region host |
-| `bpp-theme` | Shared tokens/widgets and Blender XML theme-preset generation |
+| `bpp-egui-host` | Studio-tool overlay in Blender's active Vulkan swapchain/command buffer, sharing its `VkDevice` and `VkQueue` |
+| `bpp-theme` | Shared palette/widgets plus the Dōri default Blender XML theme preset |
 | `bpp-vse` | Linear-light VSE composition, NLE editing, effects, keyframes, metering and interchange |
-| `bpp-paint` | UDIM/PBR paint data, seam-aware brush projection, baking and automation boundary |
-| `bpp-matgraph` | Tileable procedural graph and `.sbs`/`.mcmat` package model |
+| `bpp-paint` | UDIM/PBR paint data and baking; stream cooked outputs into Blender `Image`/`ImBuf` and Principled BSDF sockets |
+| `bpp-matgraph` | Tileable graph and `.sbs`/`.mcmat` model; stream cooked outputs into Blender `Image`/`ImBuf` and Principled BSDF sockets |
 | `bpp-fonts` | Deterministic font discovery, metadata and catalog ordering |
 | `bpp-upscale` | Runtime optional FSR 4.1 and Temporal-OIDN/HIP integration descriptors |
 | `bpp-audio` | Runtime Steam Audio loading and Audaspace DSP integration boundary |
@@ -51,6 +51,46 @@ panels, editors, or viewport workflows. Reference crate readiness, GPU-context c
 and licensing requirements are recorded in the [Gate 1 reference audit](docs/AUDIT_REFS.md).
 The audited integration order is `bpp-fonts` → `bpp-paint` → `bpp-matgraph` →
 `bpp-vse` + `bpp-audio`.
+
+## Planned Vulkan, upscaling, and theme integration
+
+These are concrete design targets, not features implemented by the current scaffold. The
+`bpp-egui-host` renderer is intended to draw into Blender's active Vulkan swapchain and
+command buffer through `egui-ash` or `egui-wgpu`, sharing Blender's `VkDevice` and `VkQueue`.
+It must not create another device, queue, swapchain, or frame loop. Native `bl_ui` panels and
+Blender editors stay intact. `bpp-paint` and `bpp-matgraph` will stream cooked outputs into
+Blender-owned `Image` (`ImBuf`) datablocks and Principled BSDF sockets through the FFI/RNA
+update path.
+
+The optional `amd_fidelityfx_upscaler_vk.so` and Temporal-OIDN plan is:
+
+- **EEVEE** (`source/blender/draw/engines/eevee/`): scale internal `RenderBuffers`
+  (`color_tx`, `depth_tx`, `vector_tx`) to a 0.50–0.67 preset; apply Halton(2, 3) sub-pixel
+  jitter in `Camera::sync` / `View::sync`; pass sampled-usage `VkImage` handles into
+  `ffxDispatch` before the viewport blit, avoiding CPU readback and memory copies.
+- **Cycles/HIP** (`intern/cycles/device/hip/`): run the scaled-resolution motion-reprojection
+  EMA pass using `PASS_MOTION` and `PASS_DEPTH` with YCoCg variance clamping, then denoise
+  with `OIDNDenoiserHIP`. The proposed external-memory route shares Color, Depth,
+  MotionVectors, and UpscaledOutput images via `vkGetMemoryFdKHR`,
+  `hipImportExternalMemory`, and `hipImportExternalSemaphore` (`OPAQUE_FD`) for in-place
+  FSR 4.1 dispatch. Allocation compatibility and synchronization need platform validation.
+
+`bpp-theme` will export Dōri's palette (`#6d9ac7`, `#1269cc`, `#51eefc`, `#ffffff`,
+`#303030`), sharp-edged monochrome borders, zero-transparency panels, and rotary-knob /
+phosphor-scope metrics to both `egui::Visuals` and Blender's generated XML preset at
+`scripts/presets/interface_theme/Douri_Default.xml`. Integrate the default under
+`release/datafiles/colormanagement/` and bake its defaults into `userdef_default_theme.c`.
+The preset styles Blender's native UI; it does not replace it.
+
+## Planned Blender ↔ Dōri round-trip
+
+VSE audio strips and 3D `Speaker` objects will carry Audio Role/Subrole tags: `Dialogue`,
+`Foley`, `SFX`, `Score`, and `Ambience`. `bpp-bridge` will export `.fcpxml` plus a
+timecode-burned proxy reference video. Dōri will group Tracks/Buses by role, lock the proxy to
+its Global Video Track with cut markers, and return SMPTE-timestamped BWF stems for snapping
+onto Blender's timeline. Transport frame/timecode, loop ranges, scene markers, and live Steam
+Audio (`libphonon.so`) listener/source transforms are planned to sync over
+`/tmp/douri_blender.sock`. The IPC worker must keep socket I/O off real-time audio callbacks.
 
 ## Build prerequisites
 
