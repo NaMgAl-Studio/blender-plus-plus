@@ -1,4 +1,6 @@
-//! Deterministic font catalog metadata; platform-specific font discovery is host-provided.
+//! Deterministic catalog logic informed by the `craft-fonts` crate; no upstream UI shell is
+//! included, and Blender's native interface remains intact. Font binaries are separate assets:
+//! retain each selected face's OFL-1.1 license, attribution, and reserved-name conditions.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;

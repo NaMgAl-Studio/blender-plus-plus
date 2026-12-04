@@ -1,5 +1,10 @@
 //! # `bpp-ffi` — the Blender++ hand-off layer
 //!
+//! This is an original Blender++ boundary, not a port from the audited reference crates.
+//! It serves Blender-owned datablocks and studio-tool regions only; no native editor or
+//! `bl_ui` replacement is implied. Keep external licenses/notices for future dependencies
+//! and exclude all upstream ArtCraft brand assets.
+//!
 //! Blender's C++ core owns every datablock. Rust never owns a `Scene`, an `Object` or a
 //! `Material`: it receives an opaque, generation-checked [`BlenderHandle`] and talks back
 //! through the C entry points in [`abi`].

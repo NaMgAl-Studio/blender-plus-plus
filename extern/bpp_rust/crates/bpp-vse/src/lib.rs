@@ -1,4 +1,7 @@
-//! VSE editorial model primitives; compositor and effect implementations are phased work.
+//! VSE data-model boundary informed by FilmCraft's `time`, `edit`, `media`, `interchange`,
+//! and `audio-dsp` crates; its `ui-egui` is a source of selected tool widgets only. Blender's
+//! native VSE and editors remain intact, and GPU work must share Blender's Vulkan context.
+//! Preserve MIT/Apache notices for any adapted code and remove ArtCraft marks, copy, and assets.
 
 use bpp_ffi::SequenceHandle;
 

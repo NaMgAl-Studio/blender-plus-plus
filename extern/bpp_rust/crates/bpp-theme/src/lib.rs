@@ -1,4 +1,7 @@
-//! Shared workstation palette and XML preset generation.
+//! Shared tokens for the new studio-tool regions and a Blender XML theme preset; Blender's
+//! native interface is styled, not replaced. Theme/widget patterns were audited in the
+//! `ui-egui` crates from FilmCraft, TextureCraft, and MaterialCraft. This crate contains no
+//! ArtCraft assets or ported brand material; preserve upstream notices if future code is adapted.
 
 use egui::{Color32, Context, Stroke, Visuals};
 

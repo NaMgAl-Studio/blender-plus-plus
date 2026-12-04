@@ -1,4 +1,7 @@
-//! Runtime-loading boundary for optional AMD FSR and Temporal-OIDN integrations.
+//! Runtime boundary for optional FSR and Temporal-OIDN integrations; neither has a
+//! counterpart in the audited reference workspaces. This crate adds no UI shell and exposes
+//! controls only through Blender++ studio-tool regions. Keep vendor code/binaries out of the
+//! port, honor each SDK's terms, and do not alter Blender's native interface.
 
 use libloading::Library;
 use std::fmt;

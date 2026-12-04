@@ -1,4 +1,7 @@
-//! Runtime Steam Audio loading and Audaspace spatial-audio hook descriptors.
+//! Runtime boundary for the native Steam Audio SDK and Audaspace hooks; Steam Audio has no
+//! audited Rust crate or `egui` panel to port. Keep Blender's native UI and audio ownership
+//! intact, load the optional SDK at runtime, and preserve Apache, third-party, and trademark
+//! notices without bundling unreviewed binaries or implying Valve endorsement.
 
 use bpp_ffi::SpeakerHandle;
 use libloading::Library;

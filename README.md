@@ -15,7 +15,7 @@ production editors, effects, or renderer features are complete.
 | Area | Stock Blender 5.3 | Blender++ direction |
 | --- | --- | --- |
 | Core and project files | C++ application, DNA/RNA, `.blend` | Preserve the core and file compatibility; add Rust subsystems behind a versioned FFI |
-| Workstation UI | Python `bl_ui` panels and Blender editors | Incrementally host `egui` regions; retain Python panels until replacements are verified |
+| Workstation UI | Native Blender UI, including Python `bl_ui`, Viewport, Outliner, Properties, and Node Editors | Keep all native UI intact; add `egui` only for new studio-tool regions, with a matching Blender XML theme preset |
 | Video editing | VSE sequencer and effect stack | Linear-light compositor, 90+ planned effects, Bezier value/velocity graphs, LUFS metering, Whisper captions, FCPXML/OTIO |
 | Painting and materials | Texture paint, bake tools, shader nodes | 8K UDIM/PBR layers, seam-aware 3D brush projection, GPU mesh-map baking, procedural graph and package tooling |
 | Fonts and rendering | Blender font support; Cycles and EEVEE | Deterministic font catalog; optional FSR 4.1 and Temporal-OIDN/HIP pre-filter integrations |
@@ -44,6 +44,13 @@ compositing, editing tools, vendor SDK behavior, and full UI regions remain phas
 The C++ side remains authoritative for DNA/RNA datablocks and Depsgraph evaluation. Rust uses
 opaque, generation-checked handles and never owns Blender datablock memory. Cycles, EEVEE,
 and Audaspace continue to own their respective rendering and audio paths.
+
+The `egui` boundary is intentionally narrow. It hosts new paint, material-graph, VSE, and font
+tools, plus lightweight upscaler and bridge controls; it does not replace existing Blender
+panels, editors, or viewport workflows. Reference crate readiness, GPU-context constraints,
+and licensing requirements are recorded in the [Gate 1 reference audit](docs/AUDIT_REFS.md).
+The audited integration order is `bpp-fonts` → `bpp-paint` → `bpp-matgraph` →
+`bpp-vse` + `bpp-audio`.
 
 ## Build prerequisites
 
@@ -89,8 +96,9 @@ before attempting any Blender core build.
 
 1. **Workspace and boundary:** stabilize crate manifests, C ABI, generated header, CMake
    integration, and cross-platform CI.
-2. **UI foundation:** establish the Vulkan host, shared theme, region lifecycle, and a
-   carefully selected first `egui` editor while retaining the Python UI fallback.
+2. **UI foundation:** establish a host that shares Blender's Vulkan context, the shared
+   theme/XML preset, and the region lifecycle for new studio tools. Keep Blender's native
+   interface fully available.
 3. **Content tools:** implement the VSE, tiled paint/bake, material graph, and font workflows
    as independently testable Rust subsystems.
 4. **Media and interoperability:** add audio/upscaler runtime adapters, robust interchange,
@@ -106,6 +114,8 @@ Dependencies and adaptations must remain license-compatible and preserve upstrea
 MIT/Apache-2.0 `storytold/*` adaptations must not carry ArtCraft trademarks or brand assets
 (`docs/brand/`, `LICENSE-brand.txt`). The optional FSR and Steam Audio runtime integrations
 must remain dynamically loaded and separately documented with their applicable terms.
+The project name and branding are provisional and tracked in the open
+[renaming issue #1](https://github.com/NaMgAl-Studio/blender-plus-plus/issues/1).
 
 Reference repositories used during development are stored beside this checkout in `_refs/`;
 they are not part of this Git repository.

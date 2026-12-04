@@ -19,9 +19,12 @@ scaffold does not imply those renderer changes are already implemented.
 | `scripts/startup/bl_ui/` | Existing Python UI panels, menus, and editor layouts |
 | `extern/bpp_rust/` | Rust workspace, `egui` host, subsystem crates, C ABI, and CMake integration |
 
-Rust UI regions are introduced incrementally and cross-platform (Linux, Windows, macOS).
-Existing Python panels remain the behavioral reference and fallback until a specific region
-has a tested replacement; do not remove or bypass `bl_ui` wholesale.
+The native Blender interface remains intact: do not replace or remove `scripts/startup/bl_ui/`,
+the 3D Viewport, Outliner, Properties, Node Editors, or other native editors. `bpp-theme`
+provides a Blender XML preset to visually align the existing interface. `bpp-egui-host` mounts
+cross-platform (Linux, Windows, macOS) regions only for new studio tools (`bpp-paint`,
+`bpp-matgraph`, `bpp-vse`, and `bpp-fonts`) and lightweight `bpp-upscale`/`bpp-bridge` controls.
+These regions augment Blender; they are not replacements for its existing panels or editors.
 
 ## Data ownership and C++ conventions
 
@@ -42,9 +45,17 @@ has a tested replacement; do not remove or bypass `bl_ui` wholesale.
 - Prefer small, documented crates with explicit ownership and error types. Use `cargo fmt`,
   the workspace lints, and safe Rust by default.
 - `egui` is immediate-mode: derive each frame from current model state, route edits through
-  explicit commands, and avoid keeping duplicate authoritative Blender data in the UI.
-  Keep widgets accessible, localized where the host supports localization, and responsive
-  across Linux, Windows, and macOS.
+  explicit commands, and avoid keeping duplicate authoritative Blender data in the UI. Keep
+  studio-tool widgets accessible, localized where the host supports localization, and
+  responsive across Linux, Windows, and macOS. Leave Blender's native editors and Python
+  panels in place.
+- The Rust workspace currently uses `egui 0.38`, `wgpu 30`, and `ash 0.38`. Audited
+  `storytold/*` UI crates use `egui 0.37`; adapt their reusable widgets deliberately rather
+  than importing their `eframe` shells or their patched `egui` fork. Keep `wgpu 30` aligned;
+  reference crates that create their own `wgpu::Instance`/`Device` must be adapted to share
+  Blender's Vulkan context. `bytemuck 1`, `image 0.25`, and `thiserror 2` are upstream
+  dependencies but not current direct workspace dependencies; add them only when needed.
+  No direct `anyhow` dependency was found in the audited workspaces.
 - The render and audio hot paths must be bounded and allocation-free after setup. Prepare
   buffers and GPU resources outside the loop; do not lock, log, allocate, or access the
   filesystem in a real-time callback.
@@ -58,9 +69,17 @@ has a tested replacement; do not remove or bypass `bl_ui` wholesale.
 ## Licensing and external integrations
 
 The Blender++ core is GPL-3.0-or-later; new dependencies and adapted code must be compatible.
-When adapting MIT/Apache-2.0 crates from `storytold/*`, retain required notices and remove
-ArtCraft-only marks and assets (`docs/brand/` and `LICENSE-brand.txt`) from redistributed
-adaptations. Do not copy brand assets into this repository.
+Before adapting a reference crate, follow the per-repository review in
+[`docs/AUDIT_REFS.md`](docs/AUDIT_REFS.md). For MIT OR Apache-2.0 `storytold/*` code, preserve
+the applicable `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`, `ATTRIBUTION.md`, and any
+file-specific license/attribution. Do not redistribute ArtCraft marks or brand assets:
+exclude each upstream `docs/brand/` directory and `LICENSE-brand.txt`; remove product logos,
+icons, and ArtCraft-only names/copy from any selected UI code. Verify the selected files for
+`ArtCraft`, `artcraft`, and `LicenseRef-ArtCraft-Trademark` before porting. Craft Fonts assets
+have per-family OFL-1.1 terms and reserved font-name rules; retain each font's license and
+attribution with any asset that is separately approved for bundling. Steam Audio's SDK is
+Apache-2.0, but its third-party inventory includes separate terms; retain `LICENSE.md`,
+`TRADEMARK_RIGHTS.md`, and `core/THIRDPARTY.md`, and do not bundle vendor binaries by default.
 
 Use runtime `dlopen`/platform-equivalent loading for the optional
 `amd_fidelityfx_upscaler_vk` integration and Steam Audio (`libphonon`). Keep vendor SDKs

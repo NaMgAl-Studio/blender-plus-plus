@@ -1,4 +1,7 @@
-//! Bounded IPC message framing for transport, marker, audio-role, and stem synchronization.
+//! Bounded IPC framing for transport, marker, audio-role, and stem synchronization; no
+//! counterpart exists in the five audited `_refs` workspaces. Exposes lightweight controls
+//! only in new studio-tool regions while Blender's native UI remains intact. No upstream
+//! brand assets or app shell are included; preserve notices for any future adapted code.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;

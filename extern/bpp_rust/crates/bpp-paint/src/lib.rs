@@ -1,4 +1,7 @@
-//! Paint and bake model primitives; GPU painting kernels are future integration work.
+//! Paint/bake model boundary informed by TextureCraft's `paint`, `bake`, `texel`, `geom`,
+//! and `formats` crates; use selected `ui-egui` panels only for new studio tools. Keep
+//! Blender's native editors and painting workflows intact, and adapt GPU work to Blender's
+//! Vulkan context. Preserve MIT/Apache notices and strip ArtCraft names, marks, and assets.
 
 use bpp_ffi::{ImageHandle, ObjectHandle};
 
