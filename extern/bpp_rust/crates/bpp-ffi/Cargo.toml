@@ -1,0 +1,22 @@
+[package]
+name = "bpp-ffi"
+description = "Safe C ABI exposing Blender DNA/RNA handles and Depsgraph dirty state to Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+cxx.workspace = true
+
+[build-dependencies]
+cxx-build.workspace = true
+
+[lints]
+workspace = true

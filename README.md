@@ -1,38 +1,111 @@
-<!--
-Keep this document short & concise,
-linking to external resources instead of including content in-line.
-See 'release/text/readme.html' for the end user read-me.
--->
+# Blender++
 
-Blender
-=======
+Blender++ (`NaMgAl-Studio/blender-plus-plus`) is a planned hybrid workstation built on the
+Blender 5.3 codebase. It preserves Blender's C++ core and `.blend` data model while adding a
+cross-platform Rust/`egui` interface and focused creative-workstation subsystems. The intended
+graphics direction combines Vulkan and HIP-capable rendering with ongoing Cycles/EEVEE NPR and
+volumetric-smoke work.
 
-Blender is the free and open source 3D creation suite.
-It supports the entirety of the 3D pipeline—modeling, rigging, animation, simulation, rendering, compositing,
-motion tracking and video editing.
+This branch establishes the Rust workspace and its integration boundary. The crate names and
+feature descriptions below are architecture targets, not claims that the corresponding
+production editors, effects, or renderer features are complete.
 
-![Blender screenshot](https://code.blender.org/wp-content/uploads/2018/12/springrg.jpg "Blender screenshot")
+## Feature direction
 
-Project Pages
--------------
+| Area | Stock Blender 5.3 | Blender++ direction |
+| --- | --- | --- |
+| Core and project files | C++ application, DNA/RNA, `.blend` | Preserve the core and file compatibility; add Rust subsystems behind a versioned FFI |
+| Workstation UI | Python `bl_ui` panels and Blender editors | Incrementally host `egui` regions; retain Python panels until replacements are verified |
+| Video editing | VSE sequencer and effect stack | Linear-light compositor, 90+ planned effects, Bezier value/velocity graphs, LUFS metering, Whisper captions, FCPXML/OTIO |
+| Painting and materials | Texture paint, bake tools, shader nodes | 8K UDIM/PBR layers, seam-aware 3D brush projection, GPU mesh-map baking, procedural graph and package tooling |
+| Fonts and rendering | Blender font support; Cycles and EEVEE | Deterministic font catalog; optional FSR 4.1 and Temporal-OIDN/HIP pre-filter integrations |
+| Audio and interchange | Audaspace playback and audio strips | Steam Audio/Embree, HRTF and ambisonics hooks; Dōri transport, markers, audio roles and BWF-timestamped stem round-trip |
 
-- [Main Website](https://www.blender.org)
-- [Reference Manual](https://docs.blender.org/manual/en/latest/index.html)
-- [User Community](https://www.blender.org/community/)
+## Workspace architecture
 
-Development
------------
+The Rust workspace lives in `extern/bpp_rust/`; each crate is an isolated integration surface.
+The initial implementation provides data models, validation, and ABI scaffolding. GPU
+compositing, editing tools, vendor SDK behavior, and full UI regions remain phased work.
 
-- [Build Instructions](https://developer.blender.org/docs/handbook/building_blender/)
-- [Code Review & Bug Tracker](https://projects.blender.org)
-- [Developer Forum](https://devtalk.blender.org)
-- [Developer Documentation](https://developer.blender.org/docs/)
+| Crate | Planned boundary |
+| --- | --- |
+| `bpp-ffi` | Typed Blender datablock handles, Depsgraph dirty masks, C ABI, and C++ bridge |
+| `bpp-egui-host` | Cross-platform Vulkan-backed overlay and Blender editor-region host |
+| `bpp-theme` | Shared tokens/widgets and Blender XML theme-preset generation |
+| `bpp-vse` | Linear-light VSE composition, NLE editing, effects, keyframes, metering and interchange |
+| `bpp-paint` | UDIM/PBR paint data, seam-aware brush projection, baking and automation boundary |
+| `bpp-matgraph` | Tileable procedural graph and `.sbs`/`.mcmat` package model |
+| `bpp-fonts` | Deterministic font discovery, metadata and catalog ordering |
+| `bpp-upscale` | Runtime optional FSR 4.1 and Temporal-OIDN/HIP integration descriptors |
+| `bpp-audio` | Runtime Steam Audio loading and Audaspace DSP integration boundary |
+| `bpp-bridge` | IPC protocol for playhead, markers, audio roles and timestamped stems |
+| `xtask` | Header generation and workspace maintenance commands |
 
+The C++ side remains authoritative for DNA/RNA datablocks and Depsgraph evaluation. Rust uses
+opaque, generation-checked handles and never owns Blender datablock memory. Cycles, EEVEE,
+and Audaspace continue to own their respective rendering and audio paths.
 
-License
--------
+## Build prerequisites
 
-Blender as a whole is licensed under the GNU General Public License, Version 3.
-Individual files may have a different but compatible license.
+The Rust workspace requires Rust/Cargo 1.95 or newer (edition 2024), CMake 3.20+, a C/C++
+toolchain for the `cxx` bridge, and Vulkan development files for
+GPU integrations. The full Blender application has additional upstream dependencies; this
+scaffold verification does not build Blender.
 
-See [blender.org/about/license](https://www.blender.org/about/license) for details.
+| Platform | Toolchain and graphics prerequisites |
+| --- | --- |
+| Linux / Nobara | GCC or Clang, CMake, Vulkan SDK/loader and headers; install ROCm/HIP only when working on HIP paths |
+| Windows | Visual Studio 2022 C++ tools, CMake, Vulkan SDK; HIP/ROCm support is optional and hardware-dependent |
+| macOS | Xcode command-line tools, CMake, Vulkan via MoltenVK/Vulkan SDK; HIP is not available as a general macOS target |
+
+Install the matching Rust target and platform SDKs before cross-compiling. Optional vendor
+libraries (`amd_fidelityfx_upscaler_vk` and Steam Audio `libphonon`) are loaded at runtime and
+are not required to check the workspace.
+
+## Build and verify
+
+From the repository root:
+
+```sh
+cd extern/bpp_rust
+cargo run -p bpp-xtask -- headers
+cargo check --workspace
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all -- --check
+```
+
+Check CMake integration syntax without building Blender:
+
+```sh
+cmake -S extern/bpp_rust -B extern/bpp_rust/build-check
+```
+
+The usual Blender development workflow uses its CMake build system and platform-specific
+dependencies; consult the upstream [build instructions](https://developer.blender.org/docs/handbook/building_blender/)
+before attempting any Blender core build.
+
+## Development roadmap
+
+1. **Workspace and boundary:** stabilize crate manifests, C ABI, generated header, CMake
+   integration, and cross-platform CI.
+2. **UI foundation:** establish the Vulkan host, shared theme, region lifecycle, and a
+   carefully selected first `egui` editor while retaining the Python UI fallback.
+3. **Content tools:** implement the VSE, tiled paint/bake, material graph, and font workflows
+   as independently testable Rust subsystems.
+4. **Media and interoperability:** add audio/upscaler runtime adapters, robust interchange,
+   and Dōri IPC with versioned messages and failure handling.
+5. **Core integration and release:** integrate tested subsystems with Blender's RNA,
+   Depsgraph, Cycles/EEVEE, and Audaspace boundaries; verify packaging on Linux, Windows,
+   and macOS.
+
+## Licensing
+
+Blender++ follows Blender's GPL-3.0-or-later licensing unless a specific file states otherwise.
+Dependencies and adaptations must remain license-compatible and preserve upstream notices.
+MIT/Apache-2.0 `storytold/*` adaptations must not carry ArtCraft trademarks or brand assets
+(`docs/brand/`, `LICENSE-brand.txt`). The optional FSR and Steam Audio runtime integrations
+must remain dynamically loaded and separately documented with their applicable terms.
+
+Reference repositories used during development are stored beside this checkout in `_refs/`;
+they are not part of this Git repository.
