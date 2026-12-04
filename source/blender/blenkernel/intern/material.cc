@@ -76,6 +76,8 @@
 
 #include "GPU_material.hh"
 
+#include "hybrid_contract.hh"
+
 #include "NOD_shader.h"
 
 #include "BLO_read_write.hh"
@@ -83,6 +85,56 @@
 namespace blender {
 
 static CLG_LogRef LOG = {"material"};
+
+bNode *BKE_material_hybrid_output_get(const Material *material, const char **r_error)
+{
+  namespace hybrid = render::hybrid;
+  static_assert(int(MA_HYBRID_UNASSIGNED) == int(hybrid::Backend::Unassigned));
+  static_assert(int(MA_HYBRID_EEVEE) == int(hybrid::Backend::Eevee));
+  static_assert(int(MA_HYBRID_CYCLES) == int(hybrid::Backend::Cycles));
+  if (r_error) {
+    *r_error = nullptr;
+  }
+  std::vector<hybrid::OutputCandidate> candidates;
+  if (material && material->nodetree) {
+    for (const bNode &node : material->nodetree->nodes) {
+      if (node.type_legacy != SH_NODE_OUTPUT_MATERIAL) {
+        continue;
+      }
+      hybrid::OutputTarget target;
+      switch (node.custom1) {
+        case SHD_OUTPUT_ALL:
+          target = hybrid::OutputTarget::All;
+          break;
+        case SHD_OUTPUT_EEVEE:
+          target = hybrid::OutputTarget::Eevee;
+          break;
+        case SHD_OUTPUT_CYCLES:
+          target = hybrid::OutputTarget::Cycles;
+          break;
+        default:
+          continue;
+      }
+      candidates.push_back({node.identifier, target, bool(node.flag & NODE_DO_OUTPUT)});
+    }
+  }
+  const auto backend = material ? hybrid::Backend(material->hybrid_backend) :
+                                  hybrid::Backend::Unassigned;
+  const hybrid::OutputSelection selected = hybrid::select_output(backend, candidates);
+  if (selected.status != hybrid::Status::Ready) {
+    if (r_error) {
+      *r_error = hybrid::status_name(selected.status);
+    }
+    return nullptr;
+  }
+  for (bNode &node : material->nodetree->nodes) {
+    if (node.identifier == selected.identifier) {
+      return &node;
+    }
+  }
+  BLI_assert_unreachable();
+  return nullptr;
+}
 
 static void material_init_data(ID *id)
 {

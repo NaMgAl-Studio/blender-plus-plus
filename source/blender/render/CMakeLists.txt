@@ -20,7 +20,11 @@ set(INC
 set(INC_SYS
 )
 
+add_subdirectory(hybrid)
+
 set(SRC
+  intern/hybrid_engine.cc
+  intern/hybrid_scene.cc
   intern/bake.cc
   intern/compositor.cc
   intern/engine.cc
@@ -38,6 +42,7 @@ set(SRC
   RE_bake.h
   RE_compositor.hh
   RE_engine.h
+  RE_hybrid_scene.hh
   RE_multires_bake.h
   RE_pipeline.h
   RE_texture.h
@@ -52,6 +57,7 @@ set(SRC
 )
 
 set(LIB
+  PRIVATE bf_render_hybrid
   PRIVATE bf::blenkernel
   PRIVATE bf::blenlib
   PRIVATE bf::blentranslation

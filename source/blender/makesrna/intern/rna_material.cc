@@ -1079,6 +1079,42 @@ void RNA_def_material(BlenderRNA *brna)
       "Material data-block to define the appearance of geometric objects for rendering");
   RNA_def_struct_ui_icon(srna, ICON_MATERIAL_DATA);
 
+  static const EnumPropertyItem hybrid_backend_items[] = {
+      {MA_HYBRID_UNASSIGNED,
+       "UNASSIGNED",
+       0,
+       "Unassigned",
+       "Explicit migration or assignment required"},
+      {MA_HYBRID_EEVEE, "EEVEE", 0, "Eevee", "Use the Eevee material evaluator in Blender++"},
+      {MA_HYBRID_CYCLES, "CYCLES", 0, "Cycles", "Use the Cycles material evaluator in Blender++"},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  prop = RNA_def_property(srna, "hybrid_backend", PROP_ENUM, PROP_NONE);
+  RNA_def_property_enum_sdna(prop, nullptr, "hybrid_backend");
+  RNA_def_property_enum_items(prop, hybrid_backend_items);
+  /* D14-B: discrete enum F-curves sample the actual shutter time, never blend engines. */
+  RNA_def_property_override_flag(prop, PROPOVERRIDE_OVERRIDABLE_LIBRARY);
+  RNA_def_property_ui_text(prop,
+                           "Blender++ Material Backend",
+                           "Material evaluator and discrete keyframe ownership; mixed renderer remains in development");
+  RNA_def_property_update(prop, 0, "rna_Material_draw_update");
+
+  static const EnumPropertyItem hybrid_node_semantics_items[] = {
+      {MA_HYBRID_NODE_SOURCE_COMPATIBLE, "SOURCE_COMPATIBLE", 0, "Source Compatible",
+       "Keep original Eevee node approximations; internal transport remains real"},
+      {MA_HYBRID_NODE_ENHANCED, "ENHANCED", 0, "Enhanced",
+       "Expose actual incoming ray flags and all native bounce depths to Eevee nodes"},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+  prop = RNA_def_property(srna, "hybrid_node_semantics", PROP_ENUM, PROP_NONE);
+  RNA_def_property_enum_sdna(prop, nullptr, "hybrid_node_semantics");
+  RNA_def_property_enum_items(prop, hybrid_node_semantics_items);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_override_flag(prop, PROPOVERRIDE_OVERRIDABLE_LIBRARY);
+  RNA_def_property_ui_text(prop, "Blender++ EV Node Semantics",
+                          "Stable material profile, not a view-dependent path override; Cycles nodes stay native");
+  RNA_def_property_update(prop, 0, "rna_Material_draw_update");
+
   prop = RNA_def_property(srna, "surface_render_method", PROP_ENUM, PROP_NONE);
   RNA_def_property_enum_items(prop, prop_eevee_surface_render_method_items);
   RNA_def_property_ui_text(prop,

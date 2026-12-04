@@ -567,6 +567,7 @@ set(SRC
 )
 
 set(LIB
+  PRIVATE bf_render_hybrid
   PRIVATE bf::animrig
   PRIVATE bf::asset_system
   PRIVATE bf::blenfont

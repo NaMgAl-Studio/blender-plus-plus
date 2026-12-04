@@ -167,6 +167,19 @@ enum eMaterial_PreviewFlag : short {
 };
 ENUM_OPERATORS(eMaterial_PreviewFlag)
 
+/** #Material::hybrid_backend. Zero must never silently infer a renderer for imported data. */
+enum eMaterial_HybridBackend : char {
+  MA_HYBRID_UNASSIGNED = 0,
+  MA_HYBRID_EEVEE = 1,
+  MA_HYBRID_CYCLES = 2,
+};
+
+/** #Material::hybrid_node_semantics. Applies to EV nodes, never to CY SVM/OSL. */
+enum eMaterial_HybridNodeSemantics : char {
+  MA_HYBRID_NODE_SOURCE_COMPATIBLE = 0,
+  MA_HYBRID_NODE_ENHANCED = 1,
+};
+
 /** #Material::surface_render_method */
 enum eMaterial_SurfaceRenderMethod : char {
   MA_SURFACE_METHOD_DEFERRED = 0,
@@ -383,7 +396,8 @@ struct Material {
   eMaterial_Flag flag = {};
   /** Rendering modes for EEVEE. */
   eMaterial_SurfaceRenderMethod surface_render_method = MA_SURFACE_METHOD_DEFERRED;
-  char _pad1[1] = {};
+  /** Blender++ P1: explicit material ownership; not a renderer fallback or global engine alias. */
+  eMaterial_HybridBackend hybrid_backend = MA_HYBRID_UNASSIGNED;
 
   /* Colors from Blender Internal that we are still using. */
   float r = 0.8, g = 0.8, b = 0.8, a = 1.0f;
@@ -444,7 +458,10 @@ struct Material {
   /* Displacement. */
   float inflate_bounds = 0;
 
-  char _pad3[4] = {};
+  /* D03-C: old data migrates to original EV node semantics; new materials
+   * expose real path context. Reuses one padding byte, no following offsets move. */
+  eMaterial_HybridNodeSemantics hybrid_node_semantics = MA_HYBRID_NODE_ENHANCED;
+  char _pad3[3] = {};
 
   /**
    * Cached slots for texture painting, must be refreshed via

@@ -64,6 +64,7 @@ void RE_engines_init()
 {
   DRW_engines_register();
   DRW_module_init();
+  RE_hybrid_engine_register();
 }
 
 void RE_engines_exit()

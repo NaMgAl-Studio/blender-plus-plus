@@ -275,6 +275,7 @@ void RE_engine_gpu_context_unlock(struct RenderEngine *engine);
 void RE_engines_init();
 void RE_engines_exit();
 void RE_engines_register(RenderEngineType *render_type);
+void RE_hybrid_engine_register();
 
 RenderEngineType *RE_engines_find(const char *idname);
 bool RE_engines_is_registered(const char *idname);

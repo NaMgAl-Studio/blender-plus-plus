@@ -35,6 +35,7 @@
 #  include "DNA_scene_types.h"
 
 #  include "RNA_access.hh"
+#  include "RE_hybrid_scene.hh"
 
 #  include "BKE_object.hh"
 #  include "BKE_report.hh"
@@ -260,6 +261,26 @@ static void rna_Depsgraph_debug_relations_graphviz(Depsgraph *depsgraph,
     fprintf(f, "%s", dot_str.c_str());
     fclose(f);
   }
+}
+
+static void rna_Depsgraph_debug_hybrid_snapshot(Depsgraph *depsgraph,
+                                                bool allow_viewport,
+                                                const char **r_json,
+                                                int *r_len)
+{
+  const std::string json = render::hybrid::debug_depsgraph_snapshot(depsgraph, allow_viewport);
+  *r_len = json.size();
+  *r_json = BLI_strdup(json.c_str());
+}
+
+static void rna_Depsgraph_debug_hybrid_eevee_queries(Depsgraph *depsgraph,
+                                                    const char *queries_json,
+                                                    const char **r_json,
+                                                    int *r_len)
+{
+  const std::string json = render::hybrid::debug_depsgraph_eevee_queries(depsgraph, queries_json);
+  *r_len = json.size();
+  *r_json = BLI_strdup(json.c_str());
 }
 
 static void rna_Depsgraph_debug_stats_gnuplot(Depsgraph *depsgraph,
@@ -705,6 +726,35 @@ static void rna_def_depsgraph(BlenderRNA *brna)
   RNA_def_property_enum_funcs(prop, "rna_Depsgraph_mode_get", nullptr, nullptr);
 
   /* Debug helpers. */
+
+  func = RNA_def_function(srna, "debug_hybrid_eevee_queries", "rna_Depsgraph_debug_hybrid_eevee_queries");
+  RNA_def_function_ui_description(func, "Execute real Eevee GPU node graphs for diagnostic surface queries; not a mixed render");
+  parm = RNA_def_string(func, "queries_json", nullptr, INT32_MAX, "Queries JSON", "Explicit native ray-query batch");
+  RNA_def_parameter_flags(parm, PropertyFlag(0), PARM_REQUIRED);
+  parm = RNA_def_string(func, "result_json", nullptr, INT32_MAX, "Result JSON", "Actual GPU evaluation or explicit unavailable-context status");
+  RNA_def_parameter_flags(parm, PROP_DYNAMIC, ParameterFlag(0));
+  RNA_def_parameter_clear_flags(parm, PROP_NEVER_NULL, ParameterFlag(0));
+  RNA_def_function_output(func, parm);
+
+  func = RNA_def_function(srna, "debug_hybrid_snapshot", "rna_Depsgraph_debug_hybrid_snapshot");
+  RNA_def_function_ui_description(
+      func,
+      "P1 diagnostic snapshot of evaluated mesh identities and triangles; not shader evaluation");
+  RNA_def_boolean(
+      func,
+      "allow_viewport",
+      false,
+      "Allow Viewport",
+      "Explicitly permit viewport-only diagnostic geometry, never final-render acceptance");
+  parm = RNA_def_string(func,
+                        "snapshot_json",
+                        nullptr,
+                        INT32_MAX,
+                        "Snapshot JSON",
+                        "Native sync result and explicit unsupported-geometry diagnostics");
+  RNA_def_parameter_flags(parm, PROP_DYNAMIC, ParameterFlag(0));
+  RNA_def_parameter_clear_flags(parm, PROP_NEVER_NULL, ParameterFlag(0));
+  RNA_def_function_output(func, parm);
 
   func = RNA_def_function(
       srna, "debug_relations_graphviz", "rna_Depsgraph_debug_relations_graphviz");

@@ -53,6 +53,20 @@ class MaterialButtonsPanel:
         return mat and (context.engine in cls.COMPAT_ENGINES) and not mat.grease_pencil
 
 
+class MATERIAL_PT_blenderpp_backend(MaterialButtonsPanel, Panel):
+    bl_label = "Blender++ Material Backend (P1)"
+    COMPAT_ENGINES = {'BLENDER_EEVEE', 'CYCLES', 'BLENDERPP_HYBRID'}
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(context.material, "hybrid_backend", text="Evaluator")
+        if context.material.hybrid_backend == 'EEVEE':
+            layout.prop(context.material, "hybrid_node_semantics", text="Node Semantics")
+        if context.material.hybrid_backend == 'UNASSIGNED':
+            layout.label(text="Explicit assignment required; source graph is preserved", icon='ERROR')
+        layout.label(text="P1: hybrid shading is not connected yet", icon='INFO')
+
+
 class MATERIAL_PT_preview(MaterialButtonsPanel, Panel):
     bl_label = "Preview"
     bl_options = {'DEFAULT_CLOSED'}
@@ -79,6 +93,7 @@ class EEVEE_MATERIAL_PT_context_material(MaterialButtonsPanel, Panel):
     COMPAT_ENGINES = {
         'BLENDER_EEVEE',
         'BLENDER_WORKBENCH',
+        'BLENDERPP_HYBRID',
     }
 
     @classmethod
@@ -438,6 +453,7 @@ class MATERIAL_PT_animation(MaterialButtonsPanel, Panel, PropertiesAnimationMixi
 classes = (
     MATERIAL_MT_context_menu,
     MATERIAL_UL_matslots,
+    MATERIAL_PT_blenderpp_backend,
     MATERIAL_PT_preview,
     EEVEE_MATERIAL_PT_context_material,
     EEVEE_MATERIAL_PT_surface,

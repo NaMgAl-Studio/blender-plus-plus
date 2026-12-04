@@ -3310,6 +3310,22 @@ static void do_version_texture_gradient_clamp(bNodeTree *node_tree)
 
 void blo_do_versions_500(FileData *fd, Library * /*lib*/, Main *bmain)
 {
+  /* Fork-local migration uses DNA presence, not an invented upstream release version. Shared
+   * materials can belong to scenes with different engines, so guessing from scene.engine loses
+   * intent. The original node tree and both output targets remain untouched. */
+  if (!DNA_struct_member_exists(fd->filesdna, "Material", "char", "hybrid_backend")) {
+    for (Material &material : bmain->materials) {
+      material.hybrid_backend = MA_HYBRID_UNASSIGNED;
+    }
+  }
+
+  /* Fork-local DNA migration is independent of any invented upstream release. */
+  if (!DNA_struct_member_exists(fd->filesdna, "Material", "char", "hybrid_node_semantics")) {
+    for (Material &material : bmain->materials) {
+      material.hybrid_node_semantics = MA_HYBRID_NODE_SOURCE_COMPATIBLE;
+    }
+  }
+
   if (!MAIN_VERSION_FILE_ATLEAST(bmain, 500, 1)) {
     for (Mesh &mesh : bmain->meshes) {
       bke::mesh_sculpt_mask_to_generic(mesh);
