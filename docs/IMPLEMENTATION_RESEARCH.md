@@ -240,6 +240,83 @@ interchange. Use the hosted `egui` atlas for picker samples only, on the same Vu
 the atlas is never the source for a Blender text datablock or an exported title. Test an
 absent font, a substituted file with the same family name and title reload from a packed file.
 
+## Gooey reference: compositor and audio features
+
+The read-only audit at [Gooey](AUDIT_REFS.md#source-reference-gooey) identifies native
+compositor and audio code worth evaluating. The code is a reference, not a production-ready
+port. Keep Blender's compositor, Sound datablocks, Audaspace and Geometry Nodes as the
+owners of evaluation and file state.
+
+### TEPD and LFGA compositor nodes
+
+Gooey's `node_composite_tepd.cc` and `node_composite_lfga.cc` use Blender's
+`NodeOperation` and compositor registration paths, with matching GLSL compute kernels and
+shader create-info. This is the right integration layer if Blender++ needs dedicated
+operators; do not implement a second compositor in Rust or an `egui` panel.
+
+- **TEPD:** The node accepts an image, bit depth from 4 to 16, and an explicit frame value.
+  It hashes pixel coordinates twice, offsets the random values by a golden-ratio Weyl
+  phase, forms TPDF as `u1-u2`, quantizes to `2^bit_depth-1` steps, clamps to `[0,1]`,
+  and preserves alpha. Port the deterministic CPU/GPU math only after measuring it against
+  a float reference. The current kernel has no temporal history or feedback, so describe it
+  as frame-varying deterministic dither until sequence tests establish the energy claim.
+  Check low/high endpoints, gradients, bit-depth transitions, frame discontinuities,
+  CPU/GPU parity and error mean over long sequences. Clamping can bias values near zero
+  and one.
+- **LFGA:** The node exposes intensity, size and seed. It computes Rec.709 luminance,
+  weights noise by `4Y(1-Y)`, adds one scalar value to RGB, clamps negative values and
+  preserves alpha. Keep processing in the scene-linear compositor path and verify that
+  the luminance coefficients and input/output color spaces match Blender's image contract.
+  Test neutral and saturated colors, highlights, alpha, tiled/repeated frames and the
+  seed's determinism. The current seed is spatial and static; do not imply moving grain.
+
+For both nodes, retain Blender's standard node serialization, default values, UI sockets
+and CPU fallback. Run a small render fixture suite through CPU and GPU compositor backends,
+including color-management transforms. Prefer a node group if its output matches the
+required result; add a native node only when its explicit controls or performance justify
+the maintenance cost.
+
+### Aubio analysis, libtsm and animation helpers
+
+Gooey's current analyzer is not suitable for direct use in Depsgraph evaluation.
+`BKE_audio_analysis_evaluate()` reads `SoundWaveform` display extrema rather than decoded
+PCM, labels those values as 44.1 kHz input, constructs and destroys Aubio YIN/onset state
+for each evaluation, clamps but does not apply the `Smoothing` input, and reports a fixed
+120 BPM with heuristic visemes. It also synthesizes a fallback signal when the speaker has
+no audio. Before implementing `bpp-audio` analysis:
+
+1. Read decoded samples at their actual sample rate, resample explicitly when an algorithm
+   needs a fixed rate, and keep analysis off the audio callback and repeated node evaluation.
+2. Cache deterministic windows/features by sound identity, content generation, time range,
+   channel and algorithm settings. Invalidate on sound edits, offsets and reload; return
+   immutable results to Geometry Nodes and tag dependent IDs on the main thread.
+3. Use a persistent analysis worker or offline cache for pitch, onsets and tempo. Define
+   scrub, reverse, fractional frame, missing-audio and cancellation behavior. Apply
+   smoothing with explicit temporal state and reset rules, or remove that control until it
+   is implemented. Treat the existing viseme mapping as a rigging prototype, not phoneme
+   recognition.
+4. Preserve Aubio's license and selected version. The audited tree vendors Aubio
+   `0.5.0-alpha` under GPL-3.0 terms; select and test a supported source release before
+   adding a build dependency.
+
+The Python `scripts/modules/libtsm/` code contains actual WSOLA, phase-vocoder, harmonic/
+percussive TSM and pitch-shift routines under an MIT notice, with NumPy/SciPy dependencies.
+The `GeometryNodeAudioTSM` implementation does not invoke those routines: it returns a
+target time and scale ratios, and explicitly discards its Algorithm input. The
+`extern/libtsm` gitlink has no declared submodule URL. Restore provenance and dependency
+packaging before considering that code. Implement a real time-stretch feature at an
+audio/VSE or Audaspace reader boundary, with a bounded worker/cache, rather than describing
+a Geometry Nodes time-map output as WSOLA playback. Compare speech, transients, music,
+pitch preservation, latency and cache invalidation before selecting WSOLA or a phase
+vocoder.
+
+`node_geo_camera_shake.cc` is a procedural helper with fixed motion amplitudes. The
+`camera_shakify` add-on uses operators and Action helpers to build camera animation.
+Port the native Action/NLA data behavior only if it survives versioning, undo, linked
+actions and bake/reload tests. Keep authoring helpers opt-in; do not import preset assets
+whose provenance or license is unclear. The later mouth-shape and prop-vibration nodes
+are separate helpers, not evidence that the audio analyzer produces reliable visemes.
+
 ## FSR 4.1.1 provider and setup
 
 The build uses [Astyyyyy/fsr4-vk at `b0125ea`](https://github.com/Astyyyyy/fsr4-vk/tree/b0125ea9798633750f83ebabbc00279bcb49d8dd).
@@ -651,6 +728,17 @@ evaluated Depsgraph transforms and `SoundStrip`/`Speaker` settings to Audaspace.
 Blender units, orientation and velocity into a tested Steam Audio coordinate basis. Capture
 the active listener, opted-in 3D sources and acoustic mesh snapshots on Depsgraph updates.
 Diff geometry by generation; never walk Blender data from the audio thread.
+
+Gooey's audited reference places evaluated-mesh conversion in
+`BKE_acoustics_scene_sync_ex()`, scene settings in `rna_scene.cc`, sync/transition operators
+in `scene_edit.cc`, and source/listener updates in `BKE_acoustics_scene_update_audio()`,
+called from Blender's sound update path. It demonstrates Blender-side mesh-to-IPL plumbing
+and Audaspace DSP hooks. Its whole-scene rebuild and bundled Linux `libphonon.so` are not
+the Blender++ deployment contract. The inspected scene adapter maps only a small subset of
+the first material's properties, hard-codes transmission and IOR, and the transition
+operator marks every mesh. Use the existing implementation as a path map, then build
+generation-based geometry updates, opt-in per-object acoustics and an optional runtime
+loader with the SDK's full license/package inventory.
 
 Dynamically load the approved `libphonon` SDK, check its ABI and create an `IPLContext`,
 scene, simulator and HRTF on a worker. Start with `iplSimulatorRunDirect`; use Embree

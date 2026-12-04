@@ -126,6 +126,41 @@ the input and generated assets out of Git and releases; see [`NOTICE`](../NOTICE
 for attribution and the [setup and runtime contract](IMPLEMENTATION_RESEARCH.md#fsr-411-provider-and-setup)
 for the build pin and Vulkan device requirements.
 
+## Source reference: Gooey
+
+The read-only clone of [triadwoozie/gooey](https://github.com/triadwoozie/gooey) is pinned
+for this audit at `43257dddf6ecb70e78453b8a46bd4a7b33d7ef8c`. Its Blender 4.5.14 base,
+`62c1db4208e862312bc36db5bc15d4a6dbcfa3e3`, is an ancestor of that history. Later commits
+include the Blender 5.2.1 port at `2f4e8e093c2ed5a7776b8d147842e344c4988e59`, so the
+paths and behavior below identify source commits rather than treating the current branch as
+a pure 4.5.14 patch.
+
+| Feature | Source and implementation | Audit finding |
+| --- | --- | --- |
+| TEPD and LFGA | `cd97649285c2250ec7c5230d9bdd664357c95bf9`: `source/blender/nodes/composite/nodes/node_composite_{tepd,lfga}.cc`, `source/blender/compositor/shaders/compositor_{tepd,lfga}.glsl`, and matching `shaders/infos/compositor_*_info.hh`. Both register native compositor nodes and provide CPU and GPU paths. | TEPD applies per-pixel hash-based TPDF, a Weyl-sequence frame phase, bit-depth quantization and clamping while preserving alpha. It has no temporal history buffer, and its energy-preservation claim is not demonstrated by the inspected code. LFGA uses Rec.709 luminance, a `4Y(1-Y)` midtone weight and spatial hash noise added equally to RGB; it clamps negatives and preserves alpha. Validate the claimed linear-light behavior through Blender color management. |
+| Steam Audio | Commits `93779c95395006247507224c35d40a73d4e55307`, `f97b80aacf2c9074c2b2c5d58aad880cae1dd495` and `2f4da50651506491ad75ad9f745c59f10a97f8be`. Main paths: `source/blender/blenkernel/{BKE_acoustics_scene.hh,intern/acoustics_scene.cc}`, `source/blender/makesrna/intern/rna_scene.cc`, `source/blender/editors/scene/scene_edit.cc`, `source/blender/blenkernel/intern/sound.cc`, and `intern/audaspace/plugins/phonon/`. | The integration exports evaluated mesh triangles to an IPL scene, updates a camera listener and speaker sources, and feeds simulation values into Audaspace DSP. Scene RNA exposes enable/viewport/render/all-mesh settings; scene operators rebuild geometry or tag every mesh. The inspected Linux `extern/phonon/lib/linux-x64/libphonon.so` is a bundled binary and is excluded from Blender++ ports. |
+| Aubio analysis and libtsm | `3298270e883754e61295d4644c32ff33d423b117`: `extern/aubio/`, `source/blender/blenkernel/{BKE_audio_analysis.hh,intern/audio_analysis.cc}`, `source/blender/nodes/geometry/nodes/node_geo_audio_analysis.cc`, and `node_geo_audio_tsm.cc`; Python reference algorithms are in `scripts/modules/libtsm/`. | Aubio is version `0.5.0-alpha` with GPL-3.0 text in `extern/aubio/COPYING`. The analyzer samples Blender's display waveform envelope, passes it to Aubio as 44.1 kHz PCM, allocates analyzer objects per evaluation, ignores its smoothing input, and reports a fixed 120 BPM. The TSM node ignores its Algorithm input and outputs time/pitch ratios; it does not process audio or call libtsm. The Python `libtsm` module identifies its code as MIT and depends on NumPy/SciPy. `extern/libtsm` is a gitlink at `08810170049015e8cb124288a0e6872c15057e9e` without a matching `.gitmodules` URL. |
+| Camera and Geometry Nodes helpers | The same audio/Geometry Nodes commit adds `source/blender/nodes/geometry/nodes/node_geo_camera_shake.cc` and `scripts/addons_core/camera_shakify/{__init__.py,action_utils.py}`. Later commit `a5f6ac68d4d19e9a423f93542ba5db00b275730b` adds mouth-shape and prop-vibration nodes. | The camera-shake node uses fixed procedural motion curves. The add-on separately creates and edits camera-shake actions through `object.camera_shake_add`, `object.camera_shake_remove`, `object.camera_shake_move`, `object.camera_shakes_fix_global`, and `wm.camera_shakify_prep_file_for_farm`. Treat these as optional authoring helpers; review their Action/NLA and file-compatibility behavior before porting. |
+
+### Exclusions and license checks
+
+- The 4.5.14 port commits `40141ebdafe89649d9261e22c80fe06635b03041` and
+  `1f2f9a9799e9ac48f4ca43118effb28a8ff0ccca` add the standalone
+  `source/blender/draw/engines/gooengine/` renderer and legacy EEVEE shader/codegen
+  changes. Exclude that renderer and its shader hacks. Blender++ should extend native
+  EEVEE, Cycles and the landed hybrid contracts rather than maintain another engine.
+- Exclude the Gooey FSR 1 node and shaders (`dbb7562e1462104ee4399121bb8c90b52bd56d7d`)
+  and its FSR 3.1.5 path (`057aa3b3d680ff0fde1d3c119b53e8c6002b5e7e`). They are
+  superseded by the project's user-supplied FidelityFX DLL / `fsr4-vk` 4.1.1 workflow.
+- Do not import Gooey's `extern/phonon` runtime binaries. Review SDK, dependency and
+  platform terms before any packaged runtime; preserve the separate Aubio and libtsm
+  notices if code is selected.
+- Gooey and Goo Engine are Blender-derived source references, not bundled dependencies.
+  Their audited Blender files carry per-file SPDX terms, including GPL-2.0-or-later.
+  GitHub does not report a single recognized repository-wide license for either fork.
+  Check each file and embedded dependency before reuse. No code or asset was copied by
+  this audit.
+
 ## Recommended porting order
 
 1. **`bpp-fonts`** — begin with catalog/manifest logic only. It is dependency-light and has

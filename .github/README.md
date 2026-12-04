@@ -134,6 +134,8 @@ does not enable viewport upscaling.
 | Upstream | Credit and license |
 | --- | --- |
 | [Blender](https://github.com/blender/blender) | Blender Foundation and Blender authors. The inherited source retains its file licenses, generally GPL-2.0-or-later; see Blender's `COPYING` and `doc/license/`. |
+| [Gooey](https://github.com/triadwoozie/gooey) | NaMgAl-Studio first-party reference fork. Audited Blender-derived files retain their per-file terms, including GPL-2.0-or-later; no Gooey code or bundled assets are included. |
+| [Goo Engine](https://github.com/dillongoostudios/goo-engine) | Dillon Goo Studios and contributors. Audited Blender-derived engine files use GPL-2.0-or-later; the legacy engine and branding are excluded. |
 | [fsr4-vk](https://github.com/Astyyyyy/fsr4-vk) | Astyyyyy and contributors. GPL-3.0-only for original provider code; dependencies and assets have their own terms. |
 | [FilmCraft](https://github.com/storytold/filmcraft), [TextureCraft](https://github.com/storytold/texturecraft), [MaterialCraft](https://github.com/storytold/materialcraft), [Craft Fonts](https://github.com/storytold/craft-fonts) | ArtCraft Team / storytold and each project's contributors. Code is MIT OR Apache-2.0; font and other asset terms apply separately. ArtCraft marks, logos and `docs/brand/` are excluded from ports. |
 | [Steam Audio](https://github.com/ValveSoftware/steam-audio) | Valve Software (Valve Corporation) and contributors. Apache-2.0 SDK code, with separate terms for third-party components and Valve marks. |

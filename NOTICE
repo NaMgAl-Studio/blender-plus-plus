@@ -19,6 +19,11 @@ First-party project work
   the Blender++ hybrid renderer and studio integrations in this repository.
   Dōri is a first-party project shared by the team. Dōri's Pro-Wave-derived
   architecture is credited separately below under the upstream source project.
+- Gooey, the Blender 4.5.14-based reference fork maintained by triadwoozie:
+  https://github.com/triadwoozie/gooey
+  This repository audits selected Gooey changes but does not include Gooey code
+  or assets. Audited Blender-derived files use per-file license terms, including
+  GPL-2.0-or-later; Aubio and libtsm carry separate notices and licenses.
 
 Local provider build and renderer dependencies
 
@@ -48,6 +53,10 @@ Local provider build and renderer dependencies
 
 Studio tool, audio and documentation references
 
+- Dillon Goo Studios and Goo Engine contributors:
+  https://github.com/dillongoostudios/goo-engine
+  The audited Blender-derived engine files use GPL-2.0-or-later per their SPDX
+  headers. Blender++ excludes the standalone legacy engine and its branding.
 - ArtCraft Team / storytold and FilmCraft contributors:
   https://github.com/storytold/filmcraft (MIT OR Apache-2.0).
 - ArtCraft Team / storytold and TextureCraft contributors:
