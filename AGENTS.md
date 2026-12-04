@@ -6,25 +6,25 @@ intact while the Rust workstation layer is developed alongside it.
 
 ## Project architecture
 
-Blender++ combines the Blender 5.3 C++20 core and its Vulkan/HIP-capable rendering stack with
-a Rust and `egui` workstation UI and supporting subsystems. The long-term rendering direction
-co-develops NaMgAI's Cycles/EEVEE NPR and volumetric-smoke work; this repository's current
-scaffold does not imply those renderer changes are already implemented.
+Blender++ adds a Rust and `egui` studio-tool layer to the Blender C++20 core. Blender 5.3 is
+the integration target; this branch has the Blender 5.2.2 core and NaMgAI's initial
+Cycles/EEVEE hybrid rendering patches. See the
+[`implementation blueprint`](docs/IMPLEMENTATION_RESEARCH.md) for the landed hooks and
+remaining NPR, smoke, Vulkan/HIP and audio work.
 
 | Path | Responsibility |
 | --- | --- |
 | `source/blender/` | Blender application, data model, RNA, dependency graph, and editors |
 | `intern/cycles/` | Cycles path-tracing renderer and device backends |
-| `intern/audaspace/` | Audio playback and Blender audio integration |
+| `extern/audaspace/`, `source/blender/blenkernel/intern/sound.cc` | Audio playback and Blender audio integration |
 | `scripts/startup/bl_ui/` | Existing Python UI panels, menus, and editor layouts |
 | `extern/bpp_rust/` | Rust workspace, `egui` host, subsystem crates, C ABI, and CMake integration |
 
 The native Blender interface remains intact: do not replace or remove `scripts/startup/bl_ui/`,
 the 3D Viewport, Outliner, Properties, Node Editors, or other native editors. `bpp-theme`
-provides a Blender XML preset to visually align the existing interface. `bpp-egui-host` mounts
-cross-platform (Linux, Windows, macOS) regions only for new studio tools (`bpp-paint`,
-`bpp-matgraph`, `bpp-vse`, and `bpp-fonts`) and lightweight `bpp-upscale`/`bpp-bridge` controls.
-These regions augment Blender; they are not replacements for its existing panels or editors.
+defines theme tokens and prototypes the XML preset. Mount `bpp-egui-host` only in new studio
+regions (`bpp-paint`, `bpp-matgraph`, `bpp-vse`, and `bpp-fonts`); put upscaler and bridge
+controls inside those tools. Keep native UI available if the Vulkan host is unavailable.
 
 ## Data ownership and C++ conventions
 
@@ -45,36 +45,33 @@ These regions augment Blender; they are not replacements for its existing panels
 The following are design targets, not features implemented by the current Rust scaffold. Keep
 the native Blender UI and rendering paths intact while these adapters are developed.
 
-- `bpp-egui-host` should render studio-tool overlays into Blender's active Vulkan swapchain
-  using Blender's command buffer and shared `VkDevice`/`VkQueue` through `egui-ash` or
-  `egui-wgpu`. Do not create a second Vulkan device, queue, swapchain, or frame loop. Native
-  `scripts/startup/bl_ui/` panels, the 3D Viewport, Outliner, Properties, and Node Editors
-  remain available.
+- `bpp-egui-host` should render into Blender's active region framebuffer using the Vulkan
+  render graph, command buffer and shared `VkDevice`/`VkQueue`. Do not create a second
+  device, queue, swapchain or frame loop.
 - `bpp-paint` and `bpp-matgraph` should stream completed GPU outputs into Blender-owned
   `Image`/`ImBuf` datablocks and Principled BSDF sockets. Route data changes through the
   versioned FFI and RNA/Depsgraph update path; do not make Rust the owner of Blender data.
-- **EEVEE / FSR 4.1 target:** under `source/blender/draw/engines/eevee/`, scale internal
-  `RenderBuffers` (`color_tx`, `depth_tx`, `vector_tx`) to a preset in the 0.50–0.67 range.
-  Add Halton(2, 3) sub-pixel jitter in `Camera::sync` / `View::sync`; pass sampled-usage
-  `VkImage` handles to `ffxDispatch` before the viewport blit, avoiding CPU readback or
-  memory copies. Use `VK_IMAGE_USAGE_SAMPLED_BIT` images and preserve Vulkan barriers and
-  frame ownership.
+- **EEVEE / FSR 4.1.1 target:** scale `RenderBuffers` (`combined_tx`, `depth_tx`, `vector_tx`)
+  to a provider-reported quality size, nominally 0.50–0.67 of the display dimensions.
+  Keep `Camera::sync` unjittered for velocity and apply Halton(2, 3) in
+  `ShadingView::update_view`. Use `VK_IMAGE_USAGE_SAMPLED_BIT` input images and a distinct
+  storage output. Schedule `ffxDispatch` before viewport compositing as a render-graph
+  compute node with explicit barriers and lifetimes.
 - **Cycles / HIP and Temporal-OIDN target:** under `intern/cycles/device/hip/`, run the
   motion-reprojection EMA pre-filter at scaled resolution using `PASS_MOTION` and `PASS_DEPTH`
-  with YCoCg variance clamping, then denoise with `OIDNDenoiserHIP`. The proposed external
-  memory path shares Color, Depth, MotionVectors, and UpscaledOutput images through
-  `vkGetMemoryFdKHR`, `hipImportExternalMemory`, and `hipImportExternalSemaphore` using
-  `OPAQUE_FD`, then dispatches FSR 4.1 in place. Validate allocation compatibility, ownership,
-  synchronization, and supported HIP/Vulkan platforms before enabling this path.
+  with YCoCg variance clamping, then denoise through the `DEVICE_HIP` branch of
+  `OIDNDenoiserGPU`. Probe Linux `OPAQUE_FD` memory/semaphore sharing on the same GPU before
+  handing render-sized images to Vulkan for FSR. Use an explicitly supported GPU buffer
+  handoff or retain native display when image import is unavailable. Verify ownership,
+  synchronization and teardown before enabling this path.
 
 ## Planned Dōri-matched theme
 
-`bpp-theme` exports Dōri's palette (`#6d9ac7`, `#1269cc`, `#51eefc`, `#ffffff`,
-`#303030`), sharp-edged monochrome panel borders, zero-transparency panels, and custom
-rotary-knob/phosphor-scope metrics into both `egui::Visuals` and Blender's generated XML at
-`scripts/presets/interface_theme/Douri_Default.xml`. Integrate the default under
-`release/datafiles/colormanagement/` and bake its defaults into `userdef_default_theme.c`.
-This styles, rather than replaces, Blender's native UI.
+Export Dōri-derived swatches (`#6d9ac7`, `#1269cc`, `#51eefc`, `#ffffff`, `#303030`) and
+the opaque, sharp-edged panel tokens from `bpp-theme` into `egui::Visuals` and the Blender
+preset at `scripts/presets/interface_theme/Douri_Default.xml`. Keep knob/scope metrics in
+studio widgets. Generate `release/datafiles/userdef/userdef_default_theme.c` with
+`tools/utils/blender_theme_as_c.py` from saved preferences; leave OCIO files alone.
 
 ## Planned Blender ↔ Dōri audio and IPC
 
@@ -116,7 +113,9 @@ This styles, rather than replaces, Blender's native UI.
 
 ## Licensing and external integrations
 
-The Blender++ core is GPL-3.0-or-later; new dependencies and adapted code must be compatible.
+Keep Blender and the hybrid patches' per-file SPDX notices. The Rust workspace is
+GPL-3.0-or-later; new dependencies and adapted code must be compatible with their intended
+distribution.
 Before adapting a reference crate, follow the per-repository review in
 [`docs/AUDIT_REFS.md`](docs/AUDIT_REFS.md). For MIT OR Apache-2.0 `storytold/*` code, preserve
 the applicable `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`, `ATTRIBUTION.md`, and any
@@ -129,10 +128,22 @@ attribution with any asset that is separately approved for bundling. Steam Audio
 Apache-2.0, but its third-party inventory includes separate terms; retain `LICENSE.md`,
 `TRADEMARK_RIGHTS.md`, and `core/THIRDPARTY.md`, and do not bundle vendor binaries by default.
 
-Use runtime `dlopen`/platform-equivalent loading for the optional
-`amd_fidelityfx_upscaler_vk.so` integration and Steam Audio (`libphonon.so`). Keep vendor SDKs
-optional and avoid linking proprietary or separately licensed binaries into Blender++ by
-default. Record attribution and license changes with any future adapted code.
+### FSR: one SDK DLL, local provider build
+
+From `extern/bpp_rust/`, run:
+
+```sh
+cargo run -p bpp-xtask -- setup-fsr4 "/path/to/amd_fidelityfx_upscaler_dx12.dll"
+```
+
+The only vendor input is the Windows SDK 2.3.0 DLL (FSR 4.1.1.2740), even on Linux.
+The pinned `fsr4-vk` setup verifies its hash and reads it as data; never load it as code.
+Build in the ignored Rust `target/fsr4-vk/` tree, never in `_refs/`. Load only the generated
+`amd_fidelityfx_upscaler_vk.so` (no `lib` prefix) or `amd_fidelityfx_upscaler_vk.dll` from
+its explicit path. Do not commit or ship the input, extracted assets or generated provider.
+The [setup and render contracts](docs/IMPLEMENTATION_RESEARCH.md#fsr-411-provider-and-setup)
+give the build prerequisites and ABI requirements. Keep Steam Audio (`libphonon`) optional
+and dynamically loaded as well. Record attribution and license changes with future ports.
 
 ## Verification
 

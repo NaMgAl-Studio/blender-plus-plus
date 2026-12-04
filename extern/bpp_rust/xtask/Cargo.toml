@@ -10,7 +10,9 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+bpp-upscale = { path = "../crates/bpp-upscale" }
 cbindgen.workspace = true
+tempfile = "3"
 
 [lints]
 workspace = true

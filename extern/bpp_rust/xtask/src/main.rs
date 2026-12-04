@@ -1,18 +1,30 @@
-use std::path::PathBuf;
+mod fsr4;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let command = std::env::args().nth(1).unwrap_or_default();
-    match command.as_str() {
-        "headers" => generate_header(),
-        _ => Err("usage: cargo run -p bpp-xtask -- headers".into()),
+use std::path::Path;
+
+type TaskResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+fn main() -> TaskResult<()> {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    match args.as_slice() {
+        [command] if command == "headers" => generate_header(),
+        [command, dll] if command == "setup-fsr4" => fsr4::setup(Path::new(dll)),
+        _ => Err(concat!(
+            "usage: cargo run -p bpp-xtask -- headers\n",
+            "       cargo run -p bpp-xtask -- setup-fsr4 <path/to/amd_fidelityfx_upscaler_dx12.dll>"
+        )
+        .into()),
     }
 }
 
-fn generate_header() -> Result<(), Box<dyn std::error::Error>> {
-    let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+fn workspace() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("xtask is inside the workspace")
-        .to_path_buf();
+}
+
+fn generate_header() -> TaskResult<()> {
+    let workspace = workspace();
     let output = workspace.join("include/bpp_rust.h");
     std::fs::create_dir_all(output.parent().expect("header has a parent directory"))?;
 
