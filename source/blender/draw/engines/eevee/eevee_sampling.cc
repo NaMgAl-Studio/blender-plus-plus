@@ -34,7 +34,7 @@ void Sampling::init(const Scene *scene)
   uint64_t render_sample_count = (inst_.view_layer->samples > 0) ? inst_.view_layer->samples :
                                                                    scene->eevee.taa_render_samples;
 
-  sample_count_ = inst_.is_viewport() ? scene->eevee.taa_samples : render_sample_count;
+  sample_count_ = (inst_.is_viewport() && !inst_.is_hybrid_query) ? scene->eevee.taa_samples : render_sample_count;
 
   if (inst_.is_image_render) {
     sample_count_ = math::max(uint64_t(1), sample_count_);
@@ -126,7 +126,11 @@ void Sampling::end_sync()
     viewport_sample_ = 0;
   }
 
-  if (inst_.is_viewport()) {
+  if (inst_.is_hybrid_query) {
+    interactive_mode_ = false;
+    sample_ = 0;
+  }
+  else if (inst_.is_viewport()) {
 
     interactive_mode_ = viewport_sample_ < interactive_mode_threshold;
 

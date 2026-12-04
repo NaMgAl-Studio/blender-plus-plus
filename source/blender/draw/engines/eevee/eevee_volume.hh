@@ -41,6 +41,7 @@
 #include "GPU_batch_utils.hh"
 
 #include "eevee_sync.hh"
+#include "eevee_hybrid_volume.hh"
 #include "eevee_volume_shared.hh"
 
 namespace blender::eevee {
@@ -121,6 +122,8 @@ class VolumeModule {
   gpu::Batch *cube_batch_ = GPU_batch_unit_cube();
 
  public:
+  HybridVolumeNativeObserver hybrid_native_observer;
+
   VolumeModule(Instance &inst, VolumesInfoData &data) : inst_(inst), data_(data)
   {
     dummy_scatter_tx_.ensure_3d(

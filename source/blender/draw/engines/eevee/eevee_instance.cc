@@ -157,7 +157,7 @@ void Instance::init(const int2 &output_res,
   info_ = "";
 
   if (is_viewport()) {
-    is_image_render = draw_ctx->is_image_render();
+    is_image_render = draw_ctx->is_image_render() || is_hybrid_query;
     is_viewport_image_render = draw_ctx->is_viewport_image_render();
     is_playback = draw_ctx->is_playback();
     is_navigating = draw_ctx->is_navigating();

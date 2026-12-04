@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include "node_shader_util.hh"
+#include "GPU_hybrid_query.hh"
+#include <limits>
 
 #include "BLI_math_vector.h"
 
@@ -182,6 +184,55 @@ static int node_shader_gpu(GPUMaterial *mat,
 
   if (!in[1].link) {
     GPU_link(mat, "world_normals_get", &in[1].link);
+  }
+
+  if (GPU_material_hybrid_query_get(mat)) {
+    /* Only original query variants use this graph path. The source/enhanced
+     * policy remains runtime-selected, so toggling profiles cannot reuse a
+     * shader which permanently relinked Enhanced attributes to Source ZERO. */
+    const auto encode = [](uint32_t index) {
+      return float2(float(index & 65535u), float(index >> 16u));
+    };
+    const uint32_t geometry_key = GPU_material_hybrid_raycast_register(
+        mat,*node,GPUHybridRaycastOperation::Geometry,-1,0,{},false);
+    if (geometry_key == std::numeric_limits<uint32_t>::max()) { return false; }
+    const float2 encoded_geometry = encode(geometry_key);
+    const float local = node->custom1 ? 1.0f : 0.0f;
+    GPUNodeLink *token = nullptr;
+    const bool success = GPU_link(mat,"node_hybrid_raycast",GPU_constant(encoded_geometry),
+        GPU_node_get_input_link(*node,in,"Position"),GPU_node_get_input_link(*node,in,"Direction"),
+        GPU_node_get_input_link(*node,in,"Length"),GPU_constant(&local),
+        &GPU_node_get_output(*node,out,"Is Hit").link,&GPU_node_get_output(*node,out,"Self Hit").link,
+        &GPU_node_get_output(*node,out,"Hit Distance").link,&GPU_node_get_output(*node,out,"Hit Position").link,
+        &GPU_node_get_output(*node,out,"Hit Normal").link,&token);
+    if (!success) { return false; }
+    const NodeShaderRaycast &storage = node_storage(*node);
+    for (const NodeRaycastSampleAttributeItem &item :
+         Span(storage.sample_attribute_items, storage.sample_attribute_items_num)) {
+      const UString input_identifier(RaycastSampleAttributeItemsAccessor::input_socket_identifier_for_item(item));
+      const bNodeSocket *socket = bke::node_find_socket(*node,SOCK_IN,input_identifier);
+      const bool dynamic_name = !socket || (socket->flag & SOCK_IS_LINKED);
+      const bNodeSocketValueString *name_value = socket ? static_cast<const bNodeSocketValueString *>(socket->default_value) : nullptr;
+      const std::string_view name = name_value && name_value->value ? name_value->value : "";
+      const uint32_t type = item.data_type == CD_PROP_FLOAT ? 1u : 0u;
+      const uint32_t key = GPU_material_hybrid_raycast_register(
+          mat,*node,GPUHybridRaycastOperation::Attribute,item.identifier,type,name,dynamic_name);
+      if (key == std::numeric_limits<uint32_t>::max()) { return false; }
+      const float2 encoded = encode(key);
+      const UString output_identifier(RaycastSampleAttributeItemsAccessor::output_socket_identifier_for_item(item));
+      if (!GPU_link(mat,type == 1 ? "node_hybrid_raycast_scalar_attribute" : "node_hybrid_raycast_vector_attribute",
+          GPU_constant(encoded),token,&GPU_node_get_output(*node,out,output_identifier.ref()).link)) { return false; }
+      if (item.data_type == CD_PROP_COLOR) {
+        const uint32_t alpha_key = GPU_material_hybrid_raycast_register(
+            mat,*node,GPUHybridRaycastOperation::Attribute,item.identifier,2,name,dynamic_name);
+        if (alpha_key == std::numeric_limits<uint32_t>::max()) { return false; }
+        const float2 encoded_alpha = encode(alpha_key);
+        const UString alpha_identifier(RaycastSampleAttributeItemsAccessor::output_socket_identifier_for_item_alpha(item));
+        if (!GPU_link(mat,"node_hybrid_raycast_scalar_attribute",GPU_constant(encoded_alpha),token,
+            &GPU_node_get_output(*node,out,alpha_identifier.ref()).link)) { return false; }
+      }
+    }
+    return true;
   }
 
   /* GPU raycast node does not support attribute sampling. Relink all attribute outputs to a zero

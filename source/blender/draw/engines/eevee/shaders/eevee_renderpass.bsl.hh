@@ -7,6 +7,7 @@
 #include "draw_shader_shared.hh"
 #include "eevee_uniform.bsl.hh"
 #include "gpu_shader_utildefines_lib.glsl"
+#include "gpu_shader_hybrid_node_context_lib.glsl"
 
 namespace eevee {
 
@@ -16,6 +17,9 @@ struct RenderPassOutput {
 
   void store_color(int2 texel, int id, float4 color)
   {
+#ifdef MAT_HYBRID_RASTER
+    if (!g_hybrid_raster_fragment_owned) { return; }
+#endif
     if (id >= 0) {
       imageStoreFast(rp_color_img, int3(texel, id), color);
     }
@@ -23,6 +27,9 @@ struct RenderPassOutput {
 
   void store_value(int2 texel, int id, float value)
   {
+#ifdef MAT_HYBRID_RASTER
+    if (!g_hybrid_raster_fragment_owned) { return; }
+#endif
     if (id >= 0) {
       imageStoreFast(rp_value_img, int3(texel, id), float4(value));
     }

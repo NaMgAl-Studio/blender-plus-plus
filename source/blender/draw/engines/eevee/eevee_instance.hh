@@ -157,6 +157,17 @@ class Instance : public DrawEngine {
 
   /** True if the instance is created for light baking. */
   bool is_light_bake = false;
+  /** Blender++: independent native lighting resources, not a viewport/Beauty cache. */
+  bool is_hybrid_query = false;
+  /* Native EV resources must not compile a CY slot's alternate EV graph.
+   * Ordinary EEVEE defaults remain untouched. Counts are slot syncs, not rays. */
+  bool hybrid_native_slot_filter = false;
+  const HybridRasterContext *hybrid_raster_context = nullptr;
+  const HybridDeferredCallbacks *hybrid_deferred_callbacks = nullptr;
+  const HybridShadowPageCallbacks *hybrid_shadow_page_callbacks = nullptr;
+  uint32_t hybrid_ev_slot_syncs = 0, hybrid_cy_slot_exclusions = 0;
+  uint32_t hybrid_cy_bound_syncs = 0;
+  std::string hybrid_native_slot_error;
   /** True if the instance is created for either viewport image render or final image render. */
   bool is_image_render = false;
   /** True if the instance is created only for viewport image render. */

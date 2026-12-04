@@ -23,6 +23,7 @@ namespace blender::eevee {
 
 void VolumeModule::init()
 {
+  hybrid_native_observer.configure(inst_);
   enabled_ = false;
 
   const Scene *scene_eval = inst_.scene;
@@ -437,14 +438,23 @@ void VolumeModule::draw_prepass(View &main_view)
 
   GPU_debug_group_begin("Volumes");
   occupancy_fb_.bind();
-  inst_.pipelines.world_volume.render(main_view);
-
-  /* TODO(fclem): The infinite projection matrix makes the culling test unreliable (see #115595).
-   * We need custom culling for these but that's not implemented yet. */
-  volume_view.visibility_test(false);
-
-  if (!current_objects_.is_empty()) {
-    inst_.pipelines.volume.render(volume_view, occupancy_tx_);
+  /* Capture overflow retries only this SAME native property stage. The world
+   * pass clears/overwrites properties before object additions on EVERY retry.
+   * All native shader lanes/neighbours and sampling values are unchanged. */
+  if (hybrid_native_observer.active()) {
+    hybrid_native_observer.begin_sample(inst_.sampling.sample_index() - 1);
+  }
+  do {
+    inst_.pipelines.world_volume.render(main_view);
+    /* TODO(fclem): The infinite projection matrix makes the culling test unreliable (see #115595).
+     * We need custom culling for these but that's not implemented yet. */
+    volume_view.visibility_test(false);
+    if (!current_objects_.is_empty()) {
+      inst_.pipelines.volume.render(volume_view, occupancy_tx_);
+    }
+  } while (hybrid_native_observer.active() && hybrid_native_observer.read_and_grow());
+  if (hybrid_native_observer.active()) {
+    hybrid_native_observer.finish_sample(data_.tex_size);
   }
   GPU_debug_group_end();
 }

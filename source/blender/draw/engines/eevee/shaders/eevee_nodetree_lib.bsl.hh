@@ -12,6 +12,7 @@
 #include "draw_view.bsl.hh"
 #include "eevee_bxdf_lut_lib.bsl.hh"
 #include "eevee_hiz.bsl.hh"
+#include "eevee_hybrid_volume_observer.bsl.hh"
 #include "eevee_nodetree_closures_lib.glsl"
 #include "eevee_pipeline.bsl.hh"
 #include "eevee_ray_trace_screen_lib.bsl.hh"
@@ -196,6 +197,10 @@ Closure closure_eval(ClosureTransparency transparency)
 
 Closure closure_eval(ClosureVolumeScatter volume_scatter)
 {
+#ifdef MAT_HYBRID_VOLUME_OBSERVER
+  hybrid_volume_native_observer_phase(volume_scatter.scattering, volume_scatter.weight,
+                                     volume_scatter.anisotropy);
+#endif
   g_volume_scattering += volume_scatter.scattering * volume_scatter.weight;
   g_volume_anisotropy += volume_scatter.anisotropy * volume_scatter.weight;
   return Closure(0);
@@ -332,7 +337,7 @@ float ambient_occlusion_eval([[maybe_unused]] float3 normal,
   }
 }
 
-void raycast_eval([[maybe_unused]] float3 position,
+void raycast_eval_identity([[maybe_unused]] float3 position,
                   float3 direction,
                   float max_distance,
                   [[maybe_unused]] bool self_only,
@@ -340,8 +345,12 @@ void raycast_eval([[maybe_unused]] float3 position,
                   bool &self_hit,
                   float &hit_distance,
                   float3 &hit_position,
-                  float3 &hit_normal)
+                  float3 &hit_normal,
+                  [[maybe_unused]] uint4 &hit_identity,
+                  [[maybe_unused]] int2 &identity_texel)
 {
+  hit_identity = uint4(0u);
+  identity_texel = int2(0);
   [[resource_table]] const eevee::Uniform &uni = resource_table_get(eevee::Uniform);
 
   is_hit = false;
@@ -391,7 +400,10 @@ void raycast_eval([[maybe_unused]] float3 position,
     float jitter = interleaved_gradient_noise(gl_FragCoord.xy, 1.0f, noise_offset);
 
     float2 hit_uv = float2(0.0f);
-    uint self_id = resource_id_get() & uint(0xFFFF);
+    uint self_id = resource_id_get();
+    if (!uni.pipeline_buf.hybrid_source_identity) {
+      self_id &= uint(0xFFFF);
+    }
 
     float result = raytrace_screen_2(views.get(0),
                                      view.point_world_to_view(ws_start),
@@ -412,9 +424,25 @@ void raycast_eval([[maybe_unused]] float3 position,
       int2 hit_texel = int2(hit_uv * float2(textureSize(object_id_tx, 0)));
       uint hit_id = texelFetch(object_id_tx, hit_texel, 0).x;
       self_hit = self_only || (hit_id == self_id);
+#  ifdef MAT_HYBRID_SOURCE_VIEW
+      hit_identity = hybrid_source_identity_at_texel(hit_texel, hit_id);
+      identity_texel = hit_texel;
+#  endif
     }
   }
 #endif
+}
+
+
+/* Ordinary EV entry retains its signature and exact original screen algorithm. */
+void raycast_eval(float3 position, float3 direction, float max_distance, bool self_only,
+                  bool &is_hit, bool &self_hit, float &hit_distance,
+                  float3 &hit_position, float3 &hit_normal)
+{
+  uint4 unused_identity;
+  int2 unused_texel;
+  raycast_eval_identity(position,direction,max_distance,self_only,is_hit,self_hit,
+                       hit_distance,hit_position,hit_normal,unused_identity,unused_texel);
 }
 
 #ifndef GPU_METAL

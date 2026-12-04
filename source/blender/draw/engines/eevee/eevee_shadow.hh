@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include <functional>
 #include "BLI_pool.hh"
 #include "BLI_vector.hh"
 
@@ -52,6 +53,14 @@ using ShadowTileMapDataBuf = draw::StorageVectorBuffer<ShadowTileMapData, SHADOW
 using ShadowTileMapClipBuf = draw::StorageArrayBuffer<ShadowTileMapClip, SHADOW_MAX_TILEMAP, true>;
 using ShadowTileDataBuf = draw::StorageArrayBuffer<ShadowTileDataPacked, SHADOW_MAX_TILE, true>;
 using ShadowRenderViewBuf = draw::StorageArrayBuffer<ShadowRenderView, SHADOW_VIEW_MAX, true>;
+
+/* Synchronous, query-owned extension of the ORIGINAL per-update-round atlas.
+ * Null in ordinary EEVEE and EnhancedRGB. The view UBO stays GPU-generated. */
+struct HybridShadowPageCallbacks {
+  std::function<bool()> begin;
+  std::function<bool()> complete;
+  std::function<bool(View &, gpu::StorageBuf *, gpu::StorageBuf *, gpu::Texture *, int, int, bool)> render;
+};
 
 /* -------------------------------------------------------------------- */
 /** \name Tile-Map

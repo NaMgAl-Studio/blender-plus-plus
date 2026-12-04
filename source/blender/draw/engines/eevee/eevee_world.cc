@@ -148,7 +148,14 @@ void World::sync_volume(const WorldHandle &world_handle, bool wait_ready)
   /* Only the scene world nodetree can have volume shader. */
   if (world && world->nodetree) {
     gpumat = inst_.shaders.world_shader_get(
-        world, world->nodetree, MAT_PIPE_VOLUME_MATERIAL, !wait_ready);
+        world, world->nodetree, MAT_PIPE_VOLUME_MATERIAL,
+        inst_.volume.hybrid_native_observer.active() ? false : !wait_ready,
+        inst_.volume.hybrid_native_observer.active() ? HybridVolumeShaderUuidMode::Observer :
+                                                     HybridVolumeShaderUuidMode::Native);
+    if (inst_.volume.hybrid_native_observer.active() &&
+        (!gpumat || GPU_material_status(gpumat) != GPU_MAT_SUCCESS)) {
+      inst_.volume.hybrid_native_observer.fail("NativeVolumeObserverWorldCompilationFailed");
+    }
   }
 
   bool had_volume = has_volume_;

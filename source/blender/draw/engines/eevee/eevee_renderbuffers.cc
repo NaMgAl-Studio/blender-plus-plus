@@ -52,7 +52,9 @@ void RenderBuffers::init()
   data.aovs = inst_.film.aovs_info;
 }
 
-void RenderBuffers::acquire(int2 extent, gpu::TextureFormat raycast_depth_format)
+void RenderBuffers::acquire(int2 extent,
+                            gpu::TextureFormat raycast_depth_format,
+                            gpu::TextureFormat raycast_object_id_format)
 {
   const eViewLayerEEVEEPassType enabled_passes = inst_.film.enabled_passes_get();
 
@@ -65,6 +67,13 @@ void RenderBuffers::acquire(int2 extent, gpu::TextureFormat raycast_depth_format
 
   eGPUTextureUsage usage_attachment_read = GPU_TEXTURE_USAGE_SHADER_READ |
                                            GPU_TEXTURE_USAGE_ATTACHMENT;
+
+  eGPUTextureUsage object_id_usage = usage_attachment_read;
+  eGPUTextureUsage object_id_dummy_usage = GPU_TEXTURE_USAGE_SHADER_READ;
+  if (raycast_object_id_format == gpu::TextureFormat::UINT_32) {
+    object_id_usage |= GPU_TEXTURE_USAGE_HOST_READ;
+    object_id_dummy_usage |= GPU_TEXTURE_USAGE_HOST_READ;
+  }
 
   /* Depth and combined are always needed. */
   depth_tx.ensure_2d(depth_format, extent, usage_attachment_read);
@@ -81,13 +90,13 @@ void RenderBuffers::acquire(int2 extent, gpu::TextureFormat raycast_depth_format
   vector_tx.acquire_2d(extent, vector_tx_format(), usage_attachment_read_write);
   if (inst_.pipelines.has_raycast) {
     raycast_depth_tx.acquire_2d(extent, raycast_depth_format, GPU_TEXTURE_USAGE_SHADER_READ);
-    object_id_tx.acquire_2d(extent, object_id_format, usage_attachment_read);
+    object_id_tx.acquire_2d(extent, raycast_object_id_format, object_id_usage);
     prepass_normal_tx.acquire_2d(extent, prepass_normal_format, usage_attachment_read);
   }
   else {
     /* Still acquire them, since the passes can't conditionally bind textures. */
     raycast_depth_tx.acquire_2d(int2(1), raycast_depth_format, GPU_TEXTURE_USAGE_SHADER_READ);
-    object_id_tx.acquire_2d(int2(1), object_id_format, GPU_TEXTURE_USAGE_SHADER_READ);
+    object_id_tx.acquire_2d(int2(1), raycast_object_id_format, object_id_dummy_usage);
     prepass_normal_tx.acquire_2d(int2(1), prepass_normal_format, GPU_TEXTURE_USAGE_SHADER_READ);
   }
 

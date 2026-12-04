@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include <vector>
 #include "DNA_light_types.h"
 
 #include "DRW_gpu_wrapper.hh"
@@ -29,6 +30,7 @@
 #include "eevee_light_shared.hh"
 #include "eevee_sampling.hh"
 #include "eevee_sync.hh"
+#include "eevee_hybrid_light.hh"
 
 namespace blender::eevee {
 
@@ -149,6 +151,11 @@ class LightModule {
   int local_lights_len_ = 0;
   /** Sun plus local lights count for convenience. */
   int lights_len_ = 0;
+  /* Only synchronous hybrid query instances build/read this value-owned table. */
+  Vector<HybridLightSource> hybrid_input_sources_;
+  /* Temporary keys exist only during end_sync, not in exported snapshots. */
+  Map<ObjectKey, HybridLightSource> hybrid_source_keys_;
+  std::string hybrid_source_error_;
 
   /**
    * Light Culling
@@ -194,6 +201,10 @@ class LightModule {
    */
   void set_view(View &view, const int2 extent);
 
+  /* Reads the actual native Select/Sort provenance and current GPU LightData.
+   * Must run after set_view in this same owned query epoch. */
+  bool hybrid_culled_sources(std::vector<HybridCulledLightSource> &sources, std::string &error);
+
   void shape_display_draw(View &view, gpu::FrameBuffer *view_fb);
   void debug_draw(View &view, gpu::FrameBuffer *view_fb);
 
@@ -206,6 +217,7 @@ class LightModule {
   }
 
  private:
+  void hybrid_source_sync();
   void culling_pass_sync();
   void update_pass_sync();
   void shape_display_pass_sync();

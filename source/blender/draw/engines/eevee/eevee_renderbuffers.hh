@@ -72,7 +72,9 @@ class RenderBuffers {
   void init();
 
   /* Acquires (also ensures) the render buffer before rendering to them. */
-  void acquire(int2 extent, gpu::TextureFormat raycast_depth_format = depth_format);
+  void acquire(int2 extent,
+               gpu::TextureFormat raycast_depth_format = depth_format,
+               gpu::TextureFormat raycast_object_id_format = object_id_format);
   void release();
 
   /* Return the size of the allocated render buffers. Undefined if called before `acquire()`. */

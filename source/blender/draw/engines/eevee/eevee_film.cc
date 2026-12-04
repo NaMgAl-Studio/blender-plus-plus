@@ -570,7 +570,7 @@ void Film::sync()
    *
    * See #153463
    */
-  use_compute_ = !inst_.is_viewport() ||
+  use_compute_ = !inst_.is_viewport() || inst_.is_hybrid_query ||
                  GPU_type_matches(GPU_DEVICE_INTEL, GPU_OS_MAC, GPU_DRIVER_ANY) ||
                  GPU_type_matches_ex(
                      GPU_DEVICE_QUALCOMM, GPU_OS_WIN, GPU_DRIVER_ANY, GPU_BACKEND_VULKAN);
@@ -593,7 +593,7 @@ void Film::sync()
   }
 
   copy_ps_.init();
-  if (use_compute_ && inst_.is_viewport()) {
+  if (use_compute_ && inst_.is_viewport() && !inst_.is_hybrid_query) {
     init_pass(copy_ps_, inst_.shaders.static_shader_get(FILM_COPY));
     copy_ps_.draw_procedural(GPU_PRIM_TRIS, 1, 3);
   }
@@ -867,7 +867,9 @@ void Film::update_sample_table()
 
 void Film::accumulate(View &view, gpu::Texture *combined_final_tx)
 {
-  if (inst_.is_viewport()) {
+  /* An adapter-owned query Film has no viewport default framebuffer.
+   * It uses the original compute accumulation, never the display pipeline. */
+  if (inst_.is_viewport() && !inst_.is_hybrid_query) {
     DefaultFramebufferList *dfbl = inst_.draw_ctx->viewport_framebuffer_list_get();
     DefaultTextureList *dtxl = inst_.draw_ctx->viewport_texture_list_get();
     GPU_framebuffer_bind(dfbl->default_fb);

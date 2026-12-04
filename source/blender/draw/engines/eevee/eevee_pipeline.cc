@@ -14,10 +14,12 @@
 #include "GPU_capabilities.hh"
 
 #include "eevee_instance.hh"
+#include <stdexcept>
 #include "eevee_pipeline.hh"
 #include "eevee_shadow.hh"
 
 #include "GPU_debug.hh"
+#include "DEG_depsgraph_query.hh"
 
 #include "draw_common.hh"
 
@@ -163,6 +165,7 @@ void WorldVolumePipeline::sync(GPUMaterial *gpumat)
   world_ps_.bind_resources(inst_.sampling);
 
   world_ps_.material_set(*inst_.manager, gpumat, false, inst_.anisotropic_filtering);
+  inst_.volume.hybrid_native_observer.bind(world_ps_, gpumat, 0, 0);
   /* Bind correct dummy texture for attributes defaults. */
   PassSimple::Sub *sub = volume_sub_pass(world_ps_, nullptr, nullptr, gpumat);
 
@@ -243,12 +246,15 @@ void ShadowPipeline::render(View &view)
 void Prepass::init(DRWState extra_state,
                    bool supports_motion_vectors,
                    bool supports_raycast_visibility,
-                   FunctionRef<void(PassMain &pass)> pass_setup_cb)
+                   FunctionRef<void(PassMain &pass)> pass_setup_cb,
+                   bool source_primitive_identity)
 {
   common_state_ = DRW_STATE_WRITE_DEPTH | DRW_STATE_CLIP_CONTROL_UNIT_RANGE |
                   inst_.film.depth.test_state | extra_state;
   supports_motion_vectors_ = supports_motion_vectors;
   supports_raycast_visibility_ = supports_raycast_visibility;
+  source_primitive_identity_ = source_primitive_identity;
+  BLI_assert(!source_primitive_identity || (!supports_motion_vectors && supports_raycast_visibility));
 
   pass_.init();
   /* Common resources. */
@@ -306,11 +312,12 @@ void Prepass::init(DRWState extra_state,
 PassMain::Sub *Prepass::add(blender::Material *blender_mat,
                             GPUMaterial *gpumat,
                             bool has_motion,
-                            bool hide_from_raycast)
+                            bool hide_from_raycast,
+                            bool source_full_identity)
 {
   const bool double_sided = !(blender_mat->blend_flag & MA_BL_CULL_BACKFACE);
   const bool has_raycast = GPU_material_flag_get(gpumat, GPU_MATFLAG_RAYCAST);
-  const bool write_id = has_raycast && !hide_from_raycast;
+  const bool write_id = (has_raycast || source_full_identity) && !hide_from_raycast;
 
   PassMain::Sub &sub = subs_[hide_from_raycast][double_sided][has_motion][write_id]->sub(
       GPU_material_get_name(gpumat));
@@ -356,7 +363,8 @@ void Prepass::end_sync()
                (write_raycast && write_id) ?
                    GPU_ATTACHMENT_WRITE :
                    (read_raycast ? GPU_ATTACHMENT_READ : GPU_ATTACHMENT_IGNORE),
-               write_motion ? GPU_ATTACHMENT_WRITE : GPU_ATTACHMENT_IGNORE});
+               (write_motion || (source_primitive_identity_ && write_raycast && write_id)) ?
+                   GPU_ATTACHMENT_WRITE : GPU_ATTACHMENT_IGNORE});
         }
       }
     }
@@ -946,8 +954,9 @@ void DeferredLayer::end_sync(bool is_first_pass,
          * See page 78 of "SIGGRAPH 2023: Unreal Engine Substrate" by Hillaire & de Rousiers. */
 
         for (int i = min_ii(3, closure_count_) - 1; i >= 0; i--) {
-          gpu::Shader *sh = inst_.shaders.static_shader_get(
-              eShaderType(DEFERRED_LIGHT_SINGLE + i));
+          gpu::Shader *sh = inst_.hybrid_deferred_callbacks ?
+              inst_.hybrid_deferred_callbacks->light_shader(i) :
+              inst_.shaders.static_shader_get(eShaderType(DEFERRED_LIGHT_SINGLE+i));
           set_specialization_constants(sub, sh, false);
           sub.shader_set(sh);
           sub.bind_image("direct_radiance_1_img", &direct_radiance_txs_[0]);
@@ -968,12 +977,16 @@ void DeferredLayer::end_sync(bool is_first_pass,
                                  uint8_t(StencilBits::CLOSURE_COUNT_1) |
                                  uint8_t(StencilBits::TRANSMISSION);
           sub.state_stencil(0x0u, i + 1, compare_mask);
+          /* Each specialization owns its uniform state. Bind query resources
+           * after the native SRTs and immediately before its actual draw. */
+          if (inst_.hybrid_deferred_callbacks) { inst_.hybrid_deferred_callbacks->bind_light_capture(sub); }
           sub.draw_procedural(GPU_PRIM_TRIS, 1, 3);
           if (use_transmission) {
             /* Separate pass for transmission BSDF as their evaluation is quite costly. */
             set_specialization_constants(sub, sh, true);
             sub.shader_set(sh);
             sub.state_stencil(0x0u, (i + 1) | uint8_t(StencilBits::TRANSMISSION), compare_mask);
+            if (inst_.hybrid_deferred_callbacks) { inst_.hybrid_deferred_callbacks->bind_light_capture(sub); }
             sub.draw_procedural(GPU_PRIM_TRIS, 1, 3);
           }
         }
@@ -1085,7 +1098,8 @@ gpu::Texture *DeferredLayer::render(View &render_view,
   /* Clear stencil buffer so that prepass can tag it. Then draw a full-screen triangle that will
    * clear AOVs for all the pixels touched by this layer. */
   GPU_framebuffer_clear_stencil(prepass_fb, 0xFFu);
-  prepass_.render(render_view, rb.depth_tx, true);
+  if (!inst_.hybrid_deferred_callbacks) { prepass_.render(render_view,rb.depth_tx,true); }
+  /* Owned query EV/CY coverage must not be overwritten by the ordinary EV-only prepass. */
   if (!clear_aovs_ps_.is_empty()) {
     inst_.manager->submit(clear_aovs_ps_);
   }
@@ -1119,7 +1133,13 @@ gpu::Texture *DeferredLayer::render(View &render_view,
   }
 
   GPU_framebuffer_bind(combined_fb);
-  inst_.manager->submit(eval_light_ps_, render_view);
+  if (inst_.hybrid_deferred_callbacks) {
+    std::string error;
+    if (!inst_.hybrid_deferred_callbacks->evaluate_lighting(eval_light_ps_,render_view,combined_fb,error)) {
+      throw std::runtime_error(error);
+    }
+  }
+  else { inst_.manager->submit(eval_light_ps_,render_view); }
 
   inst_.subsurface.render(
       direct_radiance_txs_[0], indirect_result_.closures[0], closure_bits_, render_view);
@@ -1175,6 +1195,22 @@ void DeferredPipeline::end_sync()
   inst.pipelines.data.gbuffer_additional_data_layer_id = this->normal_layer_count() - 1;
 
   debug_pass_sync();
+}
+
+bool DeferredPipeline::hybrid_render_owned(View &view, Framebuffer &prepass_fb,
+                                            Framebuffer &combined_fb, Framebuffer &gbuffer_fb,
+                                            int2 extent, RayTraceBuffer &rt_buffer, std::string &error)
+{
+  Instance &inst=opaque_layer_.inst_;
+  if (!inst.is_hybrid_query || !inst.hybrid_deferred_callbacks || !inst.hybrid_raster_context ||
+      !refraction_layer_.is_empty() || opaque_layer_.is_empty()) {
+    error="HybridDeferredOwnedLayerOrContextUnavailable"; return false;
+  }
+  if (opaque_layer_.use_raytracing_ || opaque_layer_.use_feedback_output_) {
+    error="HybridDeferredScreenFeedbackDependencyNotConnected"; return false;
+  }
+  opaque_layer_.render(view,prepass_fb,combined_fb,gbuffer_fb,extent,rt_buffer,nullptr);
+  return true;
 }
 
 void DeferredPipeline::debug_pass_sync()
@@ -1334,15 +1370,19 @@ PassMain::Sub *VolumeLayer::occupancy_add(const Object *ob,
 }
 
 PassMain::Sub *VolumeLayer::material_add(const Object *ob,
-                                         const blender::Material * /*blender_mat*/,
+                                         const blender::Material *blender_mat,
                                          GPUMaterial *gpumat)
 {
   BLI_assert_msg((ob->type == OB_VOLUME) || GPU_material_has_volume_output(gpumat),
                  "Only volume material should be added here");
-  UNUSED_VARS_NDEBUG(ob);
-
   PassMain::Sub *pass = &material_ps_->sub(GPU_material_get_name(gpumat));
   pass->material_set(*inst_.manager, gpumat, true, inst_.anisotropic_filtering);
+  /* Evaluated IDs can deliberately have session_uid=0. Use the actual
+   * depsgraph original IDs; native resource_id still disambiguates instances.
+   * These are native observer witnesses, not common cross-render identities. */
+  inst_.volume.hybrid_native_observer.bind(*pass, gpumat,
+                                          DEG_get_original(ob)->id.session_uid,
+                                          DEG_get_original(blender_mat)->id.session_uid);
   if (GPU_material_flag_get(gpumat, GPU_MATFLAG_VOLUME_SCATTER)) {
     has_scatter = true;
   }

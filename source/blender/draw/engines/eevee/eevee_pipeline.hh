@@ -11,6 +11,8 @@
  */
 
 #pragma once
+#include <functional>
+#include <string>
 
 #include "BLI_math_bits.h"
 
@@ -31,6 +33,31 @@ namespace eevee {
 
 class Instance;
 struct RayTraceBuffer;
+
+/* Synchronous owned raster globals, never a copy of parent point attributes. */
+struct HybridRasterContext {
+  int4 node_flags = int4(0);
+  float4 bounces = float4(0), bounces_extra = float4(0), path = float4(0);
+  /* Owned prepass attachments, evaluated at draw after resources.prepare().
+   * References are local to the synchronous query; never escape an epoch. */
+  gpu::Texture **covered_objects = nullptr, **covered_primitives = nullptr;
+};
+struct HybridDeferredCallbacks {
+  std::function<gpu::Shader *(int)> light_shader;
+  std::function<void(PassSimple::Sub &)> bind_light_capture;
+  std::function<bool(PassSimple &, View &, Framebuffer &, std::string &)> evaluate_lighting;
+};
+template<typename Pass> void hybrid_raster_context_bind(Pass &pass,
+                                                       const HybridRasterContext &context,
+                                                       int profile)
+{
+  pass.push_constant("raster_node_semantics", profile);
+  pass.push_constant("raster_node_flags", context.node_flags);
+  pass.push_constant("raster_bounces", context.bounces);
+  pass.push_constant("raster_bounces_extra", context.bounces_extra);
+  pass.push_constant("raster_path", context.path);
+}
+
 
 /* -------------------------------------------------------------------- */
 /** \name World Background Pipeline
@@ -156,6 +183,7 @@ class Prepass {
   DRWState common_state_{};
   bool supports_motion_vectors_ = false;
   bool supports_raycast_visibility_ = false;
+  bool source_primitive_identity_ = false;
 
   /* These are never read in practice,
    * only needed for GPU API correctness without extra shader variants. */
@@ -176,12 +204,14 @@ class Prepass {
   void init(DRWState extra_state = DRW_STATE_NO_DRAW,
             bool supports_motion_vectors = true,
             bool supports_raycast_visibility = true,
-            FunctionRef<void(PassMain &pass)> pass_setup_cb = {});
+            FunctionRef<void(PassMain &pass)> pass_setup_cb = {},
+            bool source_primitive_identity = false);
 
   PassMain::Sub *add(blender::Material *blender_mat,
                      GPUMaterial *gpumat,
                      bool has_motion,
-                     bool hide_from_raycast);
+                     bool hide_from_raycast,
+                     bool source_full_identity = false);
 
   void end_sync();
 
@@ -487,6 +517,10 @@ class DeferredPipeline {
               int2 extent,
               RayTraceBuffer &rt_buffer_opaque_layer,
               RayTraceBuffer &rt_buffer_refract_layer);
+
+  bool hybrid_render_owned(View &view, Framebuffer &prepass_fb, Framebuffer &combined_fb,
+                           Framebuffer &gbuffer_fb, int2 extent, RayTraceBuffer &rt_buffer,
+                           std::string &error);
 
   /* Return the maximum amount of gbuffer layer needed. */
   int header_layer_count() const
@@ -870,6 +904,7 @@ class PipelineModule {
   {
     data.ray_type = RAY_TYPE_CAMERA;
     data.can_raycast = true;
+    data.hybrid_source_identity = false;
     probe.begin_sync();
     planar.begin_sync();
     deferred.begin_sync();
@@ -949,6 +984,13 @@ class PipelineModule {
       case MAT_PIPE_VOLUME_OCCUPANCY:
       case MAT_PIPE_VOLUME_MATERIAL:
         BLI_assert_msg(0, "Volume shaders must register to the volume pipeline directly.");
+        return nullptr;
+
+      case MAT_PIPE_HYBRID_QUERY_LIT:
+      case MAT_PIPE_HYBRID_QUERY_SOURCE_LIT:
+      case MAT_PIPE_HYBRID_QUERY_SOURCE:
+      case MAT_PIPE_HYBRID_QUERY:
+        /* Owned by Blender++'s explicit query adapter, never an ordinary surface pass. */
         return nullptr;
 
       case MAT_PIPE_PREPASS_PLANAR:

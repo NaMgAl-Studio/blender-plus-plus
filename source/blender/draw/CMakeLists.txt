@@ -98,6 +98,18 @@ set(SRC
   engines/eevee/eevee_depth_of_field.cc
   engines/eevee/eevee_engine.cc
   engines/eevee/eevee_film.cc
+  engines/eevee/eevee_hybrid_volume.cc
+  engines/eevee/eevee_hybrid_volume.hh
+  engines/eevee/eevee_hybrid_volume_uuid.hh
+  engines/eevee/eevee_hybrid_volume_shared.hh
+  engines/eevee/eevee_hybrid_query.cc
+  engines/eevee/eevee_hybrid_query.hh
+  engines/eevee/eevee_hybrid_probe.hh
+  engines/eevee/eevee_hybrid_raycast_shared.hh
+  engines/eevee/eevee_hybrid_shadow_page_shared.hh
+  engines/eevee/eevee_hybrid_source_coverage_shared.hh
+  engines/eevee/eevee_hybrid_light.hh
+  engines/eevee/eevee_hybrid_shadow_shared.hh
   engines/eevee/eevee_hizbuffer.cc
   engines/eevee/eevee_instance.cc
   engines/eevee/eevee_light.cc
@@ -324,6 +336,10 @@ set(GLSL_SRC
 
   engines/eevee/shaders/infos/eevee_common_infos.hh
   engines/eevee/shaders/infos/eevee_geom_infos.hh
+  engines/eevee/shaders/infos/eevee_hybrid_query_infos.hh
+  engines/eevee/shaders/infos/eevee_hybrid_shadow_page_infos.hh
+  engines/eevee/shaders/infos/eevee_hybrid_source_coverage_infos.hh
+  engines/eevee/shaders/infos/eevee_hybrid_source_index_readback_infos.hh
   engines/eevee/shaders/infos/eevee_nodetree_infos.hh
 
   engines/image/shaders/infos/engine_image_infos.hh
@@ -400,6 +416,22 @@ set(GLSL_SRC
   engines/eevee/shaders/eevee_geom_pointcloud.bsl.hh
   engines/eevee/shaders/eevee_geom_types_lib.bsl.hh
   engines/eevee/shaders/eevee_geom_volume.bsl.hh
+  engines/eevee/shaders/eevee_hybrid_source_coverage_vert.glsl
+  engines/eevee/shaders/eevee_hybrid_source_coverage_frag.glsl
+  engines/eevee/shaders/eevee_hybrid_source_coverage_capture_frag.glsl
+  engines/eevee/shaders/eevee_hybrid_source_coverage_capture_vert.glsl
+  engines/eevee/shaders/eevee_hybrid_source_index_readback_comp.glsl
+  engines/eevee/shaders/eevee_hybrid_volume_observer.bsl.hh
+  engines/eevee/shaders/eevee_hybrid_query.bsl.hh
+  engines/eevee/shaders/eevee_hybrid_shadow_page.bsl.hh
+  engines/eevee/shaders/eevee_hybrid_raster.bsl.hh
+  engines/eevee/shaders/eevee_hybrid_raster_deferred.bsl.hh
+  engines/eevee/shaders/eevee_hybrid_raster_forward.bsl.hh
+  engines/eevee/shaders/eevee_hybrid_raster_depth.bsl.hh
+  engines/eevee/shaders/eevee_hybrid_query_vert.bsl.hh
+  engines/eevee/shaders/eevee_hybrid_query_shared.bsl.hh
+  engines/eevee/shaders/eevee_hybrid_raycast.bsl.hh
+  engines/eevee/shaders/eevee_hybrid_shadow.bsl.hh
   engines/eevee/shaders/eevee_geom_world.bsl.hh
   engines/eevee/shaders/eevee_hiz.bsl.hh
   engines/eevee/shaders/eevee_hiz_update.bsl.hh
@@ -494,6 +526,11 @@ set(GLSL_SRC
   engines/eevee/eevee_depth_of_field_shared.hh
   engines/eevee/eevee_film_shared.hh
   engines/eevee/eevee_hizbuffer_shared.hh
+  engines/eevee/eevee_hybrid_volume_shared.hh
+  engines/eevee/eevee_hybrid_shadow_shared.hh
+  engines/eevee/eevee_hybrid_raycast_shared.hh
+  engines/eevee/eevee_hybrid_shadow_page_shared.hh
+  engines/eevee/eevee_hybrid_source_coverage_shared.hh
   engines/eevee/eevee_light_shared.hh
   engines/eevee/eevee_lightprobe_shared.hh
   # engines/eevee/eevee_material_shared.hh  # Excluded (shared).

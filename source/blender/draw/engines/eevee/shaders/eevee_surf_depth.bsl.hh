@@ -56,6 +56,63 @@ template<> struct SurfaceDepthFragOut<true> {
   [[frag_color(PREPASS_FRAG_OUT_VELOCITY)]] float4 velocity;
 };
 
+/* Same original transparency/hash/clip expression order for ordinary and
+ * Source-only fragments. A fragment entry point is never called as a helper. */
+bool surf_depth_discard_context([[resource_table]] PipelineConstants &pipe,
+                                [[resource_table]] const Uniform &uni,
+                                [[resource_table]] const Sampling &sampling,
+                                [[resource_table]] const draw::View &views,
+                                bool front_face, float ray_depth_override)
+{
+  if (pipe.use_transparency) [[static_branch]] {
+    const ViewMatrices view = views.get(0);
+
+    init_globals(uni, view, front_face);
+    if (ray_depth_override >= 0.0f) { g_data.ray_depth = ray_depth_override; }
+
+    nodetree_surface(0.0f);
+
+    float noise_offset = sampling.rng_1D_get(SAMPLING_TRANSPARENCY);
+    float threshold = hashed_transparency::alpha_threshold(
+        uni.pipeline_buf.alpha_hash_scale, noise_offset, g_data.P);
+
+    float transparency = average(g_transmittance);
+    if (transparency > threshold) {
+      return true;
+    }
+  }
+
+  if (pipe.use_clip_plane) [[static_branch]] {
+    auto &clip_interp = interface_get(eevee_clip_plane, clip_interp);
+    /* Do not use hardware clip planes as they modify the rasterization (some GPUs add vertices).
+     * This would in turn create a discrepancy between the pre-pass depth and the G-buffer depth
+     * which exhibits missing pixels data. */
+    if (clip_interp.clip_distance > 0.0f) {
+      return true;
+    }
+  }
+
+  return false;
+}
+bool surf_depth_original_discard([[resource_table]] PipelineConstants &pipe,
+                                [[resource_table]] const Uniform &uni,
+                                [[resource_table]] const Sampling &sampling,
+                                [[resource_table]] const draw::View &views,
+                                bool front_face)
+{
+  return surf_depth_discard_context(pipe,uni,sampling,views,front_face,-1.0f);
+}
+
+void surf_depth_original_geometry([[resource_table]] const Uniform &uni,
+                                  float4 &normal, uint &object_id)
+{
+  /* Always written, but may be optimized out by frame-buffer/subpass setup. */
+  normal.rgb = normalize(interp.N) * 0.5f + 0.5f;
+  object_id = uni.pipeline_buf.hybrid_source_identity ?
+                           interp_flat.resource_id_raw :
+                           (interp_flat.resource_id_raw & uint(0xFFFF));
+}
+
 template<bool with_velocity>
 [[fragment]]
 void surf_depth([[resource_table]] PipelineConstants &pipe,
@@ -68,33 +125,9 @@ void surf_depth([[resource_table]] PipelineConstants &pipe,
                 [[out]] SurfaceDepthFragOut<with_velocity> &frag_out,
                 [[front_facing]] const bool front_face)
 {
-  if (pipe.use_transparency) [[static_branch]] {
-    const ViewMatrices view = views.get(0);
-
-    init_globals(uni, view, front_face);
-
-    nodetree_surface(0.0f);
-
-    float noise_offset = sampling.rng_1D_get(SAMPLING_TRANSPARENCY);
-    float threshold = hashed_transparency::alpha_threshold(
-        uni.pipeline_buf.alpha_hash_scale, noise_offset, g_data.P);
-
-    float transparency = average(g_transmittance);
-    if (transparency > threshold) {
-      gpu_discard_fragment();
-      return;
-    }
-  }
-
-  if (pipe.use_clip_plane) [[static_branch]] {
-    auto &clip_interp = interface_get(eevee_clip_plane, clip_interp);
-    /* Do not use hardware clip planes as they modify the rasterization (some GPUs add vertices).
-     * This would in turn create a discrepancy between the pre-pass depth and the G-buffer depth
-     * which exhibits missing pixels data. */
-    if (clip_interp.clip_distance > 0.0f) {
-      gpu_discard_fragment();
-      return;
-    }
+  if (surf_depth_original_discard(pipe, uni, sampling, views, front_face)) {
+    gpu_discard_fragment();
+    return;
   }
 
   if constexpr (with_velocity) {
@@ -110,9 +143,7 @@ void surf_depth([[resource_table]] PipelineConstants &pipe,
     }
   }
 
-  /* Always written, but may be optimized out by frame-buffer/subpass setup. */
-  frag_out.normal.rgb = normalize(interp.N) * 0.5f + 0.5f;
-  frag_out.object_id = interp_flat.resource_id_raw & uint(0xFFFF);
+  surf_depth_original_geometry(uni, frag_out.normal, frag_out.object_id);
 }
 
 template void surf_depth<true>(PipelineConstants &,
@@ -133,5 +164,35 @@ template void surf_depth<false>(PipelineConstants &,
                                 const float4,
                                 SurfaceDepthFragOut<false> &,
                                 const bool);
+
+
+/* Only the adapter-owned Source framebuffer has this uint2 attachment.
+ * Ordinary velocity output and all ordinary fragment entry names remain intact. */
+struct SourceDepthParameters {
+  [[push_constant]] const int source_material_slot;
+};
+struct SourceDepthFragOut {
+  [[frag_color(PREPASS_FRAG_OUT_NORMAL)]] float4 normal;
+  [[frag_color(PREPASS_FRAG_OUT_OB_ID)]] uint object_id;
+  [[frag_color(2)]] uint2 primitive_key;
+};
+[[fragment]] void surf_depth_source([[resource_table]] PipelineConstants &pipe,
+                                    [[resource_table]] SurfaceDepth & /*srt*/,
+                                    [[resource_table]] const SourceDepthParameters &source,
+                                    [[resource_table]] const Uniform &uni,
+                                    [[resource_table]] const Sampling &sampling,
+                                    [[resource_table]] const UtilityTexture & /*util_tx*/,
+                                    [[resource_table]] const draw::View &views,
+                                    [[frag_coord]] const float4 /*frag_co*/,
+                                    [[out]] SourceDepthFragOut &frag_out,
+                                    [[front_facing]] const bool front_face)
+{
+  if (surf_depth_original_discard(pipe, uni, sampling, views, front_face)) {
+    gpu_discard_fragment();
+    return;
+  }
+  surf_depth_original_geometry(uni, frag_out.normal, frag_out.object_id);
+  frag_out.primitive_key = uint2(uint(source.source_material_slot), uint(gl_PrimitiveID) + 1u);
+}
 
 }  // namespace eevee

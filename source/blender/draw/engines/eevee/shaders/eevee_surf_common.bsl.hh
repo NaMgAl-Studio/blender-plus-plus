@@ -13,6 +13,9 @@
 #include "gpu_shader_codegen_lib.glsl"
 #include "gpu_shader_math_base_lib.glsl"
 #include "gpu_shader_math_vector_safe_lib.glsl"
+#if defined(MAT_HYBRID_RASTER) && defined(MAT_SHADOW)
+#  include "eevee_hybrid_raster.bsl.hh"
+#endif
 
 namespace eevee {
 
@@ -90,6 +93,11 @@ void init_globals([[resource_table]] const eevee::Uniform &uni,
   g_data.ray_length = distance(g_data.P, view.position());
   g_data.barycentric_coords = float2(0.0f);
   g_data.barycentric_dists = float3(0.0f);
+#if defined(MAT_HYBRID_RASTER) && defined(MAT_SHADOW)
+  /* Both native vertex displacement and fragment transparency execute after
+   * init_globals. Bind the same actual shadow-domain node context in both. */
+  eevee::hybrid_raster_shadow_globals();
+#endif
 
   g_data.N = (front_face) ? g_data.N : -g_data.N;
   g_data.Ni = (front_face) ? g_data.Ni : -g_data.Ni;

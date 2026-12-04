@@ -114,17 +114,27 @@ struct SurfVolume {
     /* Compute Original Coordinate (ORCO). */
     float3 lP_orco = lP * ob_infos.orco_mul + ob_infos.orco_add;
 
+#ifdef MAT_HYBRID_VOLUME_OBSERVER
+    hybrid_volume_native_observer_begin(froxel);
+#endif
     g_data = init_globals(view, wP);
     attrib_load(VolumePoint{lP, lP_orco});
     nodetree_volume();
 
+    float density_scale = 1.0f;
     if (is_volume_object) [[static_branch]] {
       const auto &drw_volume = buffer_get(draw_volume_infos, drw_volume);
+      density_scale = drw_volume.density_scale;
       g_volume_scattering *= drw_volume.density_scale;
       g_volume_absorption *= drw_volume.density_scale;
       g_emission *= drw_volume.density_scale;
     }
 
+#ifdef MAT_HYBRID_VOLUME_OBSERVER
+    hybrid_volume_native_observer_end(froxel, resource_id_get(), wP, lP, lP_orco,
+                                      g_volume_scattering, g_volume_absorption, g_emission,
+                                      g_volume_anisotropy, density_scale, jitter, is_volume_object);
+#endif
     VolumeProperties prop;
     prop.scattering = g_volume_scattering;
     prop.absorption = g_volume_absorption;

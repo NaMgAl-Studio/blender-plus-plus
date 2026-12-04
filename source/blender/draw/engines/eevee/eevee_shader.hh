@@ -22,6 +22,7 @@
 #include "GPU_shader.hh"
 
 #include "eevee_material_shared.hh"
+#include "eevee_hybrid_volume_uuid.hh"
 
 namespace blender::eevee {
 
@@ -283,11 +284,19 @@ class ShaderModule {
                                    eMaterialPipeline pipeline_type,
                                    eMaterialGeometry geometry_type,
                                    bool deferred_compilation,
-                                   blender::Material *default_mat);
+                                   blender::Material *default_mat,
+                                   bool source_prepass = false,
+                                   bool hybrid_raster = false,
+                                   HybridVolumeShaderUuidMode volume_mode = HybridVolumeShaderUuidMode::Native);
+  /* Actual original packing functions: 640 ordinary +640 tagged keys. */
+  static uint32_t hybrid_source_uuid_key_count_validate();
+  static uint32_t hybrid_raster_uuid_key_count_validate();
+  static uint32_t hybrid_native_source_forward_uuid_key_count_validate();
   GPUMaterial *world_shader_get(blender::World *blender_world,
                                 bNodeTree *nodetree,
                                 eMaterialPipeline pipeline_type,
-                                bool deferred_compilation);
+                                bool deferred_compilation,
+                                HybridVolumeShaderUuidMode volume_mode = HybridVolumeShaderUuidMode::Native);
 
   void material_create_info_amend(GPUMaterial *mat, GPUCodegenOutput *codegen);
 
@@ -300,7 +309,8 @@ class ShaderModule {
   ShaderGroups static_shaders_load(ShaderGroups request_bits, bool block_until_ready);
   void material_create_info_pipelines_amend(eMaterialGeometry geometry_type,
                                             eMaterialPipeline pipeline_type,
-                                            gpu::shader::ShaderCreateInfo &r_info);
+                                            gpu::shader::ShaderCreateInfo &r_info,
+                                            bool owned_forward = false);
 };
 
 }  // namespace blender::eevee

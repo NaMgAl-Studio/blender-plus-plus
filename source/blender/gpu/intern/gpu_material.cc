@@ -9,6 +9,8 @@
  */
 
 #include <cstring>
+#include <limits>
+#include <utility>
 
 #include "BKE_lib_id.hh"
 #include "MEM_guardedalloc.h"
@@ -32,6 +34,7 @@
 #include "NOD_shader_nodes_inline.hh"
 
 #include "GPU_material.hh"
+#include "GPU_hybrid_query.hh"
 #include "GPU_pass.hh"
 #include "GPU_shader.hh"
 #include "GPU_texture.hh"
@@ -44,6 +47,16 @@
 #include "atomic_ops.h"
 
 namespace blender {
+
+static thread_local bool hybrid_query_construction = false;
+GPUMaterialHybridQueryScope::GPUMaterialHybridQueryScope(const bool enabled)
+    : previous_(std::exchange(hybrid_query_construction, enabled))
+{
+}
+GPUMaterialHybridQueryScope::~GPUMaterialHybridQueryScope()
+{
+  hybrid_query_construction = previous_;
+}
 
 static void gpu_material_ramp_texture_build(GPUMaterial *mat);
 static void gpu_material_sky_texture_build(GPUMaterial *mat);
@@ -100,6 +113,9 @@ struct GPUMaterial {
   bool has_displacement_output = false;
 
   std::string name;
+  bool hybrid_query = false;
+  Vector<GPUHybridRaycastItem> hybrid_raycast_items;
+  std::string hybrid_query_error;
 
   GPUMaterial(eGPUMaterialEngine engine) : engine(engine) {};
 
@@ -129,6 +145,52 @@ struct GPUMaterial {
 };
 
 /* Public API */
+bool GPU_material_hybrid_query_get(const GPUMaterial *material)
+{
+  return material && material->hybrid_query;
+}
+uint32_t GPU_material_hybrid_raycast_register(GPUMaterial *material,
+                                             const bNode &compiled_node,
+                                             const GPUHybridRaycastOperation operation,
+                                             const int32_t item_identifier,
+                                             const uint32_t native_output_type,
+                                             const std::string_view attribute_name,
+                                             const bool dynamic_attribute_name)
+{
+  constexpr uint32_t invalid = std::numeric_limits<uint32_t>::max();
+  if (!material) { return invalid; }
+  if (!material->hybrid_query ||
+      (operation != GPUHybridRaycastOperation::Geometry && operation != GPUHybridRaycastOperation::Attribute) ||
+      native_output_type > 2 || attribute_name.find(char(0)) != std::string_view::npos ||
+      material->hybrid_raycast_items.size() >= int64_t(invalid)) {
+    material->hybrid_query_error = "InvalidHybridRaycastCompilerMetadata";
+    return invalid;
+  }
+  if (operation == GPUHybridRaycastOperation::Geometry &&
+      (item_identifier != -1 || native_output_type != 0 || !attribute_name.empty() || dynamic_attribute_name)) {
+    material->hybrid_query_error = "InvalidHybridRaycastGeometryMetadata";
+    return invalid;
+  }
+  const uint32_t index = uint32_t(material->hybrid_raycast_items.size());
+  GPUHybridRaycastItem item;
+  item.operation = operation;
+  item.compiled_node_identifier = compiled_node.identifier;
+  item.compiled_node_name = compiled_node.name;
+  item.item_identifier = item_identifier;
+  item.native_output_type = native_output_type;
+  item.attribute_name = attribute_name;
+  item.dynamic_attribute_name = dynamic_attribute_name;
+  material->hybrid_raycast_items.append(std::move(item));
+  return index;
+}
+Span<GPUHybridRaycastItem> GPU_material_hybrid_raycast_items(const GPUMaterial *material)
+{
+  return material ? material->hybrid_raycast_items.as_span() : Span<GPUHybridRaycastItem>();
+}
+std::string_view GPU_material_hybrid_query_error(const GPUMaterial *material)
+{
+  return material ? std::string_view(material->hybrid_query_error) : std::string_view("MissingGPUMaterial");
+}
 
 GPUMaterialFromNodeTreeResult GPU_material_from_nodetree(
     Material *ma,
@@ -157,6 +219,7 @@ GPUMaterialFromNodeTreeResult GPU_material_from_nodetree(
 
   GPUMaterial *mat = MEM_new<GPUMaterial>(__func__, engine);
   mat->source_material = ma;
+  mat->hybrid_query = hybrid_query_construction;
   mat->uuid = shader_uuid;
   mat->name = name;
   result.material = mat;

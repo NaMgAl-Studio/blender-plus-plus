@@ -20,6 +20,7 @@
 #include "GPU_debug.hh"
 
 #include "eevee_instance.hh"
+#include "eevee_hybrid_probe.hh"
 
 #include "eevee_view.hh"
 
@@ -322,6 +323,7 @@ void CaptureView::render_world()
             GPU_ATTACHMENT_TEXTURE_CUBEFACE(inst_.sphere_probes.cubemap_tx_, face));
         GPU_framebuffer_bind(combined_fb_);
         inst_.pipelines.world.render(view);
+        hybrid_probe_observe(HybridProbeOperation::WorldFace);
       }
     };
 
@@ -329,19 +331,23 @@ void CaptureView::render_world()
       render_cubemap(RAY_TYPE_DIFFUSE);
       inst_.sphere_probes.remap_to_octahedral_projection(
           update_info->atlas_coord, false, true, WORLD_SUN_DIFFUSE);
+      hybrid_probe_observe(HybridProbeOperation::WorldRemap);
 
       render_cubemap(RAY_TYPE_GLOSSY);
       inst_.sphere_probes.remap_to_octahedral_projection(
           update_info->atlas_coord, true, false, WORLD_SUN_GLOSSY);
+      hybrid_probe_observe(HybridProbeOperation::WorldRemap);
     }
     else {
       render_cubemap(RAY_TYPE_GLOSSY);
       inst_.sphere_probes.remap_to_octahedral_projection(
           update_info->atlas_coord, true, true, WORLD_SUN_COMBINED);
+      hybrid_probe_observe(HybridProbeOperation::WorldRemap);
     }
 
     /* All volume probe that needs to composite the world probe need to be updated. */
     inst_.volume_probes.update_world_irradiance();
+    hybrid_probe_observe(HybridProbeOperation::WorldIrradiance);
   }
 
   if (assign_if_different(inst_.pipelines.data.ray_type, RAY_TYPE_CAMERA)) {
@@ -421,12 +427,14 @@ void CaptureView::render_probes()
       /* Alpha stores transmittance. So start at 1. */
       GPU_framebuffer_clear_color(combined_fb_, {0.0, 0.0, 0.0, 1.0});
       inst_.pipelines.probe.render(view, prepass_fb, combined_fb_, gbuffer_fb_, extent);
+      hybrid_probe_observe(HybridProbeOperation::ProbeFace);
     }
 
     inst_.render_buffers.release();
     inst_.gbuffer.release();
     GPU_debug_group_end();
     inst_.sphere_probes.remap_to_octahedral_projection(update_info->atlas_coord, true, false);
+    hybrid_probe_observe(HybridProbeOperation::ProbeRemap);
   }
 
   if (assign_if_different(inst_.pipelines.data.ray_type, RAY_TYPE_CAMERA)) {

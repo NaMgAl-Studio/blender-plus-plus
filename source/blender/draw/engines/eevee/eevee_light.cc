@@ -18,6 +18,13 @@
 #include "DNA_sdna_type_ids.hh"
 
 #include "BKE_light.h"
+#include "BKE_object.hh"
+#include "BKE_object_types.hh"
+#include "DEG_depsgraph_query.hh"
+#include "GPU_storage_buffer.hh"
+#include <algorithm>
+#include <cmath>
+#include <map>
 
 namespace blender::eevee {
 
@@ -451,8 +458,154 @@ void LightModule::sync_light(const ObjectRef &ob_ref)
   local_lights_len_ += int(!is_sun_light(light.type));
 }
 
+/* Exact, process-session identity. Transforms/names/colours do not identify
+ * a source: two indistinguishable lamps may still be distinct physical events. */
+static uint64_t hybrid_light_source_id(const HybridLightSource &source)
+{
+  uint64_t hash = 14695981039346656037ULL;
+  const auto word = [&](uint32_t value) {
+    for (int byte = 0; byte < 4; byte++) {
+      hash ^= (value >> (8 * byte)) & 0xff;
+      hash *= 1099511628211ULL;
+    }
+  };
+  word(uint32_t(source.kind)); word(source.object_uid); word(source.light_uid);
+  word(source.parent_uid); word(source.world_uid); word(uint32_t(source.is_instance));
+  for (const int pid : source.persistent_id) { word(uint32_t(pid)); }
+  return hash;
+}
+
+void LightModule::hybrid_source_sync()
+{
+  hybrid_source_keys_.clear();
+  hybrid_source_error_.clear();
+  hybrid_input_sources_.clear();
+  if (!inst_.is_hybrid_query) { return; }
+  static_assert(MAX_DUPLI_RECUR == 8);
+  DEGObjectIterSettings settings = {inst_.depsgraph, DEG_OBJECT_ITER_FOR_RENDER_ENGINE_FLAGS};
+  DEG_OBJECT_ITER_BEGIN (&settings, object) {
+    if (object->type != OB_LAMP ||
+        !(BKE_object_visibility(object, DEG_get_mode(inst_.depsgraph)) & OB_VISIBLE_SELF))
+    { continue; }
+    const DupliObject *dupli = data_.dupli_object_current;
+    const Object *original = DEG_get_original(dupli ? dupli->ob : object);
+    const Object *parent = dupli ? DEG_get_original(data_.dupli_parent) : nullptr;
+    const auto *data = reinterpret_cast<const blender::Light *>(object->data);
+    if (!original || !data) {
+      hybrid_source_error_ = "MissingNativeHybridLightSource"; break;
+    }
+    const auto *original_data = DEG_get_original(data);
+    HybridLightSource source;
+    source.kind = HybridLightSourceKind::Object;
+    source.object_uid = original->id.session_uid;
+    source.light_uid = original_data->id.session_uid;
+    source.parent_uid = parent ? parent->id.session_uid : 0;
+    source.is_instance = dupli != nullptr;
+    source.object_name = original->id.name + 2;
+    source.object_to_world = object->object_to_world();
+    if (dupli) {
+      std::copy_n(dupli->persistent_id, source.persistent_id.size(), source.persistent_id.begin());
+    }
+    if (!source.object_uid || !source.light_uid || (parent && !source.parent_uid)) {
+      hybrid_source_error_ = "MissingNativeHybridLightSourceIdentity"; break;
+    }
+    for (int col = 0; col < 4; col++) {
+      for (int row = 0; row < 4; row++) {
+        if (!std::isfinite(source.object_to_world[col][row])) {
+          hybrid_source_error_ = "InvalidNativeHybridLightTransform";
+        }
+      }
+    }
+    if (!hybrid_source_error_.empty()) { break; }
+    source.id = hybrid_light_source_id(source);
+    const ObjectRef ref(object, data_.dupli_parent, data_.dupli_object_current);
+    const ObjectKey key(ref);
+    if (hybrid_source_keys_.contains(key)) {
+      hybrid_source_error_ = "DuplicateNativeHybridLightSourceIdentity"; break;
+    }
+    hybrid_source_keys_.add_new(key, std::move(source));
+  }
+  DEG_OBJECT_ITER_END;
+  /* These are explicit source components even with a missing/black World.
+   * Their current GPU RGB is read after native world extraction. */
+  for (int component = 0; component < WORLD_SUN_MAX; component++) {
+    const ObjectKey &key = world_sunlight_key_[component];
+    if (!light_map_.contains(key)) { continue; }
+    HybridLightSource source;
+    source.kind = component == WORLD_SUN_GLOSSY ? HybridLightSourceKind::WorldGlossy :
+        inst_.pipelines.world.use_lightpath_node() ? HybridLightSourceKind::WorldDiffuse :
+                                                   HybridLightSourceKind::WorldCombined;
+    source.world_uid = inst_.scene->world ? DEG_get_original(inst_.scene->world)->id.session_uid : 0;
+    source.object_name = "NativeWorldSunComponent";
+    source.id = hybrid_light_source_id(source);
+    hybrid_source_keys_.add_new(key, std::move(source));
+  }
+}
+
+bool LightModule::hybrid_culled_sources(std::vector<HybridCulledLightSource> &sources,
+                                       std::string &error)
+{
+  sources.clear(); error.clear();
+  if (!inst_.is_hybrid_query) { error = "NativeHybridLightSourceRequiresOwnedQuery"; return false; }
+  if (!hybrid_source_error_.empty()) { error = hybrid_source_error_; return false; }
+  GPU_memory_barrier(GPU_BARRIER_SHADER_STORAGE | GPU_BARRIER_BUFFER_UPDATE);
+  culling_data_buf_.read();
+  const auto &cull = culling_data_buf_;
+  if (cull.items_count != uint(lights_len_) || cull.sun_lights_len != uint(sun_lights_len_) ||
+      cull.local_lights_len != uint(local_lights_len_) ||
+      cull.visible_count > cull.local_lights_len ||
+      hybrid_input_sources_.size() < lights_len_)
+  { error = "InvalidNativeHybridLightCullContext"; return false; }
+  culling_light_buf_.read();
+  /* Read actual GPU append keys and float Z values. Never recompute GPU distances
+   * or identify a source by inspecting its colour, pose, power or shape. */
+  Vector<uint> keys(culling_key_buf_.size());
+  Vector<float> distances(culling_zdist_buf_.size());
+  GPU_storagebuf_read(culling_key_buf_, keys.data());
+  GPU_storagebuf_read(culling_zdist_buf_, distances.data());
+  Vector<uint> order;
+  std::map<uint, bool> seen;
+  for (uint i = 0; i < cull.visible_count; i++) {
+    if (keys[i] < cull.sun_lights_len || keys[i] >= cull.items_count ||
+        !std::isfinite(distances[i]) || !seen.emplace(keys[i], true).second)
+    { error = "InvalidNativeHybridLightSelectProvenance"; return false; }
+    order.append(i);
+  }
+  /* Exact Sort shader tie rule: equal GPU Z uses the original append index. */
+  std::sort(order.begin(), order.end(), [&](uint a, uint b) {
+    return distances[a] < distances[b] || (distances[a] == distances[b] && a < b);
+  });
+  const auto append = [&](uint input_index, uint culled_index, int select_index) -> bool {
+    if (input_index >= uint(hybrid_input_sources_.size()) ||
+        culled_index >= uint(culling_light_buf_.size()))
+    { error = "UnboundNativeHybridLightIndex"; return false; }
+    const auto &source = hybrid_input_sources_[input_index];
+    const auto &native = culling_light_buf_[culled_index];
+    if (source.kind == HybridLightSourceKind::Unresolved || source.id == 0 ||
+        native.type != light_buf_[input_index].type ||
+        is_sun_light(native.type) != (select_index < 0))
+    { error = "NativeHybridLightSortIdentityMismatch"; return false; }
+    HybridCulledLightSource item;
+    item.source = source; item.native_data = native;
+    item.input_index = input_index; item.culled_index = culled_index;
+    item.select_index = select_index;
+    item.native_sort_distance = select_index < 0 ? 0 : distances[select_index];
+    sources.push_back(std::move(item)); return true;
+  };
+  for (uint sorted_index = 0; sorted_index < uint(order.size()); sorted_index++) {
+    const uint select_index = order[sorted_index];
+    if (!append(keys[select_index], sorted_index, int(select_index))) { sources.clear(); return false; }
+  }
+  /* Sun slots follow all allocated local slots, not only the visible subset. */
+  for (uint sun_index = 0; sun_index < cull.sun_lights_len; sun_index++) {
+    if (!append(sun_index, cull.local_lights_len + sun_index, -1)) { sources.clear(); return false; }
+  }
+  return true;
+}
+
 void LightModule::end_sync()
 {
+  hybrid_source_sync();
   /** IMPORTANT: We cannot add new lights here since the shadow module already executed its
    * `end_sync`. Doing so ends up in very bad data access since the shadow data of the new light
    * will not exists on the GPU. */
@@ -460,6 +613,7 @@ void LightModule::end_sync()
   /* NOTE: We resize this buffer before removing deleted lights. */
   int lights_allocated = ceil_to_multiple_u(max_ii(light_map_.size(), 1), LIGHT_CHUNK);
   light_buf_.resize(lights_allocated);
+  if (inst_.is_hybrid_query) { hybrid_input_sources_.resize(lights_allocated); }
 
   /* Track light deletion. */
   /* Indices inside GPU data array. */
@@ -479,12 +633,28 @@ void LightModule::end_sync()
     int dst_idx = is_sun_light(light.type) ? sun_lights_idx++ : local_lights_idx++;
     /* Put all light data into global data SSBO. */
     light_buf_[dst_idx] = light;
+    if (inst_.is_hybrid_query) {
+      if (const HybridLightSource *source = hybrid_source_keys_.lookup_ptr((*it).key)) {
+        hybrid_input_sources_[dst_idx] = *source;
+      }
+      else { hybrid_source_error_ = "UnboundNativeHybridLightSource"; }
+    }
 
     /* Untag for next sync. */
     light.used = false;
   }
   /* This scene data buffer is then immutable after this point. */
   light_buf_.push_update();
+  /* Exported records no longer retain ObjectKey original/evaluated pointers. */
+  hybrid_source_keys_.clear();
+  if (inst_.is_hybrid_query) {
+    std::map<uint64_t, int> source_ids;
+    for (int i = 0; i < sun_lights_idx + local_lights_idx - sun_lights_len_; i++) {
+      if (!source_ids.emplace(hybrid_input_sources_[i].id, i).second) {
+        hybrid_source_error_ = "NativeHybridLightSourceIDCollision";
+      }
+    }
+  }
 
   /* If exceeding the limit, just trim off the excess to avoid glitchy rendering. */
   if (sun_lights_len_ + local_lights_len_ > CULLING_MAX_ITEM) {

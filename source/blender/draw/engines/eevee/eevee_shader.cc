@@ -10,6 +10,7 @@
  */
 
 #include "GPU_capabilities.hh"
+#include "GPU_hybrid_query.hh"
 
 #include "BKE_material.hh"
 #include "BKE_node_runtime.hh"
@@ -25,6 +26,7 @@
 #include "BLI_assert.h"
 #include "BLI_math_bits.h"
 #include <fmt/format.h>
+#include <set>
 
 namespace blender::eevee {
 
@@ -93,10 +95,11 @@ ShaderGroups ShaderModule::static_shaders_load(const ShaderGroups request_bits,
       bool all_loaded = true;
       for (eShaderType shader : shader_types) {
         if (shaders_[shader].is_ready()) {
-          /* Noop. */
+          /* A finished failed compilation is ready, but is not a loaded shader. */
+          all_loaded &= shaders_[shader].get() != nullptr;
         }
         else if (block_until_ready) {
-          shaders_[shader].get();
+          all_loaded &= shaders_[shader].get() != nullptr;
         }
         else {
           shaders_[shader].ensure_compile_async();
@@ -278,6 +281,11 @@ bool ShaderModule::request_specializations(bool block_until_ready,
 {
   std::lock_guard lock(mutex_);
 
+  /* Never feed a failed base compilation to specialization APIs. The owning
+   * instance retains a missing shader group and reports unavailable resources. */
+  for (int i : IndexRange(3)) {
+    if (!static_shader_get(eShaderType(DEFERRED_LIGHT_SINGLE + i))) { return false; }
+  }
   Vector<AsyncSpecializationHandle> &handles = specialization_handles_.lookup_or_add_cb(
       {render_buffers_shadow_id,
        shadow_ray_count,
@@ -695,7 +703,10 @@ class SlotAllocator {
 static SlotAllocator add_pipeline_create_info(gpu::shader::ShaderCreateInfo &info,
                                               eMaterialPipeline pipeline_type,
                                               eMaterialGeometry geometry_type,
-                                              const bool use_shader_to_rgba)
+                                              const bool use_shader_to_rgba,
+                                              const bool use_node_queries,
+                                              const bool source_prepass,
+                                              const bool hybrid_raster)
 {
   using namespace blender::gpu::shader;
 
@@ -756,7 +767,8 @@ static SlotAllocator add_pipeline_create_info(gpu::shader::ShaderCreateInfo &inf
         case MAT_PIPE_PREPASS_OVERLAP:
         case MAT_PIPE_PREPASS_FORWARD:
         case MAT_PIPE_PREPASS_DEFERRED:
-          pipeline_info_name = "eevee_surf_depthTfalse_infos_";
+          pipeline_info_name = source_prepass ? "eevee_surf_depth_source_infos_" :
+                                                "eevee_surf_depthTfalse_infos_";
           info.name_ += "_depth";
           info.compilation_constant(gpu::shader::Type::bool_t, "use_velocity", false);
           info.define("MAT_DEPTH");
@@ -764,7 +776,16 @@ static SlotAllocator add_pipeline_create_info(gpu::shader::ShaderCreateInfo &inf
           /* Until every vertex shader are ported, we need to bridge the gap here by defining the
            * pipeline. */
           info.fragment_source("eevee_surf_depth.bsl.hh");
-          info.fragment_function("eevee_surf_depthTfalse");
+          info.fragment_function(source_prepass ? "eevee_surf_depth_source" : "eevee_surf_depthTfalse");
+          if (source_prepass) { info.name_ += "_source_identity"; }
+          if (hybrid_raster) {
+            pipeline_info_name = source_prepass ? "eevee_surf_depth_source_query_infos_" :
+                                                 "eevee_surf_depth_query_infos_";
+            info.fragment_source("eevee_hybrid_raster_depth.bsl.hh");
+            info.fragment_function(source_prepass ? "eevee_surf_depth_source_query" : "eevee_surf_depth_query");
+            info.name_ += "_query_raster";
+          }
+
           break;
         case MAT_PIPE_PREPASS_PLANAR:
           pipeline_info_name = "eevee_surf_depthTfalse_infos_";
@@ -777,6 +798,56 @@ static SlotAllocator add_pipeline_create_info(gpu::shader::ShaderCreateInfo &inf
            * pipeline. */
           info.fragment_source("eevee_surf_depth.bsl.hh");
           info.fragment_function("eevee_surf_depthTfalse");
+          break;
+        case MAT_PIPE_HYBRID_QUERY_LIT:
+          pipeline_info_name = !use_node_queries ?
+              "eevee_hybrid_query_lighting_fragment_infos_" : "eevee_hybrid_query_nodes_lighting_fragment_infos_";
+          info.name_ += "_blenderpp_query_lit";
+          info.compilation_constant(gpu::shader::Type::bool_t, "use_velocity", false);
+          info.define("MAT_HYBRID_QUERY");
+          info.define("MAT_HYBRID_LIGHTING");
+          info.define("closure_to_rgba", "closure_to_rgba_hybrid_query");
+          info.fragment_source("eevee_hybrid_query.bsl.hh");
+          info.fragment_function(!use_node_queries ?
+              "eevee_hybrid_query_lighting_fragment" : "eevee_hybrid_query_nodes_lighting_fragment");
+          if (!!use_node_queries) { info.define("MAT_HYBRID_NODE_QUERIES"); }
+          break;
+        case MAT_PIPE_HYBRID_QUERY_SOURCE_LIT:
+          pipeline_info_name = "eevee_hybrid_query_nodes_lighting_fragment_infos_";
+          info.name_ += "_blenderpp_query_source_lit";
+          info.compilation_constant(gpu::shader::Type::bool_t, "use_velocity", false);
+          info.define("MAT_HYBRID_QUERY");
+          info.define("MAT_HYBRID_LIGHTING");
+          info.define("MAT_HYBRID_SOURCE_VIEW");
+          info.define("MAT_HYBRID_NODE_QUERIES");
+          info.additional_info("draw_view_culling");
+          info.define("closure_to_rgba", "closure_to_rgba_hybrid_query");
+          info.fragment_source("eevee_hybrid_query.bsl.hh");
+          info.fragment_function("eevee_hybrid_query_nodes_lighting_fragment");
+          break;
+        case MAT_PIPE_HYBRID_QUERY_SOURCE:
+          pipeline_info_name = "eevee_hybrid_query_source_fragment_infos_";
+          info.name_ += "_blenderpp_query_source";
+          info.compilation_constant(gpu::shader::Type::bool_t, "use_velocity", false);
+          info.define("MAT_HYBRID_QUERY");
+          info.define("MAT_HYBRID_SOURCE_VIEW");
+          info.additional_info("draw_view_culling");
+          info.define("closure_to_rgba", "closure_to_rgba_hybrid_query");
+          info.fragment_source("eevee_hybrid_query.bsl.hh");
+          info.fragment_function("eevee_hybrid_query_source_fragment");
+          if (use_node_queries) { info.define("MAT_HYBRID_NODE_QUERIES"); }
+          break;
+        case MAT_PIPE_HYBRID_QUERY:
+          pipeline_info_name = !use_node_queries ?
+              "eevee_hybrid_query_fragment_infos_" : "eevee_hybrid_query_nodes_fragment_infos_";
+          info.name_ += "_blenderpp_query";
+          info.compilation_constant(gpu::shader::Type::bool_t, "use_velocity", false);
+          info.define("MAT_HYBRID_QUERY");
+          info.define("closure_to_rgba", "closure_to_rgba_hybrid_query");
+          info.fragment_source("eevee_hybrid_query.bsl.hh");
+          info.fragment_function(!use_node_queries ?
+              "eevee_hybrid_query_fragment" : "eevee_hybrid_query_nodes_fragment");
+          if (!!use_node_queries) { info.define("MAT_HYBRID_NODE_QUERIES"); }
           break;
         case MAT_PIPE_SHADOW:
           pipeline_info_name = "eevee_surf_shadow_infos_";
@@ -849,6 +920,12 @@ static SlotAllocator add_pipeline_create_info(gpu::shader::ShaderCreateInfo &inf
             info.fragment_source("eevee_surf_deferred.bsl.hh");
             info.fragment_function("eevee_surf_deferred");
           }
+          if (hybrid_raster) {
+            pipeline_info_name = "eevee_surf_deferred_query_infos_";
+            info.fragment_source("eevee_hybrid_raster_deferred.bsl.hh");
+            info.fragment_function("eevee_surf_deferred_query");
+            info.name_ += "_query_raster";
+          }
           /* Enable the access to `nt.crypto_hash`.
            * Necessary workaround for static shader compilation tests. */
           info.define("CREATE_INFO_eevee_nodetree");
@@ -862,6 +939,14 @@ static SlotAllocator add_pipeline_create_info(gpu::shader::ShaderCreateInfo &inf
            * pipeline. */
           info.fragment_source("eevee_surf_forward.bsl.hh");
           info.fragment_function("eevee_surf_forward");
+          if (hybrid_raster) {
+            pipeline_info_name = "eevee_surf_forward_query_infos_";
+            info.fragment_source("eevee_hybrid_raster_forward.bsl.hh");
+            info.fragment_function("eevee_surf_forward_query");
+            info.define("MAT_HYBRID_LIGHTING");
+            info.define("MAT_HYBRID_FORWARD_QUERY");
+            info.name_ += "_query_raster";
+          }
           break;
         default:
           BLI_assert_unreachable();
@@ -892,13 +977,16 @@ static SlotAllocator add_pipeline_create_info(gpu::shader::ShaderCreateInfo &inf
       info.vertex_function("eevee_geom_curves");
       break;
     case MAT_GEOM_MESH:
-      geometry_info_name = "eevee_geom_mesh_infos_";
+      geometry_info_name = ELEM(pipeline_type, MAT_PIPE_HYBRID_QUERY, MAT_PIPE_HYBRID_QUERY_LIT, MAT_PIPE_HYBRID_QUERY_SOURCE, MAT_PIPE_HYBRID_QUERY_SOURCE_LIT) ?
+                               "eevee_hybrid_query_vertex_infos_" : "eevee_geom_mesh_infos_";
       info.name_ += "_mesh";
       info.define("MAT_GEOM_MESH");
       /* Until every vertex shader are ported, we need to bridge the gap here by defining the
        * pipeline. */
-      info.vertex_source("eevee_geom_mesh.bsl.hh");
-      info.vertex_function("eevee_geom_mesh");
+      info.vertex_source(ELEM(pipeline_type, MAT_PIPE_HYBRID_QUERY, MAT_PIPE_HYBRID_QUERY_LIT, MAT_PIPE_HYBRID_QUERY_SOURCE, MAT_PIPE_HYBRID_QUERY_SOURCE_LIT) ?
+                             "eevee_hybrid_query_vert.bsl.hh" : "eevee_geom_mesh.bsl.hh");
+      info.vertex_function(ELEM(pipeline_type, MAT_PIPE_HYBRID_QUERY, MAT_PIPE_HYBRID_QUERY_LIT, MAT_PIPE_HYBRID_QUERY_SOURCE, MAT_PIPE_HYBRID_QUERY_SOURCE_LIT) ?
+                               "eevee_hybrid_query_vertex" : "eevee_geom_mesh");
       break;
     case MAT_GEOM_POINTCLOUD:
       geometry_info_name = "eevee_geom_pointcloud_infos_";
@@ -953,6 +1041,9 @@ void ShaderModule::material_create_info_amend(GPUMaterial *gpumat, GPUCodegenOut
                                  thickness_type,
                                  transparent_shadows);
 
+  const auto volume_key = hybrid_volume_shader_uuid_decode(shader_uuid);
+  BLI_assert(volume_key.status == HybridVolumeShaderUuidStatus::Valid);
+  const bool native_volume_observer = volume_key.mode == HybridVolumeShaderUuidMode::Observer;
   GPUCodegenOutput &codegen = *codegen_;
   ShaderCreateInfo &info = *reinterpret_cast<ShaderCreateInfo *>(codegen.create_info);
 
@@ -997,7 +1088,7 @@ void ShaderModule::material_create_info_amend(GPUMaterial *gpumat, GPUCodegenOut
   info.compilation_constant(gpu::shader::Type::bool_t, "use_transparency", use_transparency);
 
   if (GPU_material_flag_get(gpumat, GPU_MATFLAG_RAYCAST) &&
-      ELEM(pipeline_type, MAT_PIPE_DEFERRED, MAT_PIPE_FORWARD))
+      ELEM(pipeline_type, MAT_PIPE_DEFERRED, MAT_PIPE_FORWARD, MAT_PIPE_HYBRID_QUERY_SOURCE, MAT_PIPE_HYBRID_QUERY_SOURCE_LIT))
   {
     info.additional_info("eevee_raycast");
   }
@@ -1018,8 +1109,28 @@ void ShaderModule::material_create_info_amend(GPUMaterial *gpumat, GPUCodegenOut
     info.additional_info("eevee_HiZ");
   }
 
+  if (ELEM(pipeline_type, MAT_PIPE_HYBRID_QUERY_SOURCE, MAT_PIPE_HYBRID_QUERY_SOURCE_LIT)) {
+    /* Must precede SlotAllocator: material textures may not steal sampler20. */
+    info.additional_info("eevee_HybridSourceIdentity");
+  }
+
+  if (shader_uuid_is_hybrid_raster(shader_uuid)) {
+    info.define("MAT_HYBRID_QUERY"); info.define("MAT_HYBRID_RASTER");
+    info.additional_info("eevee_HybridRaster");
+    if (pipeline_type == MAT_PIPE_DEFERRED) {
+      /* Reserve both samplers before material SlotAllocator assigns textures. */
+      info.additional_info("eevee_HybridRasterVisibility");
+    }
+  }
+
   /* Copy vertex inputs. They can be transferred into other type of resources.
    * We add them back after we get the SlotAllocator. */
+  if (native_volume_observer) {
+    BLI_assert(pipeline_type == MAT_PIPE_VOLUME_MATERIAL);
+    info.define("MAT_HYBRID_VOLUME_OBSERVER");
+    info.additional_info("eevee_HybridVolumeNativeObserver");
+    info.name_ += "_original_volume_observer";
+  }
   auto vertex_inputs = info.vertex_inputs_;
   info.vertex_inputs_.clear();
 
@@ -1028,7 +1139,9 @@ void ShaderModule::material_create_info_amend(GPUMaterial *gpumat, GPUCodegenOut
    * SlotAllocator. */
 
   SlotAllocator slots = add_pipeline_create_info(
-      info, pipeline_type, geometry_type, use_shader_to_rgba);
+      info, pipeline_type, geometry_type, use_shader_to_rgba,
+      !GPU_material_hybrid_raycast_items(gpumat).is_empty(), shader_uuid_is_source_prepass(shader_uuid),
+      shader_uuid_is_hybrid_raster(shader_uuid));
 
   if (GPU_material_flag_get(gpumat, GPU_MATFLAG_SHADER_TO_RGBA)) {
     info.define("MAT_SHADER_TO_RGBA");
@@ -1139,7 +1252,7 @@ void ShaderModule::material_create_info_amend(GPUMaterial *gpumat, GPUCodegenOut
         gpu::shader::Type::bool_t, "gbuffer_simple_layout", use_simple_layout);
   }
 
-  if ((pipeline_type == MAT_PIPE_FORWARD) ||
+  if (ELEM(pipeline_type, MAT_PIPE_FORWARD, MAT_PIPE_HYBRID_QUERY_LIT, MAT_PIPE_HYBRID_QUERY_SOURCE_LIT) ||
       GPU_material_flag_get(gpumat, GPU_MATFLAG_SHADER_TO_RGBA))
   {
     const int transmit_eval_count = (closure_bits &
@@ -1154,7 +1267,8 @@ void ShaderModule::material_create_info_amend(GPUMaterial *gpumat, GPUCodegenOut
     info.compilation_constant(gpu::shader::Type::bool_t, "shadow_random", true);
   }
 
-  if (GPU_material_flag_get(gpumat, GPU_MATFLAG_BARYCENTRIC)) {
+  if (GPU_material_flag_get(gpumat, GPU_MATFLAG_BARYCENTRIC) &&
+      !ELEM(pipeline_type, MAT_PIPE_HYBRID_QUERY, MAT_PIPE_HYBRID_QUERY_LIT, MAT_PIPE_HYBRID_QUERY_SOURCE, MAT_PIPE_HYBRID_QUERY_SOURCE_LIT)) {
     switch (geometry_type) {
       case MAT_GEOM_MESH:
         /* Support using gpu builtin barycentrics. */
@@ -1451,7 +1565,8 @@ void ShaderModule::material_create_info_amend(GPUMaterial *gpumat, GPUCodegenOut
     info.batch_resources_.clear();
   }
 
-  material_create_info_pipelines_amend(geometry_type, pipeline_type, info);
+  material_create_info_pipelines_amend(geometry_type, pipeline_type, info,
+      shader_uuid_is_hybrid_raster(shader_uuid) && pipeline_type == MAT_PIPE_FORWARD);
 }
 
 struct CallbackThunk {
@@ -1541,18 +1656,135 @@ static void store_node_tree_errors(GPUMaterialFromNodeTreeResult &material_from_
   }
 }
 
+
+uint32_t ShaderModule::hybrid_source_uuid_key_count_validate()
+{
+  std::set<uint64_t> keys;
+  for (int p = 0; p < 16; p++) {
+    for (int g = 0; g < 5; g++) {
+      for (int d = 0; d < 2; d++) {
+        for (int t = 0; t < 2; t++) {
+          for (int shadow = 0; shadow < 2; shadow++) {
+            for (bool source : {false, true}) {
+              const uint64_t uuid = shader_uuid_from_material_type(eMaterialPipeline(p),
+                  eMaterialGeometry(g), eMaterialDisplacement(d), eMaterialThickness(t),
+                  char(shadow ? MA_BL_TRANSPARENT_SHADOW : 0), source);
+              eMaterialPipeline rp; eMaterialGeometry rg; eMaterialDisplacement rd;
+              eMaterialThickness rt; bool rs;
+              material_type_from_shader_uuid(uuid, rp, rg, rd, rt, rs);
+              if (int(rp) != p || int(rg) != g || int(rd) != d || int(rt) != t || rs != bool(shadow) ||
+                  shader_uuid_is_source_prepass(uuid) != source || !keys.insert(uuid).second) {
+                return 0;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return uint32_t(keys.size());
+}
+
+uint32_t ShaderModule::hybrid_raster_uuid_key_count_validate()
+{
+  std::set<uint64_t> keys;
+  for (int p=0;p<16;p++) for (int g=0;g<5;g++) for (int d=0;d<2;d++) for (int t=0;t<2;t++)
+  for (int shadow=0;shadow<2;shadow++) for (bool source : {false,true}) for (bool raster : {false,true}) {
+    const auto uuid=shader_uuid_from_material_type(eMaterialPipeline(p),eMaterialGeometry(g),
+        eMaterialDisplacement(d),eMaterialThickness(t),char(shadow?MA_BL_TRANSPARENT_SHADOW:0),source,raster);
+    eMaterialPipeline rp; eMaterialGeometry rg; eMaterialDisplacement rd; eMaterialThickness rt; bool rs;
+    material_type_from_shader_uuid(uuid,rp,rg,rd,rt,rs);
+    if (int(rp)!=p || int(rg)!=g || int(rd)!=d || int(rt)!=t || rs!=bool(shadow) ||
+        shader_uuid_is_source_prepass(uuid)!=source || shader_uuid_is_hybrid_raster(uuid)!=raster ||
+        !keys.insert(uuid).second) { return 0; }
+  }
+  return uint32_t(keys.size());
+}
+
+uint32_t ShaderModule::hybrid_native_source_forward_uuid_key_count_validate()
+{
+  /* Check the new graph-construction bit against EVERY existing packing
+   * combination, not only this fixture's mesh/forward/material flags. */
+  std::set<uint64_t> keys;
+  for (int p = 0; p < 16; p++) {
+    for (int g = 0; g < 5; g++) {
+      for (int d = 0; d < 2; d++) {
+        for (int t = 0; t < 2; t++) {
+          for (int shadow = 0; shadow < 2; shadow++) {
+            for (bool source : {false, true}) {
+              for (bool raster : {false, true}) {
+                for (bool native_nodes : {false, true}) {
+                  const uint64_t uuid = shader_uuid_from_material_type(
+                      eMaterialPipeline(p), eMaterialGeometry(g), eMaterialDisplacement(d),
+                      eMaterialThickness(t), char(shadow ? MA_BL_TRANSPARENT_SHADOW : 0),
+                      source, raster, native_nodes);
+                  eMaterialPipeline rp;
+                  eMaterialGeometry rg;
+                  eMaterialDisplacement rd;
+                  eMaterialThickness rt;
+                  bool rs;
+                  material_type_from_shader_uuid(uuid, rp, rg, rd, rt, rs);
+                  if (int(rp) != p || int(rg) != g || int(rd) != d || int(rt) != t ||
+                      rs != bool(shadow) || shader_uuid_is_source_prepass(uuid) != source ||
+                      shader_uuid_is_hybrid_raster(uuid) != raster ||
+                      shader_uuid_is_native_source_forward(uuid) != native_nodes ||
+                      !keys.insert(uuid).second)
+                  {
+                    return 0;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return uint32_t(keys.size());
+}
+
 GPUMaterial *ShaderModule::material_shader_get(blender::Material *blender_mat,
                                                bNodeTree *nodetree,
                                                eMaterialPipeline pipeline_type,
                                                eMaterialGeometry geometry_type,
                                                bool deferred_compilation,
-                                               blender::Material *default_mat)
+                                               blender::Material *default_mat,
+                                               bool source_prepass,
+                                               bool hybrid_raster,
+                                               HybridVolumeShaderUuidMode volume_mode)
 {
+  if (volume_mode != HybridVolumeShaderUuidMode::Native &&
+      (volume_mode != HybridVolumeShaderUuidMode::Observer ||
+       pipeline_type != MAT_PIPE_VOLUME_MATERIAL || deferred_compilation || default_mat ||
+       source_prepass || hybrid_raster)) { return nullptr; }
+  if (source_prepass && (geometry_type != MAT_GEOM_MESH || deferred_compilation || default_mat ||
+      !ELEM(pipeline_type, MAT_PIPE_PREPASS_DEFERRED, MAT_PIPE_PREPASS_FORWARD))) {
+    return nullptr; /* Never silently select an ordinary/default prepass. */
+  }
+  if (hybrid_raster && (geometry_type != MAT_GEOM_MESH || deferred_compilation || default_mat ||
+      !ELEM(pipeline_type, MAT_PIPE_DEFERRED, MAT_PIPE_PREPASS_DEFERRED,
+            MAT_PIPE_PREPASS_FORWARD, MAT_PIPE_SHADOW, MAT_PIPE_FORWARD))) {
+    return nullptr;
+  }
+  /* Source forward keeps the original GPU node graph for ALL invocations,
+   * including helper lanes. Enhanced still needs the ordered native-response
+   * graph; it is not relinked to Source ZERO or silently routed to this path.
+   * The distinct UUID below prevents cache aliasing on a saved profile switch.
+   * Other raster/point/prepass variants retain their existing construction. */
+  const bool native_source_forward = hybrid_raster && !source_prepass &&
+      pipeline_type == MAT_PIPE_FORWARD && geometry_type == MAT_GEOM_MESH &&
+      blender_mat->hybrid_node_semantics == MA_HYBRID_NODE_SOURCE_COMPATIBLE;
+  GPUMaterialHybridQueryScope hybrid_scope(
+      (hybrid_raster && !native_source_forward) ||
+      ELEM(pipeline_type, MAT_PIPE_HYBRID_QUERY, MAT_PIPE_HYBRID_QUERY_LIT, MAT_PIPE_HYBRID_QUERY_SOURCE, MAT_PIPE_HYBRID_QUERY_SOURCE_LIT));
   eMaterialDisplacement displacement_type = to_displacement_type(blender_mat->displacement_method);
   eMaterialThickness thickness_type = to_thickness_type(blender_mat->thickness_mode);
 
   uint64_t shader_uuid = shader_uuid_from_material_type(
-      pipeline_type, geometry_type, displacement_type, thickness_type, blender_mat->blend_flag);
+      pipeline_type, geometry_type, displacement_type, thickness_type, blender_mat->blend_flag, source_prepass, hybrid_raster, native_source_forward);
+  const auto volume_key = hybrid_volume_shader_uuid_from_native(shader_uuid, volume_mode);
+  if (volume_key.status != HybridVolumeShaderUuidStatus::Valid) { return nullptr; }
+  shader_uuid = volume_key.uuid;
 
   bool is_default_material = default_mat == nullptr;
   BLI_assert(blender_mat != default_mat);
@@ -1577,9 +1809,17 @@ GPUMaterial *ShaderModule::material_shader_get(blender::Material *blender_mat,
 GPUMaterial *ShaderModule::world_shader_get(blender::World *blender_world,
                                             bNodeTree *nodetree,
                                             eMaterialPipeline pipeline_type,
-                                            bool deferred_compilation)
+                                            bool deferred_compilation,
+                                            HybridVolumeShaderUuidMode volume_mode)
 {
+  if (volume_mode != HybridVolumeShaderUuidMode::Native &&
+      (volume_mode != HybridVolumeShaderUuidMode::Observer ||
+       pipeline_type != MAT_PIPE_VOLUME_MATERIAL || deferred_compilation)) { return nullptr; }
+  GPUMaterialHybridQueryScope ordinary_world_scope(false);
   uint64_t shader_uuid = shader_uuid_from_material_type(pipeline_type, MAT_GEOM_WORLD);
+  const auto volume_key = hybrid_volume_shader_uuid_from_native(shader_uuid, volume_mode);
+  if (volume_key.status != HybridVolumeShaderUuidStatus::Valid) { return nullptr; }
+  shader_uuid = volume_key.uuid;
 
   CallbackThunk thunk = {this, nullptr};
 
@@ -1606,8 +1846,14 @@ GPUMaterial *ShaderModule::world_shader_get(blender::World *blender_world,
 
 void ShaderModule::material_create_info_pipelines_amend(eMaterialGeometry geometry_type,
                                                         eMaterialPipeline pipeline_type,
-                                                        gpu::shader::ShaderCreateInfo &r_info)
+                                                        gpu::shader::ShaderCreateInfo &r_info,
+                                                        bool owned_forward)
 {
+  if (owned_forward) { return; } /* Owned RGB32/RGB32/RGB16/UINT32x4 targets. */
+  /* Query batches use an explicit RGBA32F target, not a surface-render pipeline. */
+  if (ELEM(pipeline_type, MAT_PIPE_HYBRID_QUERY, MAT_PIPE_HYBRID_QUERY_LIT, MAT_PIPE_HYBRID_QUERY_SOURCE, MAT_PIPE_HYBRID_QUERY_SOURCE_LIT)) {
+    return;
+  }
   /* Pipeline states to compile during shader compilation. */
   if (geometry_type == MAT_GEOM_WORLD) {
     switch (pipeline_type) {

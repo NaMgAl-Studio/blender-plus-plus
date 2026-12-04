@@ -18,8 +18,15 @@
 #include "gpu_shader_math_base_lib.glsl"
 #include "gpu_shader_math_vector_safe_lib.glsl"
 #include "gpu_shader_ray_utils_lib.glsl"
+#ifdef MAT_HYBRID_LIGHTING
+#  include "eevee_hybrid_shadow.bsl.hh"
+#endif
 
 namespace eevee {
+#ifdef MAT_HYBRID_LIGHTING
+/* Only the original query light call consumes this RGB after shadow_eval. */
+float3 g_hybrid_shadow_visibility = float3(1.0f);
+#endif
 
 /* ---------------------------------------------------------------------- */
 /** \name Shadow Map Tracing loop
@@ -459,6 +466,10 @@ float shadow_eval([[resource_table]] ShadowRenderData &srd,
                   int ray_count,
                   int ray_step_count)
 {
+  /* Value-only observation of the original inputs, before any shadow bias. */
+#ifdef MAT_HYBRID_LIGHTING
+  const float3 capture_original_P = P;
+#endif
   /* Case of surfel light eval. */
   float3 random_shadow_3d = float3(0.5f);
   float2 random_pcf_2d = float2(0.0f);
@@ -520,6 +531,9 @@ float shadow_eval([[resource_table]] ShadowRenderData &srd,
   lNg = (is_transmission && is_translucent_with_thickness) ? float3(0.0f) : lNg;
 
   float surface_hit = 0.0f;
+#ifdef MAT_HYBRID_LIGHTING
+  float3 joint_visibility = float3(0.0f);
+#endif
   for (int ray_index = 0; ray_index < ray_count && ray_index < SHADOW_MAX_RAY; ray_index++) {
     float2 random_ray_2d = fract(hammersley_2d(ray_index, ray_count) + random_shadow_3d.xy);
 
@@ -528,16 +542,49 @@ float shadow_eval([[resource_table]] ShadowRenderData &srd,
       ShadowRayDirectional clip_ray = shadow_ray_generate_directional(
           light, random_ray_2d, lP, texel_radius);
       has_hit = shadow_map_trace(srd, clip_ray, ray_step_count, random_shadow_3d.z);
+#ifdef MAT_HYBRID_LIGHTING
+      joint_visibility += hybrid_shadow_capture_record(light,
+          transform_direction(light.object_to_world, clip_ray.origin),
+          transform_direction(light.object_to_world, clip_ray.direction),
+          uint(ray_index), ray_count, ray_step_count, has_hit, true,
+          is_transmission, is_translucent_with_thickness,
+          orderedIntBitsToFloat(light.clip_near), capture_original_P, Ng, N,
+          terminator_normal_offset, terminator_geometry_offset);
+#endif
     }
     else {
       ShadowRayPunctual clip_ray = shadow_ray_generate_punctual(light, random_ray_2d, lP);
       has_hit = shadow_map_trace(srd, clip_ray, ray_step_count, random_shadow_3d.z);
+#ifdef MAT_HYBRID_LIGHTING
+      joint_visibility += hybrid_shadow_capture_record(light,
+          transform_point(light.object_to_world,
+                          clip_ray.origin + light.local().local.shadow_position),
+          transform_direction(light.object_to_world, clip_ray.direction),
+          uint(ray_index), ray_count, ray_step_count, has_hit, false,
+          is_transmission, is_translucent_with_thickness, intBitsToFloat(light.clip_near),
+          capture_original_P, Ng, N, terminator_normal_offset, terminator_geometry_offset);
+#endif
     }
 
     surface_hit += float(has_hit);
   }
-  /* Average samples. */
-  return saturate(1.0f - surface_hit / float(ray_count));
+  /* Ordinary EV and observation-only mode keep the original scalar arithmetic. */
+  const float original_visibility = saturate(1.0f - surface_hit / float(ray_count));
+#ifdef MAT_HYBRID_LIGHTING
+#  ifdef MAT_HYBRID_NODE_QUERIES
+  /* Ordered node queries are always bound to the joint service. Do not read the
+   * legacy mode uniform: its resource table is intentionally absent here.
+   * The original shadow result must flow through the ordered joint RGB rather
+   * than an unbound legacy-mode switch. */
+  g_hybrid_shadow_visibility = joint_visibility / float(ray_count);
+#  else
+  /* Keep the legacy resource annotation out of this function. Otherwise BSL
+   * guards its entire body on an absent legacy create-info in node variants. */
+  g_hybrid_shadow_visibility = hybrid_shadow_legacy_visibility(
+      joint_visibility, original_visibility, ray_count);
+#  endif
+#endif
+  return original_visibility;
 }
 
 /** \} */

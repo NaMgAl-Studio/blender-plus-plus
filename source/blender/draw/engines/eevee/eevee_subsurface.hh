@@ -19,6 +19,8 @@
 #pragma once
 
 #include "draw_pass.hh"
+#include <string>
+#include <functional>
 
 #include "eevee_subsurface_shared.hh"
 
@@ -58,6 +60,9 @@ struct SubsurfaceModule {
 
   /* Process direct and indirect radiance separately. */
   bool use_split_radiance_ = false;
+  /* Private query-domain variant. Ordinary EEVEE retains its original UINT_16 scratch. */
+  bool hybrid_full_identity_ = false;
+  gpu::Shader *hybrid_setup_shader_ = nullptr;
 
  public:
   SubsurfaceModule(Instance &inst) : inst_(inst)
@@ -66,9 +71,42 @@ struct SubsurfaceModule {
     data_.sample_len = -1;
   };
 
-  ~SubsurfaceModule() {};
+  ~SubsurfaceModule();
 
   void end_sync();
+
+  /* Explicit owned query domain; same original setup/convolve source and 16 samples.
+   * Failure is explicit. Never changes the ordinary renderer's default variant. */
+  bool hybrid_end_sync(std::string &error);
+  bool hybrid_render_replay(gpu::Texture *direct_diffuse_light_tx,
+                            gpu::Texture *indirect_diffuse_light_tx,
+                            View &view,
+                            int2 extent,
+                            const SubsurfaceData &native_samples,
+                            std::string &error);
+  bool hybrid_uses_split_radiance() const { return use_split_radiance_; }
+
+  /* Read-only, synchronous observation of an adapter-owned native generation.
+   * Ordinary instances never install it. No input buffers or sample table are
+   * supplied by the observer and no GPU pointers may outlive the call. */
+  using HybridNativeObserver = std::function<void(bool after_convolve,
+                                                  gpu::Texture *direct,
+                                                  gpu::Texture *indirect,
+                                                  View &view,
+                                                  int2 extent,
+                                                  const SubsurfaceData &samples)>;
+  bool hybrid_native_observer_set(HybridNativeObserver observer, std::string &error);
+
+  /* Query-only, synchronous readback of the actual setup identity scratch.
+   * Called after native setup and before convolve; no input IDs are supplied. */
+  using HybridIdentityObserver = std::function<void(gpu::Texture *object_ids, int2 extent)>;
+  bool hybrid_identity_observer_set(HybridIdentityObserver observer, std::string &error);
+ private:
+  HybridNativeObserver hybrid_native_observer_;
+  HybridIdentityObserver hybrid_identity_observer_;
+ public:
+
+
 
   /* Process the direct & indirect diffuse light buffers using screen space subsurface scattering.
    * Result is stored in the direct light texture. */
@@ -78,6 +116,11 @@ struct SubsurfaceModule {
               View &view);
 
  private:
+  void sync_passes(eClosureBits active_closures);
+  void render_impl(gpu::Texture *direct_diffuse_light_tx,
+                   gpu::Texture *indirect_diffuse_light_tx,
+                   View &view,
+                   int2 extent);
   void precompute_samples_location();
 
   /** Christensen-Burley implementation. */

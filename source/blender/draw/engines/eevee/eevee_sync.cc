@@ -8,6 +8,8 @@
  * Converts the different renderable object types to draw-calls.
  */
 
+#include <stdexcept>
+
 #include "BKE_paint.hh"
 #include "BKE_paint_bvh.hh"
 #include "DNA_curves_types.h"
@@ -236,6 +238,9 @@ void SyncModule::sync_mesh(const ObjectRef &ob_ref)
     }
 
     Material &material = material_array.materials[i];
+    if (inst_.hybrid_native_slot_filter && material.shading.gpumat == nullptr) {
+      continue; /* Native CY slot, not a black/default EV material. */
+    }
     synced_materials.append(&material);
 
     if (material.has_volume) {
@@ -256,7 +261,22 @@ void SyncModule::sync_mesh(const ObjectRef &ob_ref)
     }
 
     sync_common_passes(material, [&](const MaterialPass &pass) {
-      geometry_call(pass.sub_pass, geom, ob_handle.res_handle);
+      if (inst_.hybrid_deferred_callbacks && inst_.hybrid_raster_context &&
+          pass.sub_pass && pass.sub_pass == material.shading.sub_pass)
+      {
+        const HybridRasterContext &context = *inst_.hybrid_raster_context;
+        if (!context.covered_objects || !context.covered_primitives) {
+          throw std::runtime_error("HybridDeferredCoveredAttachmentsUnavailable");
+        }
+        /* Per actual material batch, not per material identity: a shared
+         * material in two slots still has two different primitive tokens. */
+        PassMain::Sub &covered = pass.sub_pass->sub("Owned covered GBuffer geometry");
+        covered.bind_texture("raster_object_id_tx", context.covered_objects);
+        covered.bind_texture("raster_primitive_key_tx", context.covered_primitives);
+        covered.push_constant("raster_material_slot", int(i) + 1);
+        covered.draw(geom, ob_handle.res_handle);
+      }
+      else { geometry_call(pass.sub_pass, geom, ob_handle.res_handle); }
     });
 
     sync_alpha_blended_passes(ob_handle, material, [&](const MaterialPass &pass, int instance) {
@@ -264,7 +284,26 @@ void SyncModule::sync_mesh(const ObjectRef &ob_ref)
     });
   }
 
-  sync_common(ob_handle, synced_materials.as_span(), material_array.gpu_materials);
+  if (inst_.hybrid_native_slot_filter) {
+    if (synced_materials.is_empty()) {
+      /* CY owns the shader and visibility, but its real evaluated bounds must
+       * still participate in native directional near/far clipping. Otherwise
+       * the joint ray ends at the last EV caster and misses a farther CY layer.
+       * No EV draw/shader is added for this object. Mixed meshes already sync
+       * their whole real bounds through the surviving EV sync_common call. */
+      inst_.shadows.sync_object(ob_handle, false, false, false);
+      inst_.hybrid_cy_bound_syncs++;
+      return;
+    }
+    Vector<GPUMaterial *> native_ev_materials;
+    for (GPUMaterial *material : material_array.gpu_materials) {
+      if (material) { native_ev_materials.append(material); }
+    }
+    sync_common(ob_handle, synced_materials.as_span(), native_ev_materials.as_span());
+  }
+  else {
+    sync_common(ob_handle, synced_materials.as_span(), material_array.gpu_materials);
+  }
 }
 
 bool SyncModule::sync_sculpt(const ObjectRef &ob_ref)

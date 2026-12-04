@@ -18,6 +18,7 @@
 #include "NOD_shader.h"
 
 #include "eevee_instance.hh"
+#include <stdexcept>
 #include "eevee_material.hh"
 
 namespace blender::eevee {
@@ -220,15 +221,65 @@ MaterialPass MaterialModule::material_pass_get(Object *ob,
                                                           default_surface->nodetree;
 
   /* We can't defer compilation in viewport image render, since we can't re-sync.(See #130235) */
-  bool use_deferred_compilation = !inst_.is_viewport_image_render;
+  bool use_deferred_compilation = !inst_.is_viewport_image_render && !inst_.hybrid_native_slot_filter;
 
   const bool is_volume = ELEM(pipeline_type, MAT_PIPE_VOLUME_OCCUPANCY, MAT_PIPE_VOLUME_MATERIAL);
   blender::Material *default_mat = is_volume ? default_volume : default_surface;
+  if (inst_.hybrid_native_slot_filter) {
+    /* No queued/default/error material is a successful native query resource. */
+    default_mat = nullptr;
+    if (!blender_mat || !blender_mat->nodetree || blender_mat->hybrid_backend != MA_HYBRID_EEVEE) {
+      inst_.hybrid_native_slot_error = "HybridNativeEveeSlotMaterialUnavailable";
+      throw std::runtime_error(inst_.hybrid_native_slot_error);
+    }
+  }
 
+  /* Source shadows keep the untouched native graph/key. Enhanced shadow
+   * graphs must see the actual waiting parent's depths, not native VSM's zero
+   * camera/depth defaults. This key is query-owned and never changes ordinary
+   * EEVEE or world/probe captures. */
+  const bool hybrid_shadow_context = inst_.hybrid_raster_context &&
+      probe_capture == MAT_PROBE_NONE && geometry_type == MAT_GEOM_MESH &&
+      pipeline_type == MAT_PIPE_SHADOW &&
+      blender_mat->hybrid_node_semantics == MA_HYBRID_NODE_ENHANCED;
+  const bool native_volume_observer = pipeline_type == MAT_PIPE_VOLUME_MATERIAL &&
+                                      inst_.volume.hybrid_native_observer.active();
+  if (native_volume_observer) { use_deferred_compilation = false; default_mat = nullptr; }
   MaterialPass matpass = MaterialPass();
   matpass.gpumat = inst_.shaders.material_shader_get(
-      blender_mat, ntree, pipeline_type, geometry_type, use_deferred_compilation, default_mat);
+      blender_mat, ntree, pipeline_type, geometry_type, use_deferred_compilation, default_mat,
+      false, hybrid_shadow_context ||
+          (inst_.hybrid_raster_context && probe_capture == MAT_PROBE_NONE &&
+           ELEM(pipeline_type, MAT_PIPE_DEFERRED, MAT_PIPE_PREPASS_DEFERRED,
+                MAT_PIPE_PREPASS_FORWARD)),
+      native_volume_observer ? HybridVolumeShaderUuidMode::Observer : HybridVolumeShaderUuidMode::Native);
+  if (native_volume_observer &&
+      (!matpass.gpumat || GPU_material_status(matpass.gpumat) != GPU_MAT_SUCCESS ||
+       GPU_material_get_material(matpass.gpumat) != blender_mat)) {
+    inst_.volume.hybrid_native_observer.fail("NativeVolumeObserverOriginalMaterialCompilationFailed");
+    throw std::runtime_error("NativeVolumeObserverOriginalMaterialCompilationFailed");
+  }
 
+  if (inst_.hybrid_native_slot_filter &&
+      (!matpass.gpumat || GPU_material_status(matpass.gpumat) != GPU_MAT_SUCCESS ||
+       GPU_material_get_material(matpass.gpumat) != blender_mat)) {
+    inst_.hybrid_native_slot_error = "HybridNativeEveeSlotCompilationFailed:" +
+        std::string(blender_mat->id.name) + ":pipeline=" + std::to_string(int(pipeline_type));
+    throw std::runtime_error(inst_.hybrid_native_slot_error);
+  }
+
+  /* Original shadow Shader-to-RGB only converts closure transparency; it
+   * does not submit a forward-lighting dependency. Native shadow AOV/holdout
+   * handling stays native too. Raycast still needs its actual shadow-domain
+   * service and must not read unbound auxiliary-view resources. */
+  const eGPUMaterialFlag unbound_raster_dependencies = hybrid_shadow_context ?
+      GPU_MATFLAG_RAYCAST :
+      GPU_MATFLAG_SHADER_TO_RGBA | GPU_MATFLAG_RAYCAST | GPU_MATFLAG_HOLDOUT | GPU_MATFLAG_AOV;
+  if (inst_.hybrid_raster_context && shader_uuid_is_hybrid_raster(GPU_material_uuid_get(matpass.gpumat)) &&
+      (GPU_material_flag_get(matpass.gpumat, unbound_raster_dependencies) ||
+       GPU_material_has_volume_output(matpass.gpumat))) {
+    throw std::runtime_error("HybridRasterOrderedDependencyOrVolumeNotConnected:"+std::string(blender_mat->id.name));
+  }
   queue_texture_loading(matpass.gpumat);
 
   const bool is_forward = ELEM(pipeline_type,
@@ -301,6 +352,10 @@ MaterialPass MaterialModule::material_pass_get(Object *ob,
       matpass.sub_pass = &shader_sub->sub(GPU_material_get_name(matpass.gpumat));
       matpass.sub_pass->material_set(
           *inst_.manager, matpass.gpumat, true, inst_.anisotropic_filtering);
+      if (inst_.hybrid_raster_context && shader_uuid_is_hybrid_raster(GPU_material_uuid_get(matpass.gpumat))) {
+        hybrid_raster_context_bind(*matpass.sub_pass,*inst_.hybrid_raster_context,int(blender_mat->hybrid_node_semantics));
+      }
+
     }
     else {
       matpass.sub_pass = nullptr;
@@ -445,6 +500,21 @@ MaterialArray &MaterialModule::material_array_get(const ObjectHandle &ob_handle,
   for (auto i : IndexRange(materials_len)) {
     blender::Material *blender_mat = (material_override) ? material_override :
                                                            material_from_slot(ob, i);
+    if (inst_.hybrid_native_slot_filter) {
+      if (!blender_mat || !ELEM(blender_mat->hybrid_backend, MA_HYBRID_EEVEE, MA_HYBRID_CYCLES)) {
+        inst_.hybrid_native_slot_error = "HybridNativeSlotBackendUnavailable";
+        throw std::runtime_error(inst_.hybrid_native_slot_error);
+      }
+      if (blender_mat->hybrid_backend == MA_HYBRID_CYCLES) {
+        /* Keep the real slot/batch position; native CY owns coverage/evaluation.
+         * nullptr requests original geometry only, never an EV substitute. */
+        material_array_.materials.append(Material{});
+        material_array_.gpu_materials.append(nullptr);
+        inst_.hybrid_cy_slot_exclusions++;
+        continue;
+      }
+      inst_.hybrid_ev_slot_syncs++;
+    }
     Material &mat = material_sync(ob_handle, blender_mat, to_material_geometry(ob), has_motion);
 
     /* \note Perform a whole copy since next material_sync() can move the Material memory location

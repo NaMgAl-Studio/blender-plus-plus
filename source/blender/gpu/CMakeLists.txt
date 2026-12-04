@@ -143,6 +143,7 @@ set(SRC
   GPU_index_buffer.hh
   GPU_init_exit.hh
   GPU_material.hh
+  GPU_hybrid_query.hh
   GPU_matrix.hh
   GPU_pass.hh
   GPU_platform.hh
@@ -581,6 +582,7 @@ set(GLSL_SRC
   shaders/gpu_shader_python_typedef_lib.glsl
   shaders/gpu_shader_python_vert.glsl
 
+  shaders/common/gpu_shader_hybrid_node_context_lib.glsl
   shaders/common/gpu_shader_attribute_load_lib.glsl
   shaders/common/gpu_shader_bicubic_sampler_lib.glsl
   shaders/common/gpu_shader_common_color_ramp.glsl

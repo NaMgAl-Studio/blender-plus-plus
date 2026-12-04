@@ -23,6 +23,7 @@ FRAGMENT_SHADER_CREATE_INFO(eevee_nodetree)
 #include "eevee_sampling_lib.bsl.hh"
 #include "eevee_surf_common.bsl.hh"
 #include "eevee_thickness_lib.bsl.hh"
+#include "gpu_shader_hybrid_node_context_lib.glsl"
 
 float4 closure_to_rgba(Closure /*cl*/)
 {
@@ -86,8 +87,7 @@ struct DeferredFragOut {
 };
 
 /* NOTE: This removes the possibility of using gl_FragDepth. */
-[[fragment]] [[early_fragment_tests]]
-void surf_deferred([[resource_table]] PipelineConstants &pipe,
+void surf_deferred_original([[resource_table]] PipelineConstants &pipe,
                    [[resource_table]] SurfaceDeferred &srt,
                    [[resource_table]] gbuffer::PackParameters &gbuf_params,
                    [[resource_table]] RenderPassOutput &render_passes,
@@ -97,9 +97,10 @@ void surf_deferred([[resource_table]] PipelineConstants &pipe,
                    [[resource_table]] const Uniform &uni,
                    [[resource_table]] const Sampling &sampling,
                    [[resource_table]] const UtilityTexture &util_tx,
-                   [[frag_coord]] const float4 frag_co,
-                   [[out]] DeferredFragOut &frag_out,
-                   [[front_facing]] const bool front_face)
+                   const float4 frag_co,
+                   float4 &out_radiance, uint &out_header, float2 &out_normal,
+                   float4 &out_closure1, float4 &out_closure2,
+                   const bool front_face, float ray_depth_override)
 {
   auto &interp_flat = interface_get(eevee_geom_iface_info, interp_flat);
   draw::ID id{interp_flat.resource_id_raw};
@@ -108,6 +109,7 @@ void surf_deferred([[resource_table]] PipelineConstants &pipe,
   const ViewMatrices view = views.get(0);
 
   init_globals(uni, view, front_face);
+  if (ray_depth_override >= 0.0f) { g_data.ray_depth = ray_depth_override; }
 
   float noise = util_tx.fetch(frag_co.xy, UTIL_BLUE_NOISE_LAYER).r;
   float closure_rand = fract(noise + sampling.rng_1D_get(SAMPLING_CLOSURE));
@@ -119,6 +121,14 @@ void surf_deferred([[resource_table]] PipelineConstants &pipe,
   g_holdout = saturate(g_holdout);
 
   Thickness thickness = Thickness::from(nodetree_thickness(), thickness_mode);
+#ifdef MAT_HYBRID_RASTER
+  /* All original derivative-dependent evaluation above runs on intact quads.
+   * Non-owners cannot commit any GBuffer/SSS/cryptomatte/framebuffer output;
+   * node-time render-pass/shadow side effects are masked separately. */
+  if (!g_hybrid_raster_fragment_owned) {
+    gpu_discard_fragment(); return;
+  }
+#endif
 
   /** Transparency weight is already applied through dithering, remove it from other closures. */
   float alpha = 1.0f - average(g_transmittance);
@@ -171,12 +181,12 @@ void surf_deferred([[resource_table]] PipelineConstants &pipe,
       gbuf_params, gbuf_data, g_data.Ng, g_data.N, thickness, use_object_id);
 
   /* Output header and first closure using frame-buffer attachment. */
-  frag_out.gbuf_header = gbuf.header;
-  frag_out.gbuf_closure1 = gbuffer::closure_data_layer_dither_round_to_nearest(
+  out_header = gbuf.header;
+  out_closure1 = gbuffer::closure_data_layer_dither_round_to_nearest(
       gbuf.closure[0], frag_co.xy, 0u, gbuffer_dither);
-  frag_out.gbuf_closure2 = gbuffer::closure_data_layer_dither_round_to_nearest(
+  out_closure2 = gbuffer::closure_data_layer_dither_round_to_nearest(
       gbuf.closure[1], frag_co.xy, 1u, gbuffer_dither);
-  frag_out.gbuf_normal = gbuf.normal[0];
+  out_normal = gbuf.normal[0];
 
   /* Output remaining closures using image store. */
   if (gbuf_params.gbuffer_layer_max >= 2) [[static_branch]] {
@@ -231,9 +241,29 @@ void surf_deferred([[resource_table]] PipelineConstants &pipe,
   /* ----- Radiance output ----- */
 
   /* Only output emission during the gbuffer pass. */
-  frag_out.radiance = float4(g_emission, 0.0f);
-  frag_out.radiance.rgb *= 1.0f - g_holdout;
-  frag_out.radiance.a = g_holdout;
+  out_radiance = float4(g_emission, 0.0f);
+  out_radiance.rgb *= 1.0f - g_holdout;
+  out_radiance.a = g_holdout;
+}
+
+[[fragment]] [[early_fragment_tests]]
+void surf_deferred([[resource_table]] PipelineConstants &pipe,
+                   [[resource_table]] SurfaceDeferred &srt,
+                   [[resource_table]] gbuffer::PackParameters &gbuf_params,
+                   [[resource_table]] RenderPassOutput &render_passes,
+                   [[resource_table]] CryptomatteOutput &cryptomatte,
+                   [[resource_table]] const draw::Infos &infos,
+                   [[resource_table]] const draw::View &views,
+                   [[resource_table]] const Uniform &uni,
+                   [[resource_table]] const Sampling &sampling,
+                   [[resource_table]] const UtilityTexture &util_tx,
+                   [[frag_coord]] const float4 frag_co,
+                   [[out]] DeferredFragOut &frag_out,
+                   [[front_facing]] const bool front_face)
+{
+  surf_deferred_original(pipe,srt,gbuf_params,render_passes,cryptomatte,infos,views,uni,
+                         sampling,util_tx,frag_co,frag_out.radiance,frag_out.gbuf_header,frag_out.gbuf_normal,
+                         frag_out.gbuf_closure1,frag_out.gbuf_closure2,front_face,-1.0f);
 }
 
 }  // namespace eevee

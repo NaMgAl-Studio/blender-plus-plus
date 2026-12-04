@@ -1297,8 +1297,16 @@ void ShadowModule::set_view(View &view, int2 extent)
 
 void ShadowModule::render(View &view, int2 extent)
 {
+  /* Every native render may clear/rebuild pages again (deferred, forward,
+   * transparency and later owned passes). Readiness from an earlier render
+   * is not authorization to sample this newly updated atlas. */
+  const HybridShadowPageCallbacks *hybrid_pages = inst_.hybrid_shadow_page_callbacks;
+  if (hybrid_pages && hybrid_pages->begin && !hybrid_pages->begin()) {
+    return;
+  }
   if (enabled_ == false) {
     /* All lights have been tagged to have no shadow. */
+    if (hybrid_pages && hybrid_pages->complete) { hybrid_pages->complete(); }
     return;
   }
 
@@ -1321,6 +1329,7 @@ void ShadowModule::render(View &view, int2 extent)
   inst_.hiz_buffer.update();
 
   int loop_count = 0;
+  bool hybrid_pages_ok = true;
   do {
     GPU_debug_group_begin("Shadow");
     {
@@ -1357,6 +1366,17 @@ void ShadowModule::render(View &view, int2 extent)
 
       inst_.pipelines.shadow.render(shadow_multi_view_);
 
+      if (inst_.hybrid_shadow_page_callbacks) {
+        /* This round's procedural matrices/map are still valid. Native EV
+         * raster and CY shader pages are disjoint casters of the SAME atlas. */
+        statistics_buf_.current().read();
+        const ShadowStatistics stats = statistics_buf_.current();
+        hybrid_pages_ok = inst_.hybrid_shadow_page_callbacks->render(shadow_multi_view_,
+            render_view_buf_, render_map_buf_, atlas_tx_,
+            min_ii(stats.view_needed_count, SHADOW_VIEW_MAX), shadow_page_size_,
+            bool(data_.use_debug_cost));
+      }
+
       if (use_flush) {
         GPU_flush();
       }
@@ -1367,8 +1387,11 @@ void ShadowModule::render(View &view, int2 extent)
 
     loop_count++;
 
-  } while (!shadow_update_finished(loop_count));
+  } while (hybrid_pages_ok && !shadow_update_finished(loop_count));
 
+  if (hybrid_pages_ok && hybrid_pages && hybrid_pages->complete) {
+    hybrid_pages->complete();
+  }
   if (prev_fb) {
     GPU_framebuffer_bind(prev_fb);
   }

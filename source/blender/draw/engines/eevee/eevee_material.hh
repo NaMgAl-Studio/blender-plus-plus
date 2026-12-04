@@ -83,6 +83,30 @@ enum eMaterialProbe {
   MAT_PROBE_PLANAR,
 };
 
+/* Original packing occupies bits0..10. Never add a pipeline enum16: that
+ * would overlap displacement. Source prepass is an independent default-off key. */
+constexpr uint64_t HYBRID_SOURCE_PREPASS_UUID_TAG = uint64_t(1) << 11;
+constexpr uint64_t HYBRID_RASTER_UUID_TAG = uint64_t(1) << 12;
+/* Source forward executes the original GPU nodes, including the original
+ * screen Raycast and its documented zero attribute outputs. It must NEVER
+ * alias the query-instrumented Enhanced graph when a saved profile changes. */
+constexpr uint64_t HYBRID_NATIVE_SOURCE_FORWARD_UUID_TAG = uint64_t(1) << 13;
+static inline bool shader_uuid_is_native_source_forward(uint64_t uuid)
+{
+  return (uuid & HYBRID_NATIVE_SOURCE_FORWARD_UUID_TAG) != 0;
+}
+static inline bool shader_uuid_is_hybrid_raster(uint64_t uuid)
+{
+  return (uuid & HYBRID_RASTER_UUID_TAG) != 0;
+}
+
+static_assert(MAT_PIPE_HYBRID_QUERY_SOURCE_LIT == 15);
+static_assert(MAT_GEOM_WORLD == 4);
+static inline bool shader_uuid_is_source_prepass(uint64_t uuid)
+{
+  return (uuid & HYBRID_SOURCE_PREPASS_UUID_TAG) != 0;
+}
+
 static inline void material_type_from_shader_uuid(uint64_t shader_uuid,
                                                   eMaterialPipeline &pipeline_type,
                                                   eMaterialGeometry &geometry_type,
@@ -106,7 +130,10 @@ static inline uint64_t shader_uuid_from_material_type(
     eMaterialGeometry geometry_type,
     eMaterialDisplacement displacement_type = MAT_DISPLACEMENT_BUMP,
     eMaterialThickness thickness_type = MAT_THICKNESS_SPHERE,
-    char blend_flags = 0)
+    char blend_flags = 0,
+    bool source_prepass = false,
+    bool hybrid_raster = false,
+    bool native_source_forward = false)
 {
   BLI_assert(int64_t(displacement_type) < (1 << 1));
   BLI_assert(int64_t(thickness_type) < (1 << 1));
@@ -120,6 +147,10 @@ static inline uint64_t shader_uuid_from_material_type(
   uuid |= displacement_type << 8;
   uuid |= thickness_type << 9;
   uuid |= transparent_shadows << 10;
+  BLI_assert(uuid < HYBRID_SOURCE_PREPASS_UUID_TAG);
+  if (source_prepass) { uuid |= HYBRID_SOURCE_PREPASS_UUID_TAG; }
+  if (hybrid_raster) { uuid |= HYBRID_RASTER_UUID_TAG; }
+  if (native_source_forward) { uuid |= HYBRID_NATIVE_SOURCE_FORWARD_UUID_TAG; }
   return uuid;
 }
 

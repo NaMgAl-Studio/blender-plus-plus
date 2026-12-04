@@ -105,22 +105,22 @@ struct SurfaceForwardFragOut {
 
 /* Early fragment test is needed for render passes support for forward surfaces. */
 /* NOTE: This removes the possibility of using gl_FragDepth. */
-[[fragment]] [[early_fragment_tests]]
-void surf_forward([[resource_table]] PipelineConstants & /*pipe*/,
-                  [[resource_table]] SurfaceForward & /*srt*/,
-                  [[resource_table]] LightEvalIterator & /*lights*/,
-                  [[resource_table]] LightprobeRenderData & /*lightprobes*/,
-                  [[resource_table]] LightprobePlaneRenderData & /*lightprobe_planes*/,
+void surf_forward_original([[resource_table]] PipelineConstants &pipe,
+                  [[resource_table]] SurfaceForward &srt,
+                  [[resource_table]] LightEvalIterator &lights,
+                  [[resource_table]] LightprobeRenderData &lightprobes,
+                  [[resource_table]] LightprobePlaneRenderData &lightprobe_planes,
                   [[resource_table]] const draw::View &views,
-                  [[resource_table]] const draw::Model & /*models*/,
-                  [[resource_table]] const draw::Infos & /*infos*/,
+                  [[resource_table]] const draw::Model &models,
+                  [[resource_table]] const draw::Infos &infos,
                   [[resource_table]] const UnifiedVolumeData &volumes,
                   [[resource_table]] const Uniform &uni,
                   [[resource_table]] const Sampling &sampling,
                   [[resource_table]] const UtilityTexture &util_tx,
-                  [[frag_coord]] const float4 frag_co,
-                  [[out]] SurfaceForwardFragOut &frag_out,
-                  [[front_facing]] const bool front_face)
+                  const float4 frag_co,
+                  float4 &out_r, float4 &out_g, float4 &out_b, float4 &out_a,
+                  const bool front_face, float ray_depth_override,
+                  float3 &raw_radiance, float3 &raw_transmittance)
 {
   auto &interp_flat = interface_get(eevee_geom_iface_info, interp_flat);
   draw::ID id{interp_flat.resource_id_raw};
@@ -129,6 +129,7 @@ void surf_forward([[resource_table]] PipelineConstants & /*pipe*/,
   const ViewMatrices view = views.get(0);
 
   init_globals(uni, view, front_face);
+  if (ray_depth_override >= 0.0f) { g_data.ray_depth = ray_depth_override; }
 
   float noise = util_tx.fetch(gl_FragCoord.xy, UTIL_BLUE_NOISE_LAYER).r;
   float closure_rand = fract(noise + sampling.rng_1D_get(SAMPLING_CLOSURE));
@@ -166,14 +167,39 @@ void surf_forward([[resource_table]] PipelineConstants & /*pipe*/,
    * - Combined RGB radiance with Monochromatic transmittance.
    * - Channel split RGB radiance & RGB transmittance + Dedicated average alpha with holdout. */
   if (uni.pipeline_buf.use_monochromatic_transmittance) {
-    frag_out.combined_r = float4(radiance.rgb, transmittance.r);
+    out_r = float4(radiance.rgb, transmittance.r);
   }
   else {
-    frag_out.combined_r = float4(radiance.r, 0.0f, 0.0f, transmittance.r);
-    frag_out.combined_g = float4(radiance.g, 0.0f, 0.0f, transmittance.g);
-    frag_out.combined_b = float4(radiance.b, 0.0f, 0.0f, transmittance.b);
-    frag_out.combined_a = float4(g_holdout, 0.0f, 0.0f, average(transmittance));
+    out_r = float4(radiance.r, 0.0f, 0.0f, transmittance.r);
+    out_g = float4(radiance.g, 0.0f, 0.0f, transmittance.g);
+    out_b = float4(radiance.b, 0.0f, 0.0f, transmittance.b);
+    out_a = float4(g_holdout, 0.0f, 0.0f, average(transmittance));
   }
+  raw_radiance = radiance;
+  raw_transmittance = transmittance;
+}
+
+[[fragment]] [[early_fragment_tests]]
+void surf_forward([[resource_table]] PipelineConstants &pipe,
+                  [[resource_table]] SurfaceForward &srt,
+                  [[resource_table]] LightEvalIterator &lights,
+                  [[resource_table]] LightprobeRenderData &lightprobes,
+                  [[resource_table]] LightprobePlaneRenderData &lightprobe_planes,
+                  [[resource_table]] const draw::View &views,
+                  [[resource_table]] const draw::Model &models,
+                  [[resource_table]] const draw::Infos &infos,
+                  [[resource_table]] const UnifiedVolumeData &volumes,
+                  [[resource_table]] const Uniform &uni,
+                  [[resource_table]] const Sampling &sampling,
+                  [[resource_table]] const UtilityTexture &util_tx,
+                  [[frag_coord]] const float4 frag_co,
+                  [[out]] SurfaceForwardFragOut &frag_out,
+                  [[front_facing]] const bool front_face)
+{
+  float3 raw_radiance, raw_transmittance;
+  surf_forward_original(pipe,srt,lights,lightprobes,lightprobe_planes,views,models,infos,
+      volumes,uni,sampling,util_tx,frag_co,frag_out.combined_r,frag_out.combined_g,
+      frag_out.combined_b,frag_out.combined_a,front_face,-1.0f,raw_radiance,raw_transmittance);
 }
 
 }  // namespace eevee

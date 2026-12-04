@@ -7,6 +7,10 @@
  */
 
 #include <algorithm>
+#include <cmath>
+#include "GPU_shader.hh"
+#include "BLI_memory_utils.hh"
+#include "gpu_shader_create_info.hh"
 
 #include "eevee_instance.hh"
 #include "eevee_subsurface.hh"
@@ -17,11 +21,78 @@ namespace blender::eevee {
 /** \name Subsurface
  * \{ */
 
+SubsurfaceModule::~SubsurfaceModule()
+{
+  if (hybrid_setup_shader_) { GPU_shader_free(hybrid_setup_shader_); }
+}
+
 void SubsurfaceModule::end_sync()
+{
+  hybrid_full_identity_ = false;
+  sync_passes(inst_.pipelines.deferred.closure_bits_get());
+}
+
+bool SubsurfaceModule::hybrid_end_sync(std::string &error)
+{
+  if (!hybrid_setup_shader_) {
+    using namespace gpu::shader;
+    const auto *original = GPU_shader_create_info_get("eevee_subsurface_setup");
+    if (!original) { error = "HybridSubsurfaceOriginalSetupInfoUnavailable"; return false; }
+    /* Clone the already-finalized original descriptor, NOT the kernel. Only the
+     * setup scratch image's unsigned storage width changes. The convolve shader
+     * already uses a usampler2D and the GBuffer's full uint32 object key. */
+    ShaderCreateInfo info = *reinterpret_cast<const ShaderCreateInfo *>(original);
+    info.name_ += "_hybrid_full_identity32";
+    int replaced = 0;
+    for (auto *resources : {&info.pass_resources_, &info.batch_resources_, &info.geometry_resources_}) {
+      for (auto &resource : *resources) {
+        if (resource.bind_type == ShaderCreateInfo::Resource::IMAGE &&
+            resource.image.name == "object_id_img") {
+          if (resource.image.format != gpu::TextureFormat::SUBSURFACE_OBJECT_ID_FORMAT) {
+            error = "HybridSubsurfaceUnexpectedOriginalIdentityFormat"; return false;
+          }
+          resource.image.format = gpu::TextureFormat::UINT_32;
+          replaced++;
+        }
+      }
+    }
+    if (replaced != 1) { error = "HybridSubsurfaceOriginalIdentityBindingAmbiguous"; return false; }
+    hybrid_setup_shader_ = GPU_shader_create_from_info(
+        reinterpret_cast<const GPUShaderCreateInfo *>(&info));
+    if (!hybrid_setup_shader_) { error = "HybridSubsurfaceFullIdentitySetupCompilationFailed"; return false; }
+  }
+  hybrid_full_identity_ = true;
+  sync_passes(CLOSURE_SSS);
+  return true;
+}
+
+bool SubsurfaceModule::hybrid_native_observer_set(HybridNativeObserver observer,
+                                                    std::string &error)
+{
+  if (!inst_.is_hybrid_query || !hybrid_full_identity_ || !hybrid_setup_shader_) {
+    error = "HybridSubsurfaceNativeObserverRequiresOwnedFullIdentityQuery";
+    return false;
+  }
+  hybrid_native_observer_ = std::move(observer);
+  return true;
+}
+
+bool SubsurfaceModule::hybrid_identity_observer_set(HybridIdentityObserver observer,
+                                                    std::string &error)
+{
+  if (!inst_.is_hybrid_query || !hybrid_full_identity_ || !hybrid_setup_shader_) {
+    error = "HybridSubsurfaceIdentityObserverRequiresOwnedFullIdentityQuery";
+    return false;
+  }
+  hybrid_identity_observer_ = std::move(observer);
+  return true;
+}
+
+void SubsurfaceModule::sync_passes(eClosureBits active_closures)
 {
   data_.sample_len = 16;
 
-  if (!(inst_.pipelines.deferred.closure_bits_get() & CLOSURE_SSS)) {
+  if (!(active_closures & CLOSURE_SSS)) {
     return;
   }
 
@@ -33,7 +104,8 @@ void SubsurfaceModule::end_sync()
                         inst_.scene->eevee.clamp_surface_direct != 0.0f;
 
   {
-    gpu::Shader *sh = inst_.shaders.static_shader_get(SUBSURFACE_SETUP);
+    gpu::Shader *sh = hybrid_full_identity_ ? hybrid_setup_shader_ :
+        inst_.shaders.static_shader_get(SUBSURFACE_SETUP);
     PassSimple &pass = setup_ps_;
     pass.init();
     pass.state_set(DRW_STATE_NO_DRAW);
@@ -94,7 +166,46 @@ void SubsurfaceModule::render(gpu::Texture *direct_diffuse_light_tx,
   precompute_samples_location();
   data_.push_update();
 
-  int2 render_extent = inst_.film.render_extent_get();
+  render_impl(direct_diffuse_light_tx, indirect_diffuse_light_tx, view,
+              inst_.film.render_extent_get());
+}
+
+bool SubsurfaceModule::hybrid_render_replay(gpu::Texture *direct_diffuse_light_tx,
+                                           gpu::Texture *indirect_diffuse_light_tx,
+                                           View &view,
+                                           int2 extent,
+                                           const SubsurfaceData &native_samples,
+                                           std::string &error)
+{
+  if (!hybrid_full_identity_ || !hybrid_setup_shader_ || !direct_diffuse_light_tx ||
+      !indirect_diffuse_light_tx || extent.x < 1 || extent.y < 1 ||
+      GPU_texture_width(direct_diffuse_light_tx) != extent.x ||
+      GPU_texture_height(direct_diffuse_light_tx) != extent.y ||
+      GPU_texture_width(inst_.gbuffer.header_tx) != extent.x ||
+      GPU_texture_height(inst_.gbuffer.header_tx) != extent.y ||
+      native_samples.sample_len != 16 || !std::isfinite(native_samples.min_radius) ||
+      native_samples.min_radius < 1e-4f) {
+    error = "HybridSubsurfaceInvalidOriginalNeighbourhoodOrSamples"; return false;
+  }
+  for (int i = 0; i < native_samples.sample_len; i++) {
+    const auto &sample = native_samples.samples[i];
+    if (!std::isfinite(sample.x) || !std::isfinite(sample.y) ||
+        !std::isfinite(sample.z) || sample.z <= 0.0f) {
+      error = "HybridSubsurfaceInvalidOriginalBurleySample"; return false;
+    }
+  }
+  /* Original native per-sample table, not an averaged radius or a new sequence. */
+  static_cast<SubsurfaceData &>(data_) = native_samples;
+  data_.push_update();
+  render_impl(direct_diffuse_light_tx, indirect_diffuse_light_tx, view, extent);
+  return true;
+}
+
+void SubsurfaceModule::render_impl(gpu::Texture *direct_diffuse_light_tx,
+                                  gpu::Texture *indirect_diffuse_light_tx,
+                                  View &view,
+                                  int2 render_extent)
+{
   setup_dispatch_size_ = int3(math::divide_ceil(render_extent, int2(SUBSURFACE_GROUP_SIZE)), 1);
 
   const int convolve_tile_count = setup_dispatch_size_.x * setup_dispatch_size_.y;
@@ -104,19 +215,35 @@ void SubsurfaceModule::render(gpu::Texture *direct_diffuse_light_tx,
   indirect_light_tx_ = indirect_diffuse_light_tx;
 
   eGPUTextureUsage usage = GPU_TEXTURE_USAGE_SHADER_READ | GPU_TEXTURE_USAGE_SHADER_WRITE;
-  object_id_tx_.acquire_2d(render_extent, gpu::TextureFormat::SUBSURFACE_OBJECT_ID_FORMAT, usage);
+  if (hybrid_identity_observer_) { usage |= GPU_TEXTURE_USAGE_HOST_READ; }
+  object_id_tx_.acquire_2d(render_extent, hybrid_full_identity_ ? gpu::TextureFormat::UINT_32 :
+                             gpu::TextureFormat::SUBSURFACE_OBJECT_ID_FORMAT, usage);
   radiance_tx_.acquire_2d_array(render_extent,
                                 use_split_radiance_ ? 2 : 1,
                                 gpu::TextureFormat::SUBSURFACE_RADIANCE_FORMAT,
                                 usage);
 
+  BLI_SCOPED_DEFER([&]() {
+    object_id_tx_.release();
+    radiance_tx_.release();
+  });
+
+  if (hybrid_native_observer_) {
+    hybrid_native_observer_(false, direct_light_tx_, indirect_light_tx_, view, render_extent, data_);
+  }
+
   convolve_dispatch_buf_.clear_to_zero();
 
   inst_.manager->submit(setup_ps_, view);
+  if (hybrid_identity_observer_) {
+    GPU_memory_barrier(GPU_BARRIER_SHADER_IMAGE_ACCESS | GPU_BARRIER_TEXTURE_UPDATE);
+    hybrid_identity_observer_(object_id_tx_, render_extent);
+  }
   inst_.manager->submit(convolve_ps_, view);
 
-  object_id_tx_.release();
-  radiance_tx_.release();
+  if (hybrid_native_observer_) {
+    hybrid_native_observer_(true, direct_light_tx_, indirect_light_tx_, view, render_extent, data_);
+  }
 }
 
 void SubsurfaceModule::precompute_samples_location()

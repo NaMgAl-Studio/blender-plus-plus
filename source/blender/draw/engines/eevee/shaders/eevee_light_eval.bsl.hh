@@ -88,6 +88,29 @@ void eval_single_closure(sampler2DArray util_tx,
   cl.light_unshadowed += attenuation * out_radiance;
 }
 
+#ifdef MAT_HYBRID_LIGHTING
+void eval_single_closure_joint(sampler2DArray util_tx,
+                         LightData light,
+                         LightVector lv,
+                         LightVertices vertices,
+                         ClosureLight &cl,
+                         float3 V,
+                         float attenuation,
+                         float3 shadow)
+{
+  attenuation *= power_get(light, cl.type);
+  if (attenuation < 1e-30f) {
+    return;
+  }
+  float ltc_result = light_ltc(util_tx, light, cl.N, V, lv, cl.ltc_mat, vertices);
+  float3 out_radiance = light.color * ltc_result;
+  float3 visibility = shadow * attenuation;
+  cl.light_shadowed += visibility * out_radiance;
+  cl.light_unshadowed += attenuation * out_radiance;
+}
+
+#endif
+
 template<bool is_transmission> struct EvalCtx {
   ClosureStack<is_transmission> stack;
 
@@ -139,6 +162,9 @@ template<bool is_transmission> struct EvalCtx {
     }
 
     float shadow = 1.0f;
+#ifdef MAT_HYBRID_LIGHTING
+    float3 joint_shadow = float3(1.0f);
+#endif
     if (light.tilemap_index != LIGHT_NO_SHADOW) {
       shadow = shadow_eval(srd,
                            light,
@@ -154,6 +180,9 @@ template<bool is_transmission> struct EvalCtx {
                            terminator_geometry_offset,
                            ray_count,
                            ray_step_count);
+#ifdef MAT_HYBRID_LIGHTING
+      joint_shadow = g_hybrid_shadow_visibility;
+#endif
     }
 
     if (is_translucent_with_thickness) {
@@ -172,26 +201,42 @@ template<bool is_transmission> struct EvalCtx {
     for (uint i = 0u; i < 3; i++) [[unroll]] {
       if (is_transmission) [[static_branch]] {
         if (srt.light_closure_eval_count_transmit > i) [[static_branch]] {
+#ifdef MAT_HYBRID_LIGHTING
+          eval_single_closure_joint(
+              util_tx, light, lv, light_shape_vertices, stack.cl[i], V, attenuation, joint_shadow);
+#else
           eval_single_closure(
               util_tx, light, lv, light_shape_vertices, stack.cl[i], V, attenuation, shadow);
+#endif
         }
       }
       else {
         if (srt.light_closure_eval_count_reflect > i) [[static_branch]] {
+#ifdef MAT_HYBRID_LIGHTING
+          eval_single_closure_joint(
+              util_tx, light, lv, light_shape_vertices, stack.cl[i], V, attenuation, joint_shadow);
+#else
           eval_single_closure(
               util_tx, light, lv, light_shape_vertices, stack.cl[i], V, attenuation, shadow);
+#endif
         }
       }
     }
   }
 
-  void eval_directional([[resource_table]] LightEvalData &srt, uint /*l_idx*/, LightData light)
+  void eval_directional([[resource_table]] LightEvalData &srt, uint l_idx, LightData light)
   {
+#ifdef MAT_HYBRID_LIGHTING
+    g_hybrid_shadow_light_index = l_idx;
+#endif
     light_eval_single(srt, light, true);
   }
 
-  void eval_local([[resource_table]] LightEvalData &srt, uint /*l_idx*/, LightData light)
+  void eval_local([[resource_table]] LightEvalData &srt, uint l_idx, LightData light)
   {
+#ifdef MAT_HYBRID_LIGHTING
+    g_hybrid_shadow_light_index = l_idx;
+#endif
     light_eval_single(srt, light, false);
   }
 };
