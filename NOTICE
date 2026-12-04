@@ -9,15 +9,9 @@ Source in this repository
   https://github.com/blender/blender
   Inherited source from Blender 5.2.2; GPL-2.0-or-later and other per-file
   terms. See COPYING and doc/license/.
-- NaMgAI (Yang Jimin) and Blender++ contributors, hybrid renderer:
-  https://github.com/NaMgAl-Studio/blender-plus-plus
-  Material routing and hybrid surface/volume stages in f1188042, 7daa099a and
-  17bb7e8f, with P1 fixtures in 8b2f9083. See per-file SPDX notices
-  (including GPL-2.0-or-later and Apache-2.0).
 - Jörg Müller and Audaspace contributors, Audaspace:
   https://audaspace.github.io/
   Apache-2.0. See extern/audaspace/LICENSE and extern/audaspace/AUTHORS.
-- NaMgAl Studio contributors, Blender++ Rust workspace: GPL-3.0-or-later.
 
 Local provider build and renderer dependencies
 
@@ -60,11 +54,9 @@ Studio tool, audio and documentation references
   https://github.com/ValveSoftware/steam-audio
   Apache-2.0 SDK code. Consult LICENSE.md, TRADEMARK_RIGHTS.md and
   core/THIRDPARTY.md for the runtime package. Blender++ does not ship libphonon.
-- Dōri and fabox-os/Pro-Wave contributors:
-  https://github.com/triadwoozie/douri
+- fabox-os/Pro-Wave contributors:
   https://github.com/fabox-os/Pro-Wave
-  GPL-3.0-or-later. See Dōri's NOTICE for its dependencies and design
-  references. Dōri is a theme reference and interchange peer, not bundled.
+  GPL-3.0-or-later.
 - Blender documentation contributors, Blender Developer Documentation:
   https://projects.blender.org/blender/blender-developer-docs
   CC BY-SA 4.0 unless noted.

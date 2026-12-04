@@ -1,23 +1,25 @@
-# AGENTS.md — Blender++ Development Guide
+# AGENTS.md: Blender++ development guide
 
-Read this guide before changing Blender++ core or Rust workspace code. The project is a
-hybrid Blender fork: keep Blender's existing data, evaluation, build, and platform contracts
-intact while the Rust workstation layer is developed alongside it.
+## Working scope
+
+Keep Blender's data, evaluation, build, and platform contracts intact. Use the
+[implementation blueprint](docs/IMPLEMENTATION_RESEARCH.md) for subsystem contracts and
+the [roadmap](docs/ROADMAP.md) for dependencies and acceptance criteria.
+
+- Keep `_refs/` outside the repo and untracked. Leave those checkouts and the Dōri checkout
+  read-only after cloning. Use the local planning archive as reference; document decisions
+  in English and distinguish historical evidence from tests run on this branch.
+- Keep `.github/README.md` a byte-for-byte copy of `README.md`. If Git ignores the mirror,
+  stage it with `git add -f .github/README.md`.
+- Do not create `CLAUDE.md` or commit generated build output, credentials, vendor binaries,
+  or reference checkouts.
 
 ## Project architecture
 
-Blender++ adds a Rust and `egui` studio-tool layer to the Blender C++20 core. Blender 5.3 is
-the integration target; this branch has the Blender 5.2.2 core and NaMgAI's initial
-Cycles/EEVEE hybrid rendering patches. See the
-[`implementation blueprint`](docs/IMPLEMENTATION_RESEARCH.md) for the landed hooks and
-remaining NPR, smoke, Vulkan/HIP and audio work. The [roadmap](docs/ROADMAP.md) defines
-phase dependencies and the evidence needed to move beyond P1 diagnostics.
-
-Check the [5.3 backport priorities](docs/IMPLEMENTATION_RESEARCH.md#blender-53-backport-priorities)
-before porting ArtCraft code. Prefer a native 5.3 implementation when it exists and gives
-the workflow better Blender data, undo or render integration without losing required
-behavior. Keep imports and kernels that fill a tested gap. Include upstream DNA/RNA
-versioning and fixtures when backporting changes to saved data.
+The core is Blender 5.2.2. The repository includes Cycles/EEVEE hybrid diagnostics and
+fixtures, the Rust scaffold, and a local FSR provider build command. Blender 5.3.0
+(`02f0899d`) is the comparison target. The mixed production renderer, studio regions,
+GPU dispatch, and audio round-trip are planned.
 
 | Path | Responsibility |
 | --- | --- |
@@ -33,6 +35,20 @@ defines theme tokens and prototypes the XML preset. Mount `bpp-egui-host` only i
 regions (`bpp-paint`, `bpp-matgraph`, `bpp-vse`, and `bpp-fonts`); put upscaler and bridge
 controls inside those tools. Keep native UI available if the Vulkan host is unavailable.
 
+## Backports and ports
+
+Start with the [ranked 5.3 backports](docs/IMPLEMENTATION_RESEARCH.md#blender-53-backport-priorities):
+native VSE ripple and Blade, UV bake coverage, compositor strip inputs, and standard
+OpenTimelineIO. Reconcile the Vulkan backend and EEVEE material lighting nodes with the
+hybrid patches separately. Take the required upstream dependencies, DNA/RNA versioning,
+and fixtures with each backport. Check existing `.blend` files, undo, and the relevant native
+behavior before relying on the change.
+
+Prefer a native implementation where it fits the workflow better without losing required
+behavior. Use bounded ArtCraft slices for gaps such as masked UDIM layers, tileable texture
+cooking, FCPXML and the verified font catalog. Keep Blender's editors and datablocks
+authoritative; do not import a standalone app shell or a second project model.
+
 ## Data ownership and C++ conventions
 
 - Treat DNA as Blender's serialized data contract. Do not add runtime-only state to DNA
@@ -47,6 +63,63 @@ controls inside those tools. Keep native UI available if the Vulkan host is unav
 - Preserve Blender's existing render-thread and job-system boundaries. Do not perform UI,
   filesystem, or blocking work in render/audio loops.
 
+## Hybrid renderer
+
+`BLENDERPP_HYBRID` is a diagnostic entry point. Follow the
+[hybrid milestones](docs/ROADMAP.md#hybrid-renderer-milestones), with P2a supplying the
+diagnostic host for P1. P1 remains open; partial fixture passes do not close a phase.
+The [P1–P5 synthesis and archive contracts](docs/IMPLEMENTATION_RESEARCH.md#p1-p5-roadmap-and-archive-contracts)
+distinguish the planning archive's historical Windows evidence from verification on this
+branch. The archive reports P1 in progress, not accepted; do not treat an archived
+component capture or P2a diagnostic scaffold as production evidence.
+
+- Use the existing material routing and scheduler. Preserve source node graphs, dispatch
+  by material within one scene, and write each contribution once to the shared Film.
+  Keep the native EEVEE and Cycles modes independent. Do not substitute composited Beauty
+  images for shared visibility, shading or volume transport.
+- Keep hit, sample and generation identity across adapter calls. Reject stale results on
+  edits or cancellation. Report unsupported geometry, shading or device capabilities
+  instead of silently switching executors or dropping work.
+- Use the [P1 runner](tests/python/hybrid_render_tests.py) for its documented scope.
+  Record the executable, device, settings, references and raw undenoised output. Compare
+  single-engine fixtures with stock and mixed cases with independent references. A
+  diagnostic pass, expected rejection or archived capture does not qualify a new build.
+
+## P1–P5 roadmap and port boundaries
+
+The local planning archive is read-only source material; its decision register records
+38 confirmed choices and 18 still-open follow-ups. Confirmation does not mean the feature
+is implemented or accepted. The English synthesis in
+[`docs/IMPLEMENTATION_RESEARCH.md`](docs/IMPLEMENTATION_RESEARCH.md#p1-p5-roadmap-and-archive-contracts)
+is the working contract:
+
+| Stage | Scope and Rust workspace alignment |
+| --- | --- |
+| P1 | Prototype and validate the hybrid NPR/volumetric renderer: one scene/render, per-material EEVEE/Cycles execution, shared visibility/transport, and one Film. |
+| P2 | Integrate host data and ownership through `bpp-ffi`; the minimal P2a diagnostic host may support P1 experiments but does not satisfy P1. |
+| P3 | Production render integration: `bpp-upscale` and `bpp-egui-host`, sharing Blender's Vulkan context and retaining explicit native fallback. |
+| P4 | Feature/plugin union: `bpp-paint`, `bpp-matgraph`, `bpp-vse`, `bpp-fonts`, `bpp-audio`, and `bpp-bridge`. |
+| P5 | Cross-platform packaging, device coverage, lifecycle stability, and production acceptance. |
+
+Preserve approved compatibility decisions: D01-B keeps source-compatible shadows for old
+projects and enhanced RGB shadows for new projects; D03-C keeps source-compatible and
+enhanced node semantics explicit; D14-B evaluates discrete backend animation at shutter
+sample time, with an exact key boundary taking the new value; D12-A/D13-A select EEVEE as
+the factory and no-scene material default; D20-B uses the host plus independently enabled
+compatibility extensions rather than third-party source patches. D22-B is Windows-first
+without dropping other platforms. D31-B requires 24 hours/1,000 lifecycle cycles for
+release stability. Numeric quality thresholds and performance targets remain unaccepted
+until measured on the declared references; the 30 Hz UI and warm first-current-epoch P95
+of 250 ms are targets, not verified results.
+
+The P1 handoff requires versioned request/response identity, epoch/generation and sample
+state, explicit executor and unsupported-case reporting, and a full rebuild as the
+correctness reference for incremental invalidation. Do not lose ray/path state or silently
+drop/re-route work. The archived handoff leaves full mixed-media, shadow, secondary-path,
+geometry, shutter/lens, cancellation, quality and formal `ALL` gates open; keep each
+follow-up open until its acceptance evidence is recorded. Archive dates, binaries and
+captures are historical and do not establish the state of this branch.
+
 ## Planned Vulkan, render, and datablock integration
 
 The following are design targets, not features implemented by the current Rust scaffold. Keep
@@ -60,10 +133,11 @@ the native Blender UI and rendering paths intact while these adapters are develo
   versioned FFI and RNA/Depsgraph update path; do not make Rust the owner of Blender data.
 - **EEVEE / FSR 4.1.1 target:** scale `RenderBuffers` (`combined_tx`, `depth_tx`, `vector_tx`)
   to a provider-reported quality size, nominally 0.50–0.67 of the display dimensions.
-  Keep `Camera::sync` unjittered for velocity and apply Halton(2, 3) in
+  Keep `Camera::sync` unjittered for velocity and apply the provider's Halton(2, 3) offset in
   `ShadingView::update_view`. Use `VK_IMAGE_USAGE_SAMPLED_BIT` input images and a distinct
   storage output. Schedule `ffxDispatch` before viewport compositing as a render-graph
-  compute node with explicit barriers and lifetimes.
+  compute node with explicit barriers and lifetimes. Keep native rendering available
+  when the provider or device capabilities are missing.
 - **Cycles / HIP and Temporal-OIDN target:** under `intern/cycles/device/hip/`, run the
   motion-reprojection EMA pre-filter at scaled resolution using `PASS_MOTION` and `PASS_DEPTH`
   with YCoCg variance clamping, then denoise through the `DEVICE_HIP` branch of
@@ -144,16 +218,19 @@ cargo run -p bpp-xtask -- setup-fsr4 "/path/to/amd_fidelityfx_upscaler_dx12.dll"
 ```
 
 The only vendor input is the Windows SDK 2.3.0 DLL (FSR 4.1.1.2740), even on Linux.
-The pinned [Astyyyyy/fsr4-vk](https://github.com/Astyyyyy/fsr4-vk) setup verifies its hash,
-extracts model weights and translates DXIL to Vulkan SPIR-V. Never load the SDK DLL as code.
+Setup uses [Astyyyyy/fsr4-vk at `b0125ea`](https://github.com/Astyyyyy/fsr4-vk/tree/b0125ea9798633750f83ebabbc00279bcb49d8dd)
+to verify the DLL hash, extract model weights, and translate DXIL to Vulkan SPIR-V.
+Never load the SDK DLL as code.
 Build in the ignored Rust `target/fsr4-vk/` tree, never in `_refs/`. Load only the generated
 `amd_fidelityfx_upscaler_vk.so` (no `lib` prefix) or `amd_fidelityfx_upscaler_vk.dll` from
 its explicit path. Do not commit or ship the input, extracted assets or generated provider.
 The [provider contract](docs/IMPLEMENTATION_RESEARCH.md#provider-abi-and-device-eligibility)
-requires checks against Blender's enabled device features and the selected model before
-dispatch. A successful build only produces the library. Keep Steam Audio (`libphonon`)
-optional and dynamically loaded as well. Record attribution and license changes with
-future ports.
+requires Blender to enable descriptor buffers, buffer device address, synchronization2,
+and the selected model's features when creating its Vulkan device. FP8 also needs
+compatible float8 and cooperative matrices. Building the library does not enable viewport
+dispatch.
+Keep Steam Audio (`libphonon`) optional and dynamically loaded. Record attribution and
+license changes with future ports.
 
 ## Verification
 
@@ -173,9 +250,7 @@ Configure the Rust CMake integration without building the Blender C++ applicatio
 cmake -S extern/bpp_rust -B extern/bpp_rust/build-check
 ```
 
-For changes to Blender core, use the narrowest applicable Blender tests and CMake
-configuration checks. Do not compile the complete Blender C++ codebase as part of routine
-Rust scaffold verification.
-
-Keep `_refs/` outside this repository and untracked. Never create `CLAUDE.md` or commit
-generated build output, credentials, vendor binaries, or reference checkouts.
+For Blender core changes, use focused CMake checks and the narrowest applicable tests
+with a suitable Blender binary. Do not run a full Blender C++ build for Rust or
+documentation changes. For documentation-only edits, check links and the README
+mirror if you changed it.

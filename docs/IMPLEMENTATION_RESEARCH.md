@@ -3,10 +3,10 @@
 The comparison target is [Blender 5.3.0 at `02f0899d`](https://github.com/blender/blender/tree/02f0899d78e374b63e7181d9061e1f7ab03419cc).
 See the [5.3 release notes](https://developer.blender.org/docs/release_notes/5.3/) for the
 upstream feature list. This branch starts from the `bab2de37` Blender 5.2.2 snapshot with
-NaMgAI's hybrid renderer patches. Relative source links name hooks in this checkout;
-upstream commits identify the changes to evaluate. The Rust workspace has models, FFI
-scaffolding and the DLL-only setup command. The backports, studio tools and runtime
-integrations below are planned.
+first-party hybrid renderer work developed by the NaMgAl-Studio co-maintainer team.
+Relative source links name hooks in this checkout; upstream commits identify the changes
+to evaluate. The Rust workspace has models, FFI scaffolding and the DLL-only setup command.
+The backports, studio tools and runtime integrations below are planned.
 
 ## Blender 5.3 backport priorities
 
@@ -85,8 +85,8 @@ commits are source references, not a cherry-pick sequence.
    nodes. Use the native shader graph, light loop and render fixtures in
    `tests/files/render/lighting_nodes/` instead of a studio preview shader dialect for
    those effects. Reconcile `eevee_light.cc`, `eevee_surf_hybrid.bsl.hh` and the shader
-   compiler with NaMgAI's routing. Test linked light attributes, shadow masks and
-   forward/deferred materials with hybrid on and off before exposing the nodes in a
+   compiler with the existing hybrid routing. Test linked light attributes, shadow masks,
+   and forward/deferred materials with hybrid on and off before exposing the nodes in a
    hybrid material. The nodes do not implement Cycles primary-ray closure evaluation
    or indirect GI separation.
 
@@ -445,7 +445,7 @@ NVIDIA DLSS viewport denoiser is a separate feature.
 
 ## Cycles and EEVEE: primary NPR, independent GI and heterogeneous smoke
 
-NaMgAI (Yang Jimin) already landed the hybrid contracts/material routing (`f1188042`),
+The first-party hybrid work already includes the material routing/contracts (`f1188042`),
 EEVEE source lighting and volume observers (`7daa099a`), Cycles dispatch/volume hooks
 (`17bb7e8f`) and P1 fixtures (`8b2f9083`). The checked-in
 [`BLENDERPP_HYBRID` entry point](../source/blender/render/intern/hybrid_engine.cc)
@@ -501,7 +501,7 @@ P1 mechanism tests from the production integration and release work. The archive
 ### NPR, indirect light and smoke
 
 Apply Blender 5.3's material lighting nodes to eligible EEVEE source graphs. Keep the
-NaMgAI dispatch and test that the original Cycles path can resume from actual EEVEE
+existing hybrid dispatch and test that the original Cycles path can resume from actual EEVEE
 evaluations at secondary hits. Screen-dependent operations and SSS need a validated
 query view/domain and real derivatives; a primary-camera color buffer cannot stand in
 for an off-screen reflection or refraction.
@@ -675,15 +675,61 @@ every strip a spatial source.
    disconnect both apps retain local control. Reconnect with a snapshot and test
    version mismatches, stale sessions and a saturated queue.
 
+## P1-P5 roadmap and archive contracts
+
+The planning archive under `temp/planning/` is read-only. This synthesis reflects its
+approved decisions, stage plans and P1 continuation handoff without treating archived
+Windows-worktree results as verification of the current branch. Its October 24 snapshot
+reports P1 as `IN_PROGRESS`, with outstanding mandatory evidence; it does not report P1
+acceptance. The roadmap permits a P2a minimal diagnostic host before P1 experiments, but
+P2a is only scaffolding and does not satisfy P1.
+
+| Stage | Goal | Rust / subsystem alignment |
+| --- | --- | --- |
+| P1 | Validate the hybrid NPR/volumetric mechanism: one scene and render, material-level EEVEE/Cycles execution, shared visibility and transport, and one Film. | Blender core, Cycles, EEVEE and the hybrid diagnostic fixtures. |
+| P2 | Complete host-data integration, stable ownership, and Depsgraph update flow. | `bpp-ffi`; opaque generation-checked handles and explicit commands into Blender. |
+| P3 | Production render integration and shared graphics hosting. | `bpp-upscale` and `bpp-egui-host`; use Blender's Vulkan device/queue and retain native rendering paths. |
+| P4 | Join the studio feature plugins and native data workflows. | `bpp-paint`, `bpp-matgraph`, `bpp-vse`, `bpp-fonts`, `bpp-audio`, and `bpp-bridge`. |
+| P5 | Package, qualify and accept on supported devices/platforms. | Cross-platform build/release, device coverage, lifecycle stability and production criteria. |
+
+These are dependencies, not feature-completion claims. The 38 confirmed register entries
+are decisions, not implementation acceptance; all 18 recorded follow-ups remain open.
+Retain the approved boundaries: D01-B keeps source-compatible shadow behavior for existing
+projects and enhanced RGB shadows for new projects; D03-C keeps source-compatible and
+enhanced node semantics explicit; D14-B evaluates discrete backend animation at shutter
+sample time, with an exact key boundary taking the new value; D12-A/D13-A set EEVEE as the
+factory/no-scene material default; D20-B specifies a host with independently enabled
+compatibility extensions rather than third-party source patches. D22-B makes development
+Windows-first without removing Linux or macOS support. D31-B requires 24 hours/1,000
+lifecycle cycles for release stability.
+
+Quality and performance values remain measurement gates. D25/D26 profiles must be measured
+and frozen; D27/D30 are measure-first; the 30 Hz UI and warm first-current-epoch P95 of
+250 ms are design targets, not verified performance. Do not claim acceptance from a local
+smoke test or from archived measurements made on another executable/device.
+
+The P1 handoff's continuation contract requires stable request/response versioning and
+identity, epoch/generation and sample state, executor identity and explicit unsupported
+case reporting. Keep complete path state through adapter calls, reject stale results after
+edits/cancellation, and compare incremental work against a full rebuild. Never silently
+switch executors, drop work, composite finished Beauty images, or weaken quality settings
+to pass a gate. The archive specifically leaves full mixed-media transport, dual shadow
+policy tests, 32×48 secondary-path/nonlocal cases, geometry, media, shutter/lens, UI
+cancellation, formal `ALL`, quality thresholds and approvals outstanding. Its reported
+native EEVEE volume observer is not an arbitrary-point coefficient adapter or a common
+mixed-media integrator. Close each gate only with reproducible evidence for the same
+candidate, device, settings and references.
+
 ## Landing order and verification
 
 Land the native VSE edits and bake coverage fixes before porting the corresponding studio
 workflows. The Rust ABI and font catalog can proceed in parallel. Build paint and material
 bindings on native image/bake targets, and add VSE finishing, FCPXML and audio roles after
 native strip inputs and the timing fixtures are in place. Reconcile the Vulkan baseline
-before adding the hosted renderer or FSR; run the NaMgAI fixtures before adopting the EEVEE
-lighting nodes or changing hybrid dispatch. Keep FSR, HIP interop, NPR and Steam Audio behind
-separate opt-in switches until their native test matrices pass. For GPU work use validation
+before adding the hosted renderer or FSR; run the established hybrid fixtures before
+adopting the EEVEE lighting nodes or changing hybrid dispatch. Keep FSR, HIP interop, NPR
+and Steam Audio behind separate opt-in switches until their native test matrices pass.
+For GPU work use validation
 captures; for audio, test callback allocation and underruns.
 See the [roadmap](ROADMAP.md) for stage dependencies and release criteria.
 The scaffold's checks are `cargo check --workspace`, `cargo test --workspace` and

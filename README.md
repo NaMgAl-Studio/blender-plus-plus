@@ -6,38 +6,67 @@ Blender++ keeps `.blend` files, native editors and the C++ core. The goal is to 
 materials across UDIMs, render stylized characters and smoke together, and hand a cut
 to Dōri without losing timecode.
 
-[What we're building](#what-were-building) · [5.3 backports](#blender-53-backports) ·
+[What we're building](#what-were-building) · [P1–P5 roadmap](#workspace-architecture-and-p1p5-roadmap) ·
+[5.3 backports](#blender-53-backports) ·
 [Roadmap](https://github.com/NaMgAl-Studio/blender-plus-plus/blob/feat/studio-integration/docs/ROADMAP.md) · [Quick start](#quick-start) ·
 [Optional FSR setup](#optional-fsr-setup) · [Credits](#credits--upstream-attributions)
 
-**Development status:** This branch has NaMgAI's initial hybrid render patches, a Rust
-workspace and a local FSR provider build command on a Blender 5.2.2 core. The 5.3
+**Development status:** This branch has first-party hybrid render diagnostics and fixtures,
+a Rust workspace and a local FSR provider build command on a Blender 5.2.2 core. The 5.3
 backports, studio tools, GPU upscaling and audio round-trip below are planned.
 
 ## What we're building
 
 | Workflow | Already in stock Blender 5.3 | Planned Blender++ addition |
 | --- | --- | --- |
-| Paint and materials | UDIMs, texture paint, baking, shader nodes | A masked PBR layer stack per texture set and tileable texture graphs. Cook into Blender images and bind the results to Principled BSDF. |
+| Paint and materials | UDIMs, texture paint, baking, shader nodes | A masked PBR layer stack per texture set and tileable texture graphs. Stream cooked results into Blender `Image` (`ImBuf`) datablocks and Principled BSDF sockets. |
 | Video finishing | VSE ripple editing, retiming, compositor strips and OTIO interchange | FCPXML round-trip, strip value/velocity controls, loudness and true-peak metering, and reviewed Whisper captions. |
 | Type | Text objects, VSE titles, font loading and packing | A shared, hash-verified font catalog with script coverage for reproducible titles. |
 | Rendering | EEVEE Shader to RGB and material lighting nodes, Cycles volumes and OIDN | Cycles primary-ray NPR with independent indirect lighting and shared smoke, EEVEE Vulkan FSR 4.1.1, and a Cycles HIP temporal prefilter before OIDN. |
 | Sound | Audaspace, VSE sound strips and 3D speakers | Steam Audio HRTF and occlusion, role-tagged clips and speakers, and a Dōri round-trip with a timecode-burned proxy, BWF stems and live transport. |
 
 The existing Viewport, Outliner, Properties, Node Editors and `scripts/startup/bl_ui/`
-stay in place. `egui` is for new paint, material-graph, VSE finishing and font regions only.
+stay in place; the native UI is not being replaced. `egui` is for new paint,
+material-graph, VSE finishing and font regions only.
 Those regions will borrow Blender's active Vulkan `VkDevice` and `VkQueue`; Blender still
 owns frame submission and presentation. A Dōri-derived theme will give native and hosted
-controls the same palette and sharp panel edges.
+controls the same palette and sharp panel edges. The generated default theme source is
+`release/datafiles/userdef/userdef_default_theme.c`; the preset is
+`scripts/presets/interface_theme/Douri_Default.xml`.
+
+## Workspace architecture and P1–P5 roadmap
+
+The Rust tools extend Blender's existing model and editors; they do not replace native
+panels, create a second project model, or own Blender datablocks. The `bpp-egui-host`
+mounts studio-tool regions into Blender's active Vulkan context. The
+[reference audit](docs/AUDIT_REFS.md) documents upstream crate boundaries and port readiness.
+
+| Stage | Scope | Rust workspace alignment |
+| --- | --- | --- |
+| P1 | Hybrid NPR and volumetric rendering architecture; one scene/render, per-material EEVEE/Cycles execution, shared visibility and transport. | Core Blender/Cycles/EEVEE work; P1 remains an acceptance-gated renderer phase. |
+| P2 | Host-data ownership, handles and Depsgraph integration. | `bpp-ffi`; P2a's diagnostic host is scaffolding, not proof of P1 or production readiness. |
+| P3 | Production render integration and shared Vulkan host. | `bpp-upscale` and `bpp-egui-host`. |
+| P4 | Feature/plugin union for studio tools and interchange. | `bpp-paint`, `bpp-matgraph`, `bpp-vse`, `bpp-fonts`, `bpp-audio` and `bpp-bridge`. |
+| P5 | Cross-platform packaging, device coverage and production acceptance. | Release engineering and platform/device acceptance across Linux, Windows and macOS. |
+
+The local planning archive records the approved decisions and an incomplete P1 handoff.
+Its historical Windows captures are not verification of the current branch; full mixed
+media, shadow, secondary-path, geometry, shutter/lens, cancellation, quality and formal
+`ALL` acceptance remain explicit gates. See the
+[implementation synthesis](docs/IMPLEMENTATION_RESEARCH.md#p1-p5-roadmap-and-archive-contracts)
+for the approved decision boundaries and continuation contracts. The roadmap's numeric
+quality/performance values are targets until measured and accepted. Project naming and
+branding remain subject to the open
+[trademark rename tracking issue](https://github.com/NaMgAl-Studio/blender-plus-plus/issues/1).
 
 ## Blender 5.3 backports
 
 The first priorities from Blender 5.3.0 are native VSE ripple editing and Blade 2.0,
 better UV bake coverage, editable compositor strip inputs and native OpenTimelineIO
-import/export. Reconcile the Vulkan backend and EEVEE material lighting nodes with NaMgAI's hybrid
-patches on a separate track. Use Blender's implementations where they preserve its
-data, undo and render paths; keep ArtCraft code for gaps such as the UDIM layer stack,
-tileable texture cooking and FCPXML. See the
+import/export. Reconcile the Vulkan backend and EEVEE material lighting nodes with the
+first-party hybrid implementation on a separate track. Use Blender's implementations
+where they preserve its data, undo and render paths; keep ArtCraft code for gaps such as
+the UDIM layer stack, tileable texture cooking and FCPXML. See the
 [ranked backport plan](https://github.com/NaMgAl-Studio/blender-plus-plus/blob/feat/studio-integration/docs/IMPLEMENTATION_RESEARCH.md#blender-53-backport-priorities)
 for upstream commits, dependencies and acceptance tests.
 
@@ -102,11 +131,10 @@ does not enable viewport upscaling.
 | Upstream | Credit and license |
 | --- | --- |
 | [Blender](https://github.com/blender/blender) | Blender Foundation and Blender authors. The inherited source retains its file licenses, generally GPL-2.0-or-later; see Blender's `COPYING` and `doc/license/`. |
-| [NaMgAI hybrid renderer](https://github.com/NaMgAl-Studio/blender-plus-plus/commit/17bb7e8f5d5ba282d4fc71d25bed851442714f76) | Yang Jimin (NaMgAI) and Blender++ contributors, for the hybrid routing, lighting and volume work. The fork retains the patches' SPDX notices, including GPL-2.0-or-later and Cycles' Apache-2.0. |
 | [fsr4-vk](https://github.com/Astyyyyy/fsr4-vk) | Astyyyyy and contributors. GPL-3.0-only for original provider code; dependencies and assets have their own terms. |
 | [FilmCraft](https://github.com/storytold/filmcraft), [TextureCraft](https://github.com/storytold/texturecraft), [MaterialCraft](https://github.com/storytold/materialcraft), [Craft Fonts](https://github.com/storytold/craft-fonts) | ArtCraft Team / storytold and each project's contributors. Code is MIT OR Apache-2.0; font and other asset terms apply separately. ArtCraft marks, logos and `docs/brand/` are excluded from ports. |
 | [Steam Audio](https://github.com/ValveSoftware/steam-audio) | Valve Software (Valve Corporation) and contributors. Apache-2.0 SDK code, with separate terms for third-party components and Valve marks. |
-| [Dōri](https://github.com/triadwoozie/douri) and [Pro-Wave](https://github.com/fabox-os/Pro-Wave) | Dōri and fabox-os/Pro-Wave contributors. GPL-3.0-or-later. Theme reference and planned audio interchange. |
+| [Pro-Wave](https://github.com/fabox-os/Pro-Wave) | fabox-os/Pro-Wave contributors. GPL-3.0-or-later. |
 | [AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | Advanced Micro Devices, Inc. The pinned SDK DLL is an explicit MIT exception. The provider also uses MIT-licensed FFX headers. |
 | [Open Image Denoise](https://github.com/RenderKit/oidn) | Intel Corporation and OIDN contributors. Apache-2.0; Cycles' existing denoiser and the planned HIP temporal path's filter. |
 | [Audaspace](https://audaspace.github.io/) and [Blender Developer Documentation](https://projects.blender.org/blender/blender-developer-docs) | Jörg Müller and Audaspace contributors (Apache-2.0); Blender documentation contributors (CC BY-SA 4.0 unless noted). |
