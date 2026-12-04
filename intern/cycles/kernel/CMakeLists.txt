@@ -209,6 +209,14 @@ set(SRC_KERNEL_INTEGRATOR_HEADERS
   integrator/subsurface.h
   integrator/subsurface_random_walk.h
   integrator/surface_shader.h
+  integrator/hybrid_surface.h
+  integrator/hybrid_volume_coefficients.h
+  integrator/hybrid_volume_path.h
+  integrator/hybrid_view_surface.h
+  integrator/hybrid_shadow_page.h
+  integrator/hybrid_dispatch.h
+  integrator/hybrid_shadow.h
+  integrator/hybrid_raycast.h
   integrator/volume_shader.h
   integrator/volume_stack.h
 )
@@ -256,6 +264,8 @@ set(SRC_KERNEL_TYPES_HEADERS
   image.h
   tables.h
   types.h
+  hybrid_types.h
+  hybrid_volume_types.h
 )
 
 set(SRC_KERNEL_HEADERS

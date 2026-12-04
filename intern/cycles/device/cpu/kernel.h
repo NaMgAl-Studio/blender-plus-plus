@@ -12,7 +12,25 @@ CCL_NAMESPACE_BEGIN
 struct ThreadKernelGlobalsCPU;
 struct KernelFilmConvert;
 struct IntegratorStateCPU;
+struct IntegratorShadowStateCPU;
+struct HybridShadowInput;
+struct HybridShadowOutput;
+struct HybridShadowTraversal;
+struct HybridShadowResponse;
 struct TileInfo;
+struct HybridVolumeInput;
+struct HybridVolumeOutput;
+struct HybridVolumePhase;
+struct HybridVolumePathOutput;
+struct HybridSurfaceInput;
+struct HybridViewSurfaceInput;
+struct HybridShadowPageInput;
+struct HybridSurfaceOutput;
+struct HybridPathOutput;
+struct HybridPathResponse;
+struct HybridRaycastInput;
+struct HybridRaycastOutput;
+struct HybridRaycastAttributeOutput;
 
 class CPUKernels {
  public:
@@ -41,6 +59,38 @@ class CPUKernels {
   ShaderEvalFunction shader_eval_background;
   ShaderEvalFunction shader_eval_curve_shadow_transparency;
   ShaderEvalFunction shader_eval_volume_density;
+
+  CPUKernelFunction<void (*)(
+      const ThreadKernelGlobalsCPU *, const HybridSurfaceInput *, HybridSurfaceOutput *)>
+      hybrid_surface;
+
+  CPUKernelFunction<void (*)(const ThreadKernelGlobalsCPU *, IntegratorStateCPU *,
+      float *, int, HybridPathOutput *)> hybrid_path_step;
+  CPUKernelFunction<void (*)(const ThreadKernelGlobalsCPU *, IntegratorStateCPU *,
+      float *, const HybridPathResponse *, HybridPathOutput *)> hybrid_path_resume;
+
+  CPUKernelFunction<void (*)(const ThreadKernelGlobalsCPU *, IntegratorShadowStateCPU *,
+      const HybridShadowTraversal *)> hybrid_shadow_intersect;
+  CPUKernelFunction<void (*)(const ThreadKernelGlobalsCPU *, IntegratorShadowStateCPU *,
+      const HybridShadowInput *, HybridShadowOutput *)> hybrid_shadow_surface;
+  CPUKernelFunction<bool (*)(const ThreadKernelGlobalsCPU *, IntegratorShadowStateCPU *,
+      const HybridShadowResponse *)> hybrid_shadow_commit;
+  CPUKernelFunction<void (*)(const ThreadKernelGlobalsCPU *, IntegratorShadowStateCPU *,
+      float *, uint)> hybrid_shadow_finish;
+
+  CPUKernelFunction<void (*)(const ThreadKernelGlobalsCPU *, IntegratorStateCPU *,
+      const HybridViewSurfaceInput *, HybridSurfaceOutput *)> hybrid_view_surface;
+  CPUKernelFunction<void (*)(const ThreadKernelGlobalsCPU *, IntegratorShadowStateCPU *,
+      const HybridShadowPageInput *, HybridSurfaceOutput *)> hybrid_shadow_page;
+
+  CPUKernelFunction<void (*)(const ThreadKernelGlobalsCPU *, const HybridRaycastInput *,
+      HybridRaycastOutput *, HybridRaycastAttributeOutput *)> hybrid_raycast;
+
+  CPUKernelFunction<void (*)(const ThreadKernelGlobalsCPU *, const IntegratorStateCPU *,
+      const HybridVolumeInput *, HybridVolumeOutput *, HybridVolumePhase *, uint)>
+      hybrid_volume_coefficients;
+  CPUKernelFunction<void (*)(const ThreadKernelGlobalsCPU *, IntegratorStateCPU *,
+      float *, int, bool, HybridVolumePathOutput *)> hybrid_volume_path_step;
 
   /* Adaptive stopping. */
 

@@ -93,6 +93,40 @@ class BlenderSync {
     return view_layer.bound_samples;
   }
 
+  /* Opt-in for a fresh, non-rendering hybrid probe session only. Other backends keep their
+   * geometry but get an unevaluable placeholder graph, never a Cycles substitute material. */
+  struct HybridMaterialBinding {
+    uint64_t material_id = 0;
+    int backend = 0;
+    int output_identifier = -1;
+    string error;
+    bool transparent_shadow = true;
+  };
+  bool hybrid_probe = false;
+  /* Only a fresh debug raycast session may request this sync fault injection. */
+  vector<string> hybrid_probe_omit_attributes;
+  map<Shader *, HybridMaterialBinding> hybrid_materials;
+  /* Value-only mapping from native Cycles device indices to full evaluated
+   * Blender instance keys. Rebuilt after native scene update, never cached. */
+  struct HybridObjectBinding {
+    int object_index;
+    size_t prim_offset, num_triangles;
+    uint32_t object_uid, parent_uid;
+    int persistent_id[OBJECT_PERSISTENT_ID_SIZE];
+    bool is_instance;
+    uint blocker_shadow_set = 0;
+    uint visibility = 0;
+  };
+  vector<HybridObjectBinding> hybrid_object_bindings();
+  struct HybridLightBinding {
+    int object_index = OBJECT_NONE;
+    uint32_t object_uid = 0, light_uid = 0, parent_uid = 0;
+    int persistent_id[OBJECT_PERSISTENT_ID_SIZE] = {};
+    bool is_instance = false;
+    uint64_t light_membership = 0, shadow_membership = 0;
+  };
+  vector<HybridLightBinding> hybrid_light_bindings();
+
   /* Early data free. */
   void free_data_after_sync(blender::Depsgraph &b_depsgraph);
 

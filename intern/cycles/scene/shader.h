@@ -91,6 +91,9 @@ class Shader : public Node {
   float prev_volume_step_rate;
   bool prev_has_surface_shadow_transparency;
 
+  /* Adapter metadata only: EV graph is kept out of native SVM/OSL. */
+  bool hybrid_surface_external = false;
+
   /* synchronization */
   bool need_update_uvs;
   bool need_update_attribute;

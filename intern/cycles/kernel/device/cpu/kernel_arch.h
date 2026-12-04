@@ -88,6 +88,37 @@ void KERNEL_FUNCTION_FULL_NAME(shader_eval_volume_density)(const ThreadKernelGlo
                                                            float *output,
                                                            const int offset);
 
+void KERNEL_FUNCTION_FULL_NAME(hybrid_surface)(const ThreadKernelGlobalsCPU *kg,
+                                               const HybridSurfaceInput *input,
+                                               HybridSurfaceOutput *output);
+
+void KERNEL_FUNCTION_FULL_NAME(hybrid_shadow_page)(const ThreadKernelGlobalsCPU *,
+    IntegratorShadowStateCPU *, const HybridShadowPageInput *, HybridSurfaceOutput *);
+void KERNEL_FUNCTION_FULL_NAME(hybrid_view_surface)(const ThreadKernelGlobalsCPU *,
+    IntegratorStateCPU *, const HybridViewSurfaceInput *, HybridSurfaceOutput *);
+
+void KERNEL_FUNCTION_FULL_NAME(hybrid_path_step)(const ThreadKernelGlobalsCPU *,
+    IntegratorStateCPU *, float *, int, HybridPathOutput *);
+void KERNEL_FUNCTION_FULL_NAME(hybrid_path_resume)(const ThreadKernelGlobalsCPU *,
+    IntegratorStateCPU *, float *, const HybridPathResponse *, HybridPathOutput *);
+
+void KERNEL_FUNCTION_FULL_NAME(hybrid_shadow_intersect)(const ThreadKernelGlobalsCPU *,
+    IntegratorShadowStateCPU *, const HybridShadowTraversal *);
+void KERNEL_FUNCTION_FULL_NAME(hybrid_shadow_surface)(const ThreadKernelGlobalsCPU *,
+    IntegratorShadowStateCPU *, const HybridShadowInput *, HybridShadowOutput *);
+bool KERNEL_FUNCTION_FULL_NAME(hybrid_shadow_commit)(const ThreadKernelGlobalsCPU *,
+    IntegratorShadowStateCPU *, const HybridShadowResponse *);
+void KERNEL_FUNCTION_FULL_NAME(hybrid_shadow_finish)(const ThreadKernelGlobalsCPU *,
+    IntegratorShadowStateCPU *, float *, uint);
+
+void KERNEL_FUNCTION_FULL_NAME(hybrid_raycast)(const ThreadKernelGlobalsCPU *,
+    const HybridRaycastInput *, HybridRaycastOutput *, HybridRaycastAttributeOutput *);
+
+void KERNEL_FUNCTION_FULL_NAME(hybrid_volume_coefficients)(const ThreadKernelGlobalsCPU *,
+    const IntegratorStateCPU *, const HybridVolumeInput *, HybridVolumeOutput *, HybridVolumePhase *, uint);
+void KERNEL_FUNCTION_FULL_NAME(hybrid_volume_path_step)(const ThreadKernelGlobalsCPU *,
+    IntegratorStateCPU *, float *, int, bool, HybridVolumePathOutput *);
+
 /* --------------------------------------------------------------------
  * Adaptive sampling.
  */

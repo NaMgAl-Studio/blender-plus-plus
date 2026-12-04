@@ -92,6 +92,12 @@ BVH_SHADOW_ALL_PAYLOAD_SUBCLASS(BVHShadowAllPayload, BVHPayload)
 #endif
 
   IntegratorShadowState state;
+#ifndef __KERNEL_GPU__
+  /* Opt-in CPU hybrid continuation. Ordinary kernels leave this null. */
+  const Intersection *hybrid_processed = nullptr;
+  uint hybrid_processed_count = 0;
+  uint hybrid_record_capacity = INTEGRATOR_SHADOW_ISECT_SIZE;
+#endif
 
   /* The maximum number of transparent intersections to consider: if there are more intersections
    * than this value, all light is considered blocked. */
@@ -201,6 +207,16 @@ ccl_device_forceinline bool bvh_shadow_all_anyhit_filter(
   }
 #  endif
 
+#ifndef __KERNEL_GPU__
+  /* Do not advance t past unprocessed co-planar surfaces when a record buffer
+   * fills. Identity, not t proximity, excludes already consumed native events. */
+  for (uint i = 0; i < payload.hybrid_processed_count; i++) {
+    const Intersection &done = payload.hybrid_processed[i];
+    if (done.object == isect.object && done.prim == isect.prim &&
+        done.type == isect.type && done.t == isect.t) { return true; }
+  }
+#endif
+
   /* Only count transparent bounces, volume bounds bounces are counted when shading. */
   payload.num_transparent_hits += !(shader_flags & SD_HAS_ONLY_VOLUME);
   if (payload.num_transparent_hits > payload.max_transparent_hits) {
@@ -239,7 +255,11 @@ ccl_device_forceinline bool bvh_shadow_all_anyhit_filter(
     num_recorded_hits += 1;
     payload.num_recorded_hits = num_recorded_hits;
 
+#  ifndef __KERNEL_GPU__
+    const uint max_record_hits = min(payload.hybrid_record_capacity, uint(INTEGRATOR_SHADOW_ISECT_SIZE));
+#  else
     constexpr uint max_record_hits = INTEGRATOR_SHADOW_ISECT_SIZE;
+#  endif
     if (num_recorded_hits <= max_record_hits || isect.t < payload.max_record_isect_t) {
       integrator_state_write_shadow_isect(state, &isect, payload.record_isect_index);
 

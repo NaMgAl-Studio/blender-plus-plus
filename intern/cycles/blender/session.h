@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "blender/hybrid.h"
 #include "device/device.h"
 
 #include "scene/scene.h"
@@ -28,6 +29,7 @@ struct View3D;
 
 CCL_NAMESPACE_BEGIN
 
+struct HybridVolumeCapture;
 class BlenderDisplayDriver;
 class BlenderSync;
 class ImageMetaData;
@@ -62,6 +64,42 @@ class BlenderSession {
   void render(blender::Depsgraph &b_depsgraph);
 
   void render_frame_finish();
+
+  /* Fresh CPU-only diagnostic session; no film, fallback, or changes to scene.engine. */
+  bool hybrid_surface_probe(blender::Depsgraph &depsgraph,
+                            const vector<HybridSurfaceInput> &inputs,
+                            vector<HybridProbeResult> &results,
+                            string &error,
+                            int receiver_backend,
+                            bool evaluate_eevee = false,
+                            bool full_surface_segment = false);
+
+  /* Actual native camera -> BSDF path -> EV GPU -> same native Film prototype.
+   * Cancellation injection is an event barrier, never sleep/timing-dependent. */
+  bool hybrid_native_paths(blender::Depsgraph &depsgraph,
+                           const vector<HybridCameraSample> &pixels,
+                           vector<HybridNativePathResult> &results,
+                           string &error,
+                           int waiting_barrier = 0,
+                           int native_light_owner = 0,
+                           bool native_eevee_lighting = false,
+                           const vector<HybridRaycastProbe> *raycast_probes = nullptr,
+                           bool enable_source_coverage = true,
+                           uint32_t source_resource_gap = 0,
+                           uint32_t shadow_policy_id = 1,
+                           uint32_t shadow_policy_version = 1,
+                           int native_world_owner = 0,
+                           int native_probe_diagnostic = 0,
+                           int native_forward_view = 0);
+
+  /* Read-only native coefficient observer on authentic all-CY paths. This is
+   * not permission to run EV media through native Cycles volume transport. */
+  bool hybrid_volume_capture(blender::Depsgraph &depsgraph,
+                             const vector<HybridCameraSample> &pixels,
+                             vector<HybridVolumeCapture> &results,
+                             string &error,
+                             bool observer,
+                             int fault);
 
   void bake(blender::Depsgraph &b_depsgraph_,
             blender::Object &b_object,

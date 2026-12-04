@@ -117,7 +117,13 @@ ccl_device_intersect void scene_intersect_shadow_all(KernelGlobals kg,
                                                      const uint visibility,
                                                      const uint max_transparent_hits,
                                                      ccl_private uint *num_recorded_hits,
-                                                     ccl_private float *throughput)
+                                                     ccl_private float *throughput
+#  ifndef __KERNEL_GPU__
+                                                     , const Intersection *hybrid_processed = nullptr,
+                                                     const uint hybrid_processed_count = 0,
+                                                     const uint hybrid_record_capacity = INTEGRATOR_SHADOW_ISECT_SIZE
+#  endif
+                                                     )
 {
 #  if !defined(__KERNEL_OPTIX__)
   /* OptiX does not perform well with conditional trace calls, so it handles the validity of the
@@ -143,6 +149,11 @@ ccl_device_intersect void scene_intersect_shadow_all(KernelGlobals kg,
 #  endif
 
   payload.state = state;
+#  ifndef __KERNEL_GPU__
+  payload.hybrid_processed = hybrid_processed;
+  payload.hybrid_processed_count = hybrid_processed_count;
+  payload.hybrid_record_capacity = hybrid_record_capacity;
+#  endif
   payload.max_transparent_hits = max_transparent_hits;
   payload.max_record_isect_t = ray->tmax;
 

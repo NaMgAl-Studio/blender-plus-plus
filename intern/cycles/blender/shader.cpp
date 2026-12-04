@@ -24,6 +24,9 @@
 #include "BLI_listbase.h"
 
 #include "BKE_duplilist.hh"
+#include "BKE_material.hh"
+#include "BKE_mesh.hh"
+#include "BKE_object.hh"
 #include "BKE_node.hh"
 #include "BKE_node_runtime.hh"
 
@@ -32,9 +35,11 @@
 #include "NOD_shader_raycast.hh"
 
 #include "DEG_depsgraph_query.hh"
+#include "DEG_depsgraph.hh"
 
 #include "DNA_light_types.h"
 #include "DNA_material_types.h"
+#include "DNA_object_types.h"
 #include "DNA_world_types.h"
 
 CCL_NAMESPACE_BEGIN
@@ -1693,8 +1698,35 @@ void BlenderSync::sync_materials(blender::Depsgraph &b_depsgraph,
       shader->name = BKE_id_name(b_mat.id);
       shader->set_pass_id(b_mat.index);
 
+      /* The probe must not compile an EV graph as Cycles, even when both outputs exist.
+       * Original identities and unresolved outputs survive sync for explicit host dispatch. */
+      bool allow_cycles_graph = true;
+      if (hybrid_probe) {
+        HybridMaterialBinding &binding = hybrid_materials[shader];
+        binding.material_id = DEG_get_original_id(&b_mat.id)->session_uid;
+        binding.backend = b_mat.hybrid_backend;
+        const char *error = nullptr;
+        const blender::bNode *output = BKE_material_hybrid_output_get(&b_mat, &error);
+        binding.output_identifier = output ? output->identifier : -1;
+        binding.error = error ? error : "";
+        binding.transparent_shadow = b_mat.blend_flag & blender::MA_BL_TRANSPARENT_SHADOW;
+        if (output && binding.backend == blender::MA_HYBRID_EEVEE) {
+          const blender::bNodeSocket *volume = blender::bke::node_find_socket(
+              *output, blender::SOCK_IN, blender::UString::from_ptr_noinline("Volume"));
+          if (volume && volume->link) {
+            binding.error = "EeveeVolumeAdapterUnavailable";
+          }
+        }
+        allow_cycles_graph = output && binding.backend == blender::MA_HYBRID_CYCLES;
+      }
+
+      shader->hybrid_surface_external = hybrid_probe && !allow_cycles_graph;
+
       /* create nodes */
-      if (b_mat.nodetree) {
+      if (!allow_cycles_graph) {
+        /* Deliberately empty. Host dispatch refuses to evaluate this shader. */
+      }
+      else if (b_mat.nodetree) {
         add_nodes(scene, *b_engine, *b_data, *b_scene, graph.get(), *b_mat.nodetree);
       }
       else {
@@ -1753,6 +1785,50 @@ void BlenderSync::sync_materials(blender::Depsgraph &b_depsgraph,
 
   for (Shader *shader : updated_shaders) {
     shader->tag_update(scene);
+    /* OSL's standard UV can be requested through getattribute() without a UV input node.
+     * The surface-query adapter must provide this declared context, not rely on unrelated
+     * nodes accidentally requesting it. This does not claim all dynamic OSL attributes are
+     * synchronized; named/dynamic attributes still need their own capability tests. */
+    if (hybrid_probe && scene->shader_manager->use_osl()) {
+      shader->attributes.add(ATTR_STD_UV);
+    }
+  }
+  if (hybrid_probe) {
+    /* Conservative supply is the P1 reference, not a guess from the EV graph's
+     * placeholder Cycles shader. In particular raycast/OSL can access another
+     * object's attributes that its own material never requests. */
+    using blender::Object;
+    using blender::DEGObjectIterData;
+    using blender::DEG_iterator_objects_begin;
+    using blender::DEG_iterator_objects_next;
+    using blender::DEG_iterator_objects_end;
+    AttributeRequestSet all_mesh_names;
+    blender::DEGObjectIterSettings settings = {&b_depsgraph, DEG_OBJECT_ITER_FOR_RENDER_ENGINE_FLAGS};
+    DEG_OBJECT_ITER_BEGIN (&settings, object) {
+      if (object->type != blender::OB_MESH) { continue; }
+      const blender::Mesh *mesh = blender::BKE_object_get_evaluated_mesh(object);
+      if (!mesh) { continue; }
+      mesh->attributes().foreach_attribute([&](const blender::bke::AttributeIter &attribute) {
+        const string name(attribute.name);
+        if (std::find(hybrid_probe_omit_attributes.begin(), hybrid_probe_omit_attributes.end(), name) ==
+            hybrid_probe_omit_attributes.end()) {
+          all_mesh_names.add(ustring(std::string_view(attribute.name)));
+        }
+      });
+    }
+    DEG_OBJECT_ITER_END;
+    for (Shader *shader : scene->shaders) {
+      shader->global_attributes.add(all_mesh_names);
+      shader->attributes.add(ATTR_STD_UV);
+      for (const string &omitted : hybrid_probe_omit_attributes) {
+        const auto omit = [&](const AttributeRequest &request) {
+          return request.name == ustring(omitted);
+        };
+        std::erase_if(shader->attributes.requests, omit);
+        std::erase_if(shader->global_attributes.requests, omit);
+      }
+      shader->need_update_attribute = true;
+    }
   }
 }
 

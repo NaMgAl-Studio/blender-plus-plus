@@ -6,6 +6,8 @@
 
 /* CPU Kernel Interface */
 
+#include "kernel/hybrid_types.h"
+#include "kernel/hybrid_volume_types.h"
 #include "kernel/types.h"
 
 #include "util/half.h"
@@ -17,6 +19,7 @@ CCL_NAMESPACE_BEGIN
 #define KERNEL_FUNCTION_FULL_NAME(name) KERNEL_NAME_EVAL(KERNEL_ARCH, name)
 
 struct IntegratorStateCPU;
+struct IntegratorShadowStateCPU;
 struct KernelGlobalsCPU;
 struct KernelData;
 

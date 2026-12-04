@@ -298,6 +298,20 @@ void osl_eval_nodes<SHADER_TYPE_VOLUME, IntegratorState>(const ThreadKernelGloba
   osl_eval_nodes_volume(kg, state, sd, path_visibility, path_flag);
 }
 
+/* The hybrid coefficient adapter deliberately accepts a read-only live native
+ * path. Instantiate the SAME original volume evaluator for that const state;
+ * do not cast const away, replace OSL with SVM, or reconstruct path metadata. */
+template<>
+void osl_eval_nodes<SHADER_TYPE_VOLUME, ConstIntegratorState>(
+    const ThreadKernelGlobalsCPU *kg,
+    ConstIntegratorState state,
+    ShaderData *sd,
+    const PathRayVisibility path_visibility,
+    const uint32_t path_flag)
+{
+  osl_eval_nodes_volume(kg, state, sd, path_visibility, path_flag);
+}
+
 template<>
 void osl_eval_nodes<SHADER_TYPE_VOLUME, IntegratorBakeState>(
     const ThreadKernelGlobalsCPU *kg,

@@ -32,6 +32,14 @@
 #    include "kernel/film/volume_guiding_denoise.h"
 
 #    include "kernel/bake/bake.h"
+#    include "kernel/integrator/hybrid_surface.h"
+#    include "kernel/integrator/hybrid_view_surface.h"
+#    include "kernel/integrator/hybrid_shadow_page.h"
+#    include "kernel/integrator/hybrid_dispatch.h"
+#    include "kernel/integrator/hybrid_shadow.h"
+#    include "kernel/integrator/hybrid_raycast.h"
+#    include "kernel/integrator/hybrid_volume_coefficients.h"
+#    include "kernel/integrator/hybrid_volume_path.h"
 
 #else
 #  define STUB_ASSERT(arch, name) \
@@ -152,6 +160,133 @@ void KERNEL_FUNCTION_FULL_NAME(shader_eval_volume_density)(const ThreadKernelGlo
 #else
   uint cache_miss_unused = false;
   kernel_volume_density_evaluate(kg, input, output, &cache_miss_unused, offset);
+#endif
+}
+
+void KERNEL_FUNCTION_FULL_NAME(hybrid_surface)(const ThreadKernelGlobalsCPU *kg,
+                                               const HybridSurfaceInput *input,
+                                               HybridSurfaceOutput *output)
+{
+#ifdef KERNEL_STUB
+  STUB_ASSERT(KERNEL_ARCH, hybrid_surface);
+  (void)kg;
+  (void)input;
+  (void)output;
+#else
+  hybrid_surface_evaluate(kg, input, output);
+#endif
+}
+
+void KERNEL_FUNCTION_FULL_NAME(hybrid_shadow_page)(const ThreadKernelGlobalsCPU *kg,
+    IntegratorShadowStateCPU *state, const HybridShadowPageInput *input, HybridSurfaceOutput *output)
+{
+#ifdef KERNEL_STUB
+  STUB_ASSERT(KERNEL_ARCH, hybrid_shadow_page);
+  (void)kg; (void)state; (void)input; (void)output;
+#else
+  hybrid_shadow_page_evaluate(kg, state, input, output);
+#endif
+}
+
+void KERNEL_FUNCTION_FULL_NAME(hybrid_view_surface)(const ThreadKernelGlobalsCPU *kg,
+    IntegratorStateCPU *state, const HybridViewSurfaceInput *input, HybridSurfaceOutput *output)
+{
+#ifdef KERNEL_STUB
+  STUB_ASSERT(KERNEL_ARCH, hybrid_view_surface);
+  (void)kg; (void)state; (void)input; (void)output;
+#else
+  hybrid_view_surface_evaluate(kg, state, input, output);
+#endif
+}
+
+void KERNEL_FUNCTION_FULL_NAME(hybrid_path_step)(const ThreadKernelGlobalsCPU *kg,
+    IntegratorStateCPU *state, float *buffer, int authorized_shader, HybridPathOutput *output)
+{
+#ifdef KERNEL_STUB
+  STUB_ASSERT(KERNEL_ARCH, hybrid_path_step);
+  (void)kg; (void)state; (void)buffer; (void)authorized_shader; (void)output;
+#else
+  hybrid_path_step(kg, state, buffer, authorized_shader, output);
+#endif
+}
+void KERNEL_FUNCTION_FULL_NAME(hybrid_path_resume)(const ThreadKernelGlobalsCPU *kg,
+    IntegratorStateCPU *state, float *buffer, const HybridPathResponse *response,
+    HybridPathOutput *output)
+{
+#ifdef KERNEL_STUB
+  STUB_ASSERT(KERNEL_ARCH, hybrid_path_resume);
+  (void)kg; (void)state; (void)buffer; (void)response; (void)output;
+#else
+  hybrid_path_resume(kg, state, buffer, response, output);
+#endif
+}
+
+void KERNEL_FUNCTION_FULL_NAME(hybrid_shadow_intersect)(const ThreadKernelGlobalsCPU *kg,
+    IntegratorShadowStateCPU *state, const HybridShadowTraversal *history)
+{
+#ifdef KERNEL_STUB
+  STUB_ASSERT(KERNEL_ARCH, hybrid_shadow_intersect); (void)kg; (void)state; (void)history;
+#else
+  hybrid_shadow_intersect(kg, state, history);
+#endif
+}
+void KERNEL_FUNCTION_FULL_NAME(hybrid_shadow_surface)(const ThreadKernelGlobalsCPU *kg,
+    IntegratorShadowStateCPU *state, const HybridShadowInput *input, HybridShadowOutput *output)
+{
+#ifdef KERNEL_STUB
+  STUB_ASSERT(KERNEL_ARCH, hybrid_shadow_surface); (void)kg; (void)state; (void)input; (void)output;
+#else
+  hybrid_shadow_surface(kg, state, input, output);
+#endif
+}
+bool KERNEL_FUNCTION_FULL_NAME(hybrid_shadow_commit)(const ThreadKernelGlobalsCPU *kg,
+    IntegratorShadowStateCPU *state, const HybridShadowResponse *response)
+{
+#ifdef KERNEL_STUB
+  STUB_ASSERT(KERNEL_ARCH, hybrid_shadow_commit); (void)kg; (void)state; (void)response; return false;
+#else
+  return hybrid_shadow_commit(kg, state, response);
+#endif
+}
+void KERNEL_FUNCTION_FULL_NAME(hybrid_shadow_finish)(const ThreadKernelGlobalsCPU *kg,
+    IntegratorShadowStateCPU *state, float *buffer, uint capacity)
+{
+#ifdef KERNEL_STUB
+  STUB_ASSERT(KERNEL_ARCH, hybrid_shadow_finish); (void)kg; (void)state; (void)buffer; (void)capacity;
+#else
+  hybrid_shadow_finish(kg, state, buffer, capacity);
+#endif
+}
+
+void KERNEL_FUNCTION_FULL_NAME(hybrid_raycast)(const ThreadKernelGlobalsCPU *kg,
+    const HybridRaycastInput *input, HybridRaycastOutput *output, HybridRaycastAttributeOutput *attrs)
+{
+#ifdef KERNEL_STUB
+  STUB_ASSERT(KERNEL_ARCH, hybrid_raycast); (void)kg; (void)input; (void)output; (void)attrs;
+#else
+  hybrid_raycast_evaluate(kg, input, output, attrs);
+#endif
+}
+
+void KERNEL_FUNCTION_FULL_NAME(hybrid_volume_coefficients)(const ThreadKernelGlobalsCPU *kg,
+    const IntegratorStateCPU *state, const HybridVolumeInput *input, HybridVolumeOutput *output,
+    HybridVolumePhase *phases, uint capacity)
+{
+#ifdef KERNEL_STUB
+  STUB_ASSERT(KERNEL_ARCH, hybrid_volume_coefficients);
+  (void)kg; (void)state; (void)input; (void)output; (void)phases; (void)capacity;
+#else
+  hybrid_volume_coefficients_evaluate(kg, state, input, output, phases, capacity);
+#endif
+}
+void KERNEL_FUNCTION_FULL_NAME(hybrid_volume_path_step)(const ThreadKernelGlobalsCPU *kg,
+    IntegratorStateCPU *state, float *buffer, int shader, bool volume, HybridVolumePathOutput *output)
+{
+#ifdef KERNEL_STUB
+  STUB_ASSERT(KERNEL_ARCH, hybrid_volume_path_step);
+  (void)kg; (void)state; (void)buffer; (void)shader; (void)volume; (void)output;
+#else
+  hybrid_volume_path_step(kg, state, buffer, shader, volume, output);
 #endif
 }
 

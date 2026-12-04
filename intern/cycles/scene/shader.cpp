@@ -636,6 +636,13 @@ void ShaderManager::device_update_common(Device * /*device*/,
       flag |= SD_MIS_FRONT | SD_MIS_BACK;
     }
 
+    /* An external graph can emit or transmit even though it is intentionally
+     * absent from SVM/OSL. Keep native RR/transparent termination conservative
+     * until the authorized adapter evaluates the actual response. This does
+     * NOT set emission_estimate or register a sampled emissive mesh. */
+    if (shader->hybrid_surface_external) {
+      flag |= SD_HAS_EMISSION | SD_HAS_TRANSPARENT_SHADOW;
+    }
     if (!is_zero(shader->emission_estimate)) {
       flag |= SD_HAS_EMISSION;
     }

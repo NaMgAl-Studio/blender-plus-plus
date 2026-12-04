@@ -375,8 +375,12 @@ ccl_device void integrator_intersect_closest(KernelGlobals kg,
     }
   }
 
-  /* Scene Intersection. */
-  Intersection isect ccl_optional_struct_init;
+  /* Scene Intersection. The CPU Embree miss path initializes t but does not
+   * define u/v/type. All fields are copied into the native path below even for
+   * a miss, so an uninitialized local leaks stack contents into saved state.
+   * Define the entire input here; do not sanitize observer captures, ignore
+   * fields, alter a hit, or relax native-state byte comparisons. */
+  Intersection isect = {};
   isect.object = OBJECT_NONE;
   isect.prim = PRIM_NONE;
   ray.self.object = last_isect_object;

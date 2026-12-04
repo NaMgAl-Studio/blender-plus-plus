@@ -4,6 +4,7 @@
 
 set(INC
   ..
+  ../../../source/blender/draw/engines/eevee
   ../../../source/blender/makesrna
   # RNA_prototypes.hh
   ${CMAKE_BINARY_DIR}/source/blender/makesrna
@@ -14,6 +15,9 @@ set(INC_SYS
 
 set(SRC
   camera.cpp
+  hybrid.cpp
+  hybrid_volume.cpp
+  hybrid_volume_python.cpp
   device.cpp
   display_driver.cpp
   image.cpp
@@ -38,6 +42,8 @@ set(SRC
   volume.cpp
 
   attribute_convert.h
+  hybrid.h
+  hybrid_volume.h
   CCL_api.h
   device.h
   display_driver.h
@@ -60,6 +66,7 @@ set(LIB
   PRIVATE bf::imbuf
   PRIVATE bf::geometry
   PRIVATE bf::gpu
+  PRIVATE bf::draw
   PRIVATE bf::intern::guardedalloc
   PRIVATE bf::intern::clog
   PRIVATE bf::nodes
