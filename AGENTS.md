@@ -10,7 +10,14 @@ Blender++ adds a Rust and `egui` studio-tool layer to the Blender C++20 core. Bl
 the integration target; this branch has the Blender 5.2.2 core and NaMgAI's initial
 Cycles/EEVEE hybrid rendering patches. See the
 [`implementation blueprint`](docs/IMPLEMENTATION_RESEARCH.md) for the landed hooks and
-remaining NPR, smoke, Vulkan/HIP and audio work.
+remaining NPR, smoke, Vulkan/HIP and audio work. The [roadmap](docs/ROADMAP.md) defines
+phase dependencies and the evidence needed to move beyond P1 diagnostics.
+
+Check the [5.3 backport priorities](docs/IMPLEMENTATION_RESEARCH.md#blender-53-backport-priorities)
+before porting ArtCraft code. Prefer a native 5.3 implementation when it exists and gives
+the workflow better Blender data, undo or render integration without losing required
+behavior. Keep imports and kernels that fill a tested gap. Include upstream DNA/RNA
+versioning and fixtures when backporting changes to saved data.
 
 | Path | Responsibility |
 | --- | --- |
@@ -137,13 +144,16 @@ cargo run -p bpp-xtask -- setup-fsr4 "/path/to/amd_fidelityfx_upscaler_dx12.dll"
 ```
 
 The only vendor input is the Windows SDK 2.3.0 DLL (FSR 4.1.1.2740), even on Linux.
-The pinned `fsr4-vk` setup verifies its hash and reads it as data; never load it as code.
+The pinned [Astyyyyy/fsr4-vk](https://github.com/Astyyyyy/fsr4-vk) setup verifies its hash,
+extracts model weights and translates DXIL to Vulkan SPIR-V. Never load the SDK DLL as code.
 Build in the ignored Rust `target/fsr4-vk/` tree, never in `_refs/`. Load only the generated
 `amd_fidelityfx_upscaler_vk.so` (no `lib` prefix) or `amd_fidelityfx_upscaler_vk.dll` from
 its explicit path. Do not commit or ship the input, extracted assets or generated provider.
-The [setup and render contracts](docs/IMPLEMENTATION_RESEARCH.md#fsr-411-provider-and-setup)
-give the build prerequisites and ABI requirements. Keep Steam Audio (`libphonon`) optional
-and dynamically loaded as well. Record attribution and license changes with future ports.
+The [provider contract](docs/IMPLEMENTATION_RESEARCH.md#provider-abi-and-device-eligibility)
+requires checks against Blender's enabled device features and the selected model before
+dispatch. A successful build only produces the library. Keep Steam Audio (`libphonon`)
+optional and dynamically loaded as well. Record attribution and license changes with
+future ports.
 
 ## Verification
 

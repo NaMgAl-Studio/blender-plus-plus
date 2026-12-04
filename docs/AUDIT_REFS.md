@@ -6,6 +6,11 @@ application as a drop-in Blender editor. Readiness notes use each project's own 
 source/test inventory. The reported `#[test]` totals below are static marker counts, not tests
 executed for this audit.
 
+Use the [Blender 5.3 backport priorities](IMPLEMENTATION_RESEARCH.md#blender-53-backport-priorities)
+before choosing an ArtCraft slice. In 5.3, ripple edits, standard OTIO, supported bake
+passes and compositor effects already use Blender's data and render paths. Keep a
+reference implementation where it covers a workflow the native path cannot.
+
 ## Crate boundary
 
 “Port (Core Engine / Data Model)” means candidate reusable logic, not an instruction to copy a
@@ -109,6 +114,18 @@ Steam Audio is separate from the ArtCraft scrub: preserve Valve's Apache license
 trademark-rights text, and use the Steam Audio name only as a factual integration reference,
 without implying endorsement.
 
+## Runtime reference: fsr4-vk
+
+[Astyyyyy/fsr4-vk at `b0125ea`](https://github.com/Astyyyyy/fsr4-vk/tree/b0125ea9798633750f83ebabbc00279bcb49d8dd)
+is a GPL-3.0-only native FSR 4.1.1 INT8/FP8 upscaler provider with separate third-party
+terms. It has no Rust or UI slice to port. The `_refs/fsr4-vk` clone is read-only.
+`bpp-xtask setup-fsr4` builds in a separate ignored checkout from the user-supplied AMD
+FidelityFX SDK 2.3.0 Windows DLL. Setup verifies the DLL hash, extracts weights and
+DXIL, and converts the shaders to SPIR-V before embedding them in the provider. Keep
+the input and generated assets out of Git and releases; see [`NOTICE`](../NOTICE)
+for attribution and the [setup and runtime contract](IMPLEMENTATION_RESEARCH.md#fsr-411-provider-and-setup)
+for the build pin and Vulkan device requirements.
+
 ## Recommended porting order
 
 1. **`bpp-fonts`** — begin with catalog/manifest logic only. It is dependency-light and has
@@ -119,10 +136,9 @@ without implying endorsement.
 3. **`bpp-matgraph`** — follow with the graph model/evaluator and selected file formats.
    Keep incomplete numerical compatibility, external SBS behavior, and unverified library
    assets behind explicit acceptance gates.
-4. **`bpp-vse` plus `bpp-audio`** — port FilmCraft's tested editing/media slices only after
-   renderer and audio ownership are defined. Keep native Blender UI intact, adapt GPU work to
-   Blender's Vulkan context, and gate Steam Audio behind a separately licensed runtime
-   integration.
+4. **`bpp-vse` plus `bpp-audio`** — backport the native VSE features first. Use tested
+   FilmCraft FCPXML, timing and loudness slices for the remaining workflows. Adapt GPU
+   work to Blender's Vulkan context, and keep Steam Audio an optional runtime integration.
 
 The audit supports staged, testable extraction, not wholesale vendoring of any standalone
 application.

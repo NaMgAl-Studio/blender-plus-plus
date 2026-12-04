@@ -1,12 +1,118 @@
 # Blender++ implementation research
 
-The comparison target is [stock Blender 5.3](https://developer.blender.org/docs/release_notes/5.3/).
-The [upstream 5.3 release tree](https://github.com/blender/blender/tree/d76c863a8a2d6d34d4d0e4efff0c03ea88d36981)
-reports 5.3.1 RC. This branch still starts from the `bab2de37` Blender 5.2.2 snapshot with
-NaMgAI's hybrid renderer patches. Paths below name the hooks in this checkout; review their
-5.3 equivalents during the rebase. The Rust workspace has models, FFI scaffolding and the
-DLL-only setup command. The studio tools and runtime integrations below are implementation
-targets.
+The comparison target is [Blender 5.3.0 at `02f0899d`](https://github.com/blender/blender/tree/02f0899d78e374b63e7181d9061e1f7ab03419cc).
+See the [5.3 release notes](https://developer.blender.org/docs/release_notes/5.3/) for the
+upstream feature list. This branch starts from the `bab2de37` Blender 5.2.2 snapshot with
+NaMgAI's hybrid renderer patches. Relative source links name hooks in this checkout;
+upstream commits identify the changes to evaluate. The Rust workspace has models, FFI
+scaffolding and the DLL-only setup command. The backports, studio tools and runtime
+integrations below are planned.
+
+## Blender 5.3 backport priorities
+
+Choose the native 5.3 implementation when it exists and fits the Blender workflow better:
+one set of datablocks and undo records, an existing render or cache path, or a verified
+quality gain. Compare the operations the tool needs, including file round-trips. Keep a
+bounded ArtCraft implementation where Blender has no equivalent or the native path loses
+required behavior. Take dependency and migration changes with each feature; the linked
+commits are source references, not a cherry-pick sequence.
+
+1. **VSE ripple editing, then Blade 2.0.** The fork has Expand overlap handling and
+   Split/Box Blade. Backport the
+   [ripple framework](https://github.com/blender/blender/commit/dd1f6182197df5c1ad80ce2248452c8f0f0b071a)
+   and [Ripple Delete](https://github.com/blender/blender/commit/19f51d25b159a36ec309438b1d56bd49b87302fe)
+   with the scene tool settings, overlap versioning, transform code and native
+   operator/keymap changes. Follow with the
+   [Blade rewrite](https://github.com/blender/blender/commit/011d9adbe07c64db64aa0677a3ddd3c1093a07a9)
+   and its [temporary tool switch](https://github.com/blender/blender/commit/2d186b8c494cf3be429647fcb4b3dc1057ffae5a)
+   prerequisite. Use `sequencer/intern/strip_transform.cc` and the `space_sequencer`
+   operators as the edit owner. FilmCraft's `crates/edit/src/lib.rs` applies razor and
+   ripple to its own `Sequence`/`ClipId` graph; porting it would require a second model
+   or translating edits and undo back to Blender. Verify locked channels, connected
+   A/V, retiming keys, markers, meta strips, cancel and undo in a 5.2.2 `.blend`.
+   Test Clear Ranges on and off: when on, Ripple Delete can cut intersecting strips
+   outside the selection. Measure the separate
+   [movie-reader cache](https://github.com/blender/blender/commit/4d6a448ec8e203a080b276c34ae73fb91078d088)
+   at repeated cuts before considering FilmCraft's playback/cache paths.
+2. **Conservative texture baking.** The fork still uses `zspan_scanconvert` for
+   bake coverage. Take the upstream
+   [conservative rasterization and margin changes](https://github.com/blender/blender/commit/3b7e5cb19269e97601848b69b2544668aafdbb94)
+   in `source/blender/render/intern/{bake,multires_bake,texture_margin,zbuf}.cc` together.
+   Use Blender's bake operator for supported passes so evaluated meshes, UVs and image
+   targets stay native. Test thin UV triangles, adjacent-face margins and UDIM seams
+   against the old bake and the 5.3 reference. TextureCraft's `BakePasses` shares a
+   fitted cage across mesh-map passes and supports regional bakes; keep those pieces
+   only for mask inputs or authoring controls the native operator cannot supply.
+3. **Editable VSE compositor effects.** The fork already renders compositor strips
+   and modifiers but lacks the 5.3
+   [effect and transition inputs](https://github.com/blender/blender/commit/fcd70e93bc3ea6ae63f0a176e56eb6c56260081f).
+   Bring the per-strip input properties, RNA and node-interface update code along with
+   `sequencer/intern/effects/effect_compositor.cc` and the native strip properties UI.
+   A scene-linear Blender node group can run in the existing compositor with native
+   keyframes and cache invalidation, without FilmCraft's separate effect renderer.
+   The fork already has Glare's Bloom mode; use it for ordinary glow. The
+   [5.3 Bloom preset](https://github.com/blender/blender/commit/91482a60ac298c51f9ae1b47478e2f09ff9979c9)
+   is a bundled asset change. Check the asset and its inputs independently of the
+   scene compositor migration. Verify per-strip overrides on a shared group, undo,
+   copy/reload, input edits, alpha and preview/final output. Keep FilmCraft effect
+   algorithms only where a representative graph cannot reproduce the result.
+4. **Native OpenTimelineIO for standard timelines.** The fork has no `io/otio`
+   module. Backport the [exporter](https://github.com/blender/blender/commit/60c91ee3f7509be546c16987d331b45cff35a136)
+   and [importer](https://github.com/blender/blender/commit/bf1d8fdc067f31aac4a0e12a537d8c314452cf1e)
+   with the release's `WITH_OPENTIMELINEIO` dependency/package configuration,
+   `editors/io/io_otio_ops.cc` and native `io/otio` round-trip tests. Use this path
+   for `.otio`: it creates real strips in an undoable import, preserves supported native
+   properties and carries foreign metadata. FilmCraft's JSON adapter round-trips its
+   `metadata.filmcraft` fields (for example, effect keyframes and track state) in its own project model.
+   Treat those fields as a compatibility fixture, not as proof that Blender evaluates
+   them. Test clips, gaps, markers, nested strips, transitions, subframe sound offsets,
+   fractional rates and loss reports for unsupported media or edits. Add a targeted
+   mapping only where those tests identify a loss the workflow needs fixed. Keep
+   FilmCraft's FCPXML mapping for the Dōri round-trip; native OTIO does not implement it.
+5. **Vulkan compatibility before optional GPU tools.** Reconcile the fork's GHOST
+   and GPU backend with the [5.3 Vulkan 1.1 baseline](https://github.com/blender/blender/commit/e3a49cdebcc7692e495e3309804325771aea38d5)
+   before extending device creation for the host, FSR or HIP interop. This keeps
+   ArtCraft compute on Blender's active device and retains native fallback paths.
+   Test device recreation, synchronization and fallback on Linux and Windows before
+   adopting [5.3's default backend change](https://github.com/blender/blender/commit/19fbdee9f57cd75e347c9f79f2179b87b3bfcde1)
+   (Linux and non-ARM Windows). A device eligible for Blender's Vulkan backend is
+   not necessarily eligible for FSR or Vulkan/HIP sharing.
+6. **EEVEE material lighting nodes for native NPR authoring.** Backport
+   [Light Accumulation, Light Info, Light Evaluation and Shadow Raycast](https://github.com/blender/blender/commit/c3f2d1fb6789a8cf545573efcfc4f19647843832)
+   with the light Attribute mode and
+   [Light Space transforms](https://github.com/blender/blender/commit/3bcf2d172c1f879561b600d02707617912d22c7d).
+   The fork has Shader to RGB and hybrid source hooks but lacks these per-light authoring
+   nodes. Use the native shader graph, light loop and render fixtures in
+   `tests/files/render/lighting_nodes/` instead of a studio preview shader dialect for
+   those effects. Reconcile `eevee_light.cc`, `eevee_surf_hybrid.bsl.hh` and the shader
+   compiler with NaMgAI's routing. Test linked light attributes, shadow masks and
+   forward/deferred materials with hybrid on and off before exposing the nodes in a
+   hybrid material. The nodes do not implement Cycles primary-ray closure evaluation
+   or indirect GI separation.
+
+### Follow-on backports
+
+- **Scene compositor stack and playback.** The release
+  [replaces the single scene compositor group](https://github.com/blender/blender/commit/a45205780d1a94a7c526792e1578f6603c5e3dbe)
+  and adds [playback caching](https://github.com/blender/blender/commit/0f5669bbfb1891e08790ef8e0c8a83d4c789fbb1)
+  and [GPU scheduling improvements](https://github.com/blender/blender/commit/431235eb02ca8a24093678bc4f2d6837b0bdfbcd).
+  Keep that migration separate from VSE strip controls and the first FSR integration.
+  Check legacy scene node trees, linked groups, cache invalidation and viewer/Render Result
+  behavior before changing the scene data model.
+- **Native transmission.** Use 5.3's
+  [Principled dispersion](https://github.com/blender/blender/commit/f15daf81bf7c0729761ca81fc0ad0ee07b602bc5)
+  and [Cycles glass/transmission anisotropy](https://github.com/blender/blender/commit/0fdaf6be0eb35211c7856e96f233bf258eb3885b)
+  when a material needs them, instead of cooking a view-dependent refraction effect
+  to textures. Carry the socket/versioning changes and Cycles SVM/OSL paths together.
+  Test zero/default settings in old materials, SVM/OSL results and per-engine behavior
+  before the managed material binding exposes these controls. This work does not
+  replace MaterialCraft's resolution-aware texture graphs.
+- **Defer separate render and authoring features.** Stock 5.3's NVIDIA DLSS viewport
+  denoiser does not cover the HIP/OIDN or FSR paths. The 5.3
+  [volume grid nodes](https://developer.blender.org/docs/release_notes/5.3/geometry_nodes/#grids)
+  are useful for authoring smoke inputs, but leave heterogeneous ray stepping and
+  hybrid volume ownership with the renderers. Neither is a prerequisite for the first
+  studio-tool release.
 
 ## ArtCraft ports and the 5.3 capability gap
 
@@ -25,9 +131,10 @@ creation with the shared host described below.
 ### TextureCraft: layered UDIM/PBR painting (`bpp-paint`)
 
 Stock Blender already has tiled images, projection and 2D painting, brush assets, UV editing
-and mesh-to-image baking. Reuse its brush input, UV selection, Image Editor, image I/O and bake
-operators. The gap is an editable stack per texture set: paint/fill layers, masks and blend
-modes that drive multiple PBR channels at once, including mesh-map-driven masks across UDIMs.
+and mesh-to-image baking. Reuse its brush input, UV selection, Image Editor, image I/O and
+bake operators with the 5.3 coverage fixes above. The gap is an editable stack per texture
+set: paint/fill layers, masks and blend modes that drive multiple PBR channels at once,
+including mesh-map-driven masks across UDIMs.
 Start with `texturecraft/crates/core/src/layer.rs`, `crates/compose/src/texture_layer.rs` and
 `crates/bake/src/bake_paint_map.rs`. Defer `.spp`, bundled smart-material assets and the
 standalone viewport/export shell.
@@ -53,9 +160,9 @@ standalone viewport/export shell.
 ### MaterialCraft: tileable graph cooking (`bpp-matgraph`)
 
 Keep native shader nodes, node groups, preview rendering, Asset Browser and material
-assignment. Blender can already build procedural shaders and bake them. The gap is a
-resolution-aware, tileable *texture* graph with image-valued intermediates, reusable
-parameters and `.mcmat` package interchange between tools. Port the graph model and
+assignment. Use native shaders for lighting-dependent effects and native baking for
+supported passes. The gap is a resolution-aware, tileable *texture* graph with image-valued
+intermediates, reusable parameters and `.mcmat` package interchange. Port the graph model and
 `crates/eval/src/graph_execution.rs` plus the relevant `crates/formats/src/material/` readers
 from MaterialCraft. Accept only a tested subset of `.sbs`; report unsupported operators and
 dependencies with node IDs. Exclude its standalone graph shell, external SBS runtime, and
@@ -80,13 +187,12 @@ material and a missing UDIM.
 
 ### FilmCraft: finishing and interchange for VSE (`bpp-vse`)
 
-Stock 5.3 already has ripple insert/trim/delete, the blade tool, retiming, F-Curves,
-scopes, compositor strips/modifiers and initial OpenTimelineIO import/export. Keep those
-features, FFmpeg media I/O, the Sequencer UI and the compositor. Do not duplicate an OTIO
-exporter, native transitions or the standalone FilmCraft timeline. The gap is an integrated
-FCPXML workflow, strip-focused value *and velocity* controls, BS.1770 loudness/true peak,
-caption generation and tested finishing effects that are missing from native VSE. Start
-with FilmCraft's `crates/interchange/src/fcpxml.rs` (1.9–1.11 dialects),
+Keep the fork's native retiming, F-Curves, scopes, FFmpeg media I/O and Sequencer UI.
+Backport 5.3 ripple editing, Blade 2.0, compositor strip inputs and standard OTIO before
+porting overlapping FilmCraft editing or render code. Keep strip edits in Blender.
+The gap is an integrated FCPXML workflow, strip-focused value *and velocity* controls,
+BS.1770 loudness/true peak, caption generation and finishing effects missing from native VSE.
+Start with FilmCraft's `crates/interchange/src/fcpxml.rs` (1.9–1.11 dialects),
 `crates/audio-dsp/src/loudness.rs` and `crates/time/src/lib.rs`. Defer unsupported interchange
 like `.prproj`, plug-in hosting and any Whisper model distribution.
 
@@ -132,6 +238,9 @@ absent font, a substituted file with the same family name and title reload from 
 ## FSR 4.1.1 provider and setup
 
 The build uses [Astyyyyy/fsr4-vk at `b0125ea`](https://github.com/Astyyyyy/fsr4-vk/tree/b0125ea9798633750f83ebabbc00279bcb49d8dd).
+It is an independent Vulkan provider for FSR 4.1.1 INT8 and FP8 upscaling. Blender still
+owns the render inputs, history resets, GPU submission and presentation. The provider
+does not supply the Blender integration, temporal denoising or frame generation.
 Get `amd_fidelityfx_upscaler_dx12.dll` version **4.1.1.2740** from
 [AMD FidelityFX SDK 2.3.0](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.3.0),
 under `Samples/Upscalers/FidelityFX_FSR/dx12/x64/Release/`. Use this Windows DLL on Linux too.
@@ -157,7 +266,8 @@ as a build or asset directory. No second vendor input or prebuilt Vulkan provide
 
 Upstream implementation, in build order:
 
-1. `tools/setup.py` calls `tools/extract/sdk.py` to check SHA-256
+1. [`tools/setup.py`](https://github.com/Astyyyyy/fsr4-vk/blob/b0125ea9798633750f83ebabbc00279bcb49d8dd/tools/setup.py)
+   calls `tools/extract/sdk.py` to check SHA-256
    `d0dcccc74a43c44ba435b7a369b456e0970d8a4464e4bd683119b374f2c9fb46`. It maps PE sections
    and validates selected DXBC containers without loading the DLL. The FP8 extractor uses
    `llvm-objdump` to locate the model passes and copies preset weight banks with merged
@@ -178,10 +288,55 @@ Upstream implementation, in build order:
    Upstream can also build a Windows DLL with MinGW-w64 from Linux; the Blender++ setup
    command builds for the current host.
 
-The Rust loader accepts an explicit absolute path to the generated provider. The render
-adapter still needs typed ABI bindings from the matching headers and the provider's Vulkan
-backend create descriptor. Resolve all required symbols and query the provider/version
-before creating a context; report failure in the UI and keep the built-in render path.
+### Provider ABI and device eligibility
+
+The Rust loader accepts an explicit absolute path to the generated provider. Use typed
+bindings from the pinned FidelityFX headers and
+[`CreateBackendVkDesc`](https://github.com/Astyyyyy/fsr4-vk/blob/b0125ea9798633750f83ebabbc00279bcb49d8dd/src/provider/provider.hpp)
+(descriptor type `3`) chained onto `ffxCreateContextDescUpscale`. Pass Blender's `VkDevice`,
+`VkPhysicalDevice` and `vkGetDeviceProcAddr`. Query the advertised versions, select a version
+ID explicitly, then query the selected version from the created context. The advertised
+Auto/INT8/FP8 list is not a compatibility check.
+
+- Enable `VK_EXT_descriptor_buffer` with `descriptorBuffer`, plus buffer device address
+  and synchronization2, when creating the Blender device. Verify `vkGetDescriptorEXT`,
+  `vkCmdBindDescriptorBuffersEXT`, `vkCmdSetDescriptorBufferOffsetsEXT`,
+  `vkGetDescriptorSetLayoutSizeEXT` and `vkGetDescriptorSetLayoutBindingOffsetEXT`, plus
+  core or KHR `vkGetBufferDeviceAddress`, `vkCmdPipelineBarrier2` and `vkCmdWriteTimestamp2`.
+  The provider validates those entry points; Blender must check the enabled feature chain,
+  the selected shaders' capabilities and the chosen formats on that device.
+- Auto chooses on physical-device support. FP8 needs `VK_EXT_shader_float8`,
+  `VK_KHR_cooperative_matrix`, `shaderFloat8`, `shaderFloat8CooperativeMatrix` and
+  `shaderFloat16`. The probe looks for compute subgroup `16×16×16` matrices with FP16 and
+  FP8 E4M3 inputs and non-saturating FP32 accumulation. Physical support does not prove
+  Blender enabled it. Start with explicit INT8 on eligible devices, exercise FP8 separately,
+  and require context creation and a validation-clean dispatch on the target driver.
+- Query render size and jitter from the provider. It rounds quality-mode render extents
+  up, computes the phase count as `int(8 * (display_width / render_width)^2)`, and returns
+  `Halton((index % phase_count) + 1, bases 2 and 3) - 0.5` in render pixels. The pinned
+  implementation rejects extents below 64 pixels on either axis, output beyond
+  `7680×4320`, input larger than output, or a dispatch beyond the context's capacity.
+- For the first direct path use scene-linear `RGBA16F` input and a distinct `RGBA16F`
+  storage output, render-resolution `RG16F` or `RGBA16F` motion, and `R32F` depth (or
+  `D32F`/`D32F_S8` tagged as a depth target, including the stencil tag where present).
+  Query exposure requirements after creation: use a sampled `1×1` `R16F`/`R32F` exposure
+  or request auto exposure. The resource query does not advertise optional masks, but
+  [`dispatch`](https://github.com/Astyyyyy/fsr4-vk/blob/b0125ea9798633750f83ebabbc00279bcb49d8dd/src/provider/provider.cpp)
+  accepts one sampled reactive/transparency mask, or the same image in both fields.
+  It rejects two different masks. Use `R8_UNORM` for the shared mask.
+
+`ffxDispatch` records into a caller-owned `VkCommandBuffer`; the host still controls
+submission. The provider allocates its own history, descriptor/constant buffers and
+external image views. The pinned
+[`QualityContext`](https://github.com/Astyyyyy/fsr4-vk/blob/b0125ea9798633750f83ebabbc00279bcb49d8dd/src/runtime/context.hpp)
+advances through 64 frame slots and uses GPU events to retire internal pipelines and
+staging outputs. Serialize each view's context, bound submissions with Blender's
+completion values and retain the images until their GPU use completes. Plan resize and
+teardown outside the render callback: upstream can call `vkDeviceWaitIdle` on context
+destruction and on some fallback image reallocations. Disable debug captures for
+normal rendering; they can record copies and perform file I/O. Report missing features
+or context failures and keep the native renderer. The setup command and Rust checks
+do not validate either model on a live Blender device.
 
 ### EEVEE: Vulkan render-graph integration
 
@@ -189,16 +344,14 @@ Start with the viewport's single-eye Combined path. Leave final render, passes, 
 views and viewport compositor paths on native resolution/temporal accumulation until tested.
 Own a provider context and persistent display-size output per view, along with a frame-slot
 ring retired on Blender's submission timeline. Before device creation, extend
-[GHOST's Vulkan setup](../intern/ghost/intern/GHOST_ContextVK.cc) to negotiate the provider's
-required device features, notably `VK_EXT_descriptor_buffer`, and its required entry points.
-Use INT8 where supported; choose FP8 only with enabled float8/cooperative-matrix features
-and a passing provider query. Stock Vulkan support alone does not qualify the device.
+[GHOST's Vulkan setup](../intern/ghost/intern/GHOST_ContextVK.cc) to negotiate the features
+above. Keep the active device if it lacks the optional feature set and disable FSR.
 
 1. At `Instance`/`ShadingView` setup, match the provider's queried quality sizes (nominal
    scale 0.50–0.67) to the display extent. Acquire `RenderBuffers` at the internal size
    and keep the present target at full size. The branch's color buffer is `combined_tx`,
    not `color_tx`. `Camera::sync` keeps the unjittered projection for culling/velocity;
-   `ShadingView::update_view` applies Halton(2, 3) minus half a pixel via the existing
+   `ShadingView::update_view` applies the provider's Halton offset via the existing
    `Film::pixel_jitter_get` hook, once per presented sample. Convert to NDC with `2*j/extent`
    and pass the same offset to FFX in render pixels. Never jitter velocity twice.
 2. After scene shading and transparency, before `film.accumulate` and before display
@@ -217,15 +370,18 @@ and a passing provider query. Stock Vulkan support alone does not qualify the de
    render-graph recorder call `ffxDispatch` on Blender's `VkCommandBuffer` outside
    dynamic rendering: inputs are `SHADER_READ_ONLY_OPTIMAL`/FFX `COMPUTE_READ`, output
    is `GENERAL`/`UNORDERED_ACCESS`. Track the post-dispatch barrier for sampling the output
-   into the native viewport. No queue submission or wait-idle from the provider adapter.
-   Keep input references beyond `RenderBuffers::release` until the frame retires.
+   into the native viewport. The adapter must not submit separately or wait-idle in
+   per-frame work. Keep input references beyond `RenderBuffers::release` until the
+   frame retires.
 4. Bypass native temporal accumulation on those frames. Feed FSR equal-sized render
-   inputs and a direct storage output; do not opt into its staging-output path.
-   Use exact-size exposure inputs or an explicit exposure image to avoid its padded-color
-   copy. That is zero-copy at the Blender/provider boundary; FSR still owns its private
-   compute history. Reset both histories on resize, camera/scene cuts, topology/scale
-   changes, nonsequential seeks and backend switches. Fall back without losing a usable
-   viewport if the dispatch reports an error.
+   inputs and a direct storage output. Avoid display-resolution motion resampling,
+   staging output and the padded-color copy in auto exposure: use render-resolution
+   motion and either an explicit exposure image or an exact-size color input for
+   auto exposure. The direct path is zero-copy at the Blender/provider boundary; FSR
+   still uses private compute history. Reset both histories on resize, camera/scene cuts,
+   topology/scale changes, nonsequential seeks and backend switches. A rejected dispatch
+   must not present its output or submit a partially recorded provider pass. Report the
+   error and resume native rendering.
 
 Acceptance: Vulkan validation clean on native Linux and Windows, no CPU readback or staging
 copy in a GPU trace of the supported path, unchanged native modes with FSR off, and captures
@@ -291,11 +447,64 @@ NVIDIA DLSS viewport denoiser is a separate feature.
 
 NaMgAI (Yang Jimin) already landed the hybrid contracts/material routing (`f1188042`),
 EEVEE source lighting and volume observers (`7daa099a`), Cycles dispatch/volume hooks
-(`17bb7e8f`) and P1 fixtures (`8b2f9083`). Rebase those contracts first; do not create a
-second hybrid engine. Assign each contribution once through
-[hybrid_contract.hh](../source/blender/render/hybrid/hybrid_contract.hh) and
-[hybrid_scheduler.hh](../source/blender/render/hybrid/hybrid_scheduler.hh), preserving the
-source material/backend, view and sample identity and selected shadow policy.
+(`17bb7e8f`) and P1 fixtures (`8b2f9083`). The checked-in
+[`BLENDERPP_HYBRID` entry point](../source/blender/render/intern/hybrid_engine.cc)
+synchronizes the scene and reports why it cannot yet render it. The diagnostic adapters,
+fixture generator and runner cover parts of P1. They do not establish a production
+integrator or a passing full interaction matrix.
+
+The hybrid plan v0.6, its v2 phase and decision records, and the October 24 P1 audit
+define the target: one scene and one render, with EEVEE or Cycles chosen per material.
+Different faces of one mesh can choose different backends through their material slots.
+Both participate in visibility, shadows, reflection, transmission, indirect lighting
+and media in the same render. Preserve each source node graph and the original engines'
+independent modes. Compositing two finished Beauty images or substituting baked textures
+for live materials would miss these interactions. The
+[hybrid milestones](ROADMAP.md#hybrid-renderer-milestones) separate
+P1 mechanism tests from the production integration and release work. The archived Windows
+5.2.2 component captures are reference evidence, not measurements of this branch.
+
+### Scene, materials and scheduling
+
+- Reuse [`Material.hybrid_backend` and output selection](../source/blender/makesrna/intern/rna_material.cc)
+  and keep EEVEE, Cycles and `ALL` outputs intact. Resolve and save the backend from
+  the explicit choice, the scene default, or EEVEE when there is no scene, in that order.
+  Use a compatible `ALL` output when there is no matching source output.
+  Migrate only unambiguous legacy sources. Report unresolved materials and let the
+  user choose world, camera, color and timing settings on scene merge. Never
+  rewrite external libraries: offer an explicit override or local copy. Backend
+  animation uses discrete keys evaluated at the actual shutter sample time; a
+  sample exactly on a key uses the new backend.
+- Extend [`hybrid_scene.cc`](../source/blender/render/intern/hybrid_scene.cc) from its
+  evaluated-mesh snapshot to a shared render Depsgraph epoch with final displaced
+  surfaces, curves/hair, instances, motion, lights, attributes and volume boundaries.
+  Use native geometry generators and publish their effective primitive and material
+  identities. Each backend can build its own acceleration structures from that
+  authority. Keep a full rebuild as the reference for incremental invalidation.
+  An old preview can be labeled stale; final rendering accepts only the requested epoch.
+- Route typed queries through [the shared contract](../source/blender/render/hybrid/hybrid_contract.hh)
+  and [scheduler](../source/blender/render/hybrid/hybrid_scheduler.hh). Carry instance,
+  primitive and material identity, epoch/generation, ray/view, shutter and lens
+  sample, path throughput, bounce state, RNG and light sample across an adapter
+  boundary. Use the reference scheduler for correctness and batch only certified
+  device combinations. Resume a result once in its original path; reject stale
+  completions after edits or cancellation. Do not silently move unsupported OSL
+  or GPU queries to a different executor.
+- Store the versioned source-compatible or enhanced RGB shadow policy separately
+  from material node semantics. Preserve compatibility on import; enable enhanced
+  shadows for new scenes after validating them. For the same light sample, let the
+  native representation own the whole compatible case or evaluate the declared
+  shared transmittance segment. Do not multiply overlapping visibility estimators.
+  Keep true internal ray/bounce state in both material profiles; only node-visible
+  `Light Path` and Raycast values use the selected profile.
+
+### NPR, indirect light and smoke
+
+Apply Blender 5.3's material lighting nodes to eligible EEVEE source graphs. Keep the
+NaMgAI dispatch and test that the original Cycles path can resume from actual EEVEE
+evaluations at secondary hits. Screen-dependent operations and SSS need a validated
+query view/domain and real derivatives; a primary-camera color buffer cannot stand in
+for an off-screen reflection or refraction.
 
 1. Preserve EEVEE's existing [`ShaderNodeShaderToRGB`](../source/blender/nodes/shader/nodes/node_shader_shader_to_rgb.cc)
    and `closure_to_rgba_forward`/hybrid variants. Use an explicit Cycles export/compiler
@@ -310,25 +519,58 @@ source material/backend, view and sample identity and selected shadow policy.
    ramps to this value. Keep per-hit and pass identity for deferred responses; never reuse
    a screen-space color lookup for a secondary ray.
 3. Evaluate an independently selected physical BSDF for bounce sampling, MIS, indirect GI,
-   reflections and volume lighting. Start with the unstyled input closure as the GI
-   default; expose an opt-in override after material RNA/versioning review. Track primary
-   stylized radiance and indirect throughput separately. Do not put the converted color
-   into emission where it would light the scene again. Validate with shared-light targets
-   and a reflective witness plane; changing a primary ramp must not change indirect energy.
+   reflections and volume lighting. Use the unstyled input for GI in the first fixture.
+   Use a contribution ledger to distinguish direct,
+   emission, world, probe and path GI estimates and write each once. Retain source GI
+   for imported scenes; the default for new projects is still open. Keep primary
+   stylized radiance out of the physical emission term. Compare per-light thresholding
+   with thresholding after accumulation before deciding the new hybrid NPR default.
+   On a shared-light target and reflective witness plane, changing the primary ramp
+   must leave the independent indirect lighting unchanged.
 4. Keep Cycles' [heterogeneous integration](../intern/cycles/kernel/integrator/shade_volume.h)
    and native volume-stack bounds/majorants, adaptive or fixed stepping, phase sampling
    and RNG. Use [hybrid_volume_path.h](../intern/cycles/kernel/integrator/hybrid_volume_path.h)
    for path segments and `hybrid_volume_coefficients.h` for typed coefficient queries from
    EEVEE's [volume observer](../source/blender/draw/engines/eevee/eevee_hybrid_volume.cc).
-   Map evaluated smoke/OpenVDB grids by object and spectrum; preserve density, emission,
-   extinction, phase and ray interval endpoints as sources move. Compose a front volume
-   interval as `L_front + T_front * L_behind`, with one owner for each interval and
-   shadow/indirect contribution. Do not march the same interval in both engines.
+   The observer samples EEVEE's native volume pass; it does not provide arbitrary-point
+   coefficients for Cycles. Implement that query domain before mixed marching. Keep the
+   per-medium density, absorption/scattering, emission, individual phase lobes and ray
+   interval endpoints; do not average anisotropy into one phase. Use matching shutter and
+   lens samples and one owner per interval. Compose a front interval as
+   `L_front + T_front * L_behind`. Preserve source-compatible transport where validated
+   and require an explicit policy choice when combined integration changes the result.
 
-Extend `tests/python/hybrid_render_tests.py` and the P1 native volume, source-node and shadow
-fixtures for ramps/alpha, moving and overlapping smoke, empty volumes and backend switches.
-Check the default no-hybrid renders against upstream, then compare CPU and HIP Cycles and
-EEVEE source semantics before enabling temporal reconstruction for hybrid frames.
+### One Film and hybrid acceptance
+
+Accumulate raw scene-linear RGBA, coverage, pass data and IDs once in the shared Film.
+Keep a stable mapping for conflicting AOV or light-group names with different semantics.
+For nonlinear NPR, publish linear light groups and the inputs needed to rerun the actual
+stylization. A regrade that changes transport requires a rerender. For a fixed plate,
+Shadow Catcher exports signed `with_interaction - without_interaction` RGB plus coverage
+and the plate contract; changing the plate or lighting requires a new calculation.
+The [Film contribution ledger](../source/blender/render/hybrid/hybrid_contribution.hh)
+can observe raw writes for tests; it is not another accumulator.
+
+Test pure EEVEE and pure Cycles against separate pinned stock renders. For mixed tests
+use analytical or independent references, including ablation of each light term,
+per-pixel hit/coverage and coupled reflection/transmission and smoke. Extend
+[`hybrid_p1_interactions.py`](../tests/python/hybrid_p1_interactions.py) and use the
+[`hybrid_render_tests.py`](../tests/python/hybrid_render_tests.py) manifest runner to
+check the actual executor and output of each case. The fixture generator is not a
+render test by itself, and the runner currently supports P1 only.
+
+Keep each run in a new evidence directory. Pin the source and dependency revisions,
+build configuration, binary, fixtures, device/driver and effective settings. Keep raw
+undenoised EXR and alpha/depth/ID/coverage with previews, trace data and per-case results.
+For the planned synthetic P1 fixtures use `512×512`, 256 and 1024 samples and seeds
+`0, 1, 17, 42, 65535`. Record the actual sequence if the stock renderer cannot accept
+a seed. Keep upstream regression cases at their original settings.
+Freeze ROI, masks and tolerances from independent references before running acceptance:
+measure max absolute error, RMSE and relative error; measure temporal differences, edge
+drift and ghosting across continuous, cold and out-of-order frames. Keep missing and
+failed cases explicit. A component probe or correct rejection cannot pass the
+corresponding supported render case. Add OIDN and FSR comparisons only after the
+raw integrated path passes, so temporal history cannot hide transport errors.
 
 ## Minimal egui host and Dōri theme
 
@@ -435,11 +677,15 @@ every strip a spatial source.
 
 ## Landing order and verification
 
-Land the Rust ABI/host lifetime and font catalog first, followed by paint and material
-bindings. Add VSE interchange and role/scoping work once they share a timing model.
-Keep FSR, HIP interop, NPR and Steam Audio behind separate opt-in switches until their
-native test matrices pass. For render changes, use focused Blender fixtures and
-Vulkan/HIP validation captures; for audio, add callback allocation and underrun tests.
+Land the native VSE edits and bake coverage fixes before porting the corresponding studio
+workflows. The Rust ABI and font catalog can proceed in parallel. Build paint and material
+bindings on native image/bake targets, and add VSE finishing, FCPXML and audio roles after
+native strip inputs and the timing fixtures are in place. Reconcile the Vulkan baseline
+before adding the hosted renderer or FSR; run the NaMgAI fixtures before adopting the EEVEE
+lighting nodes or changing hybrid dispatch. Keep FSR, HIP interop, NPR and Steam Audio behind
+separate opt-in switches until their native test matrices pass. For GPU work use validation
+captures; for audio, test callback allocation and underruns.
+See the [roadmap](ROADMAP.md) for stage dependencies and release criteria.
 The scaffold's checks are `cargo check --workspace`, `cargo test --workspace` and
 `cargo fmt --all -- --check` from `extern/bpp_rust/`. Those checks do not validate a
 provider build or GPU dispatch.
