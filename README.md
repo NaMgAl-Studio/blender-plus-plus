@@ -10,6 +10,9 @@ to Dōri without losing timecode.
 [5.3 backports](#blender-53-backports) ·
 [Roadmap](https://github.com/NaMgAl-Studio/blender-plus-plus/blob/feat/studio-integration/docs/ROADMAP.md) · [Quick start](#quick-start) ·
 [Optional FSR setup](#optional-fsr-setup) · [Credits](#credits--upstream-attributions)
+ [Engine architecture](https://github.com/NaMgAl-Studio/blender-plus-plus/blob/feat/studio-integration/docs/HYBRID_ENGINE_ARCHITECTURE.md) ·
+ [Implementation research](https://github.com/NaMgAl-Studio/blender-plus-plus/blob/feat/studio-integration/docs/IMPLEMENTATION_RESEARCH.md) ·
+ [Reference audit](https://github.com/NaMgAl-Studio/blender-plus-plus/blob/feat/studio-integration/docs/AUDIT_REFS.md)
 
 **Development status:** This branch has first-party hybrid render diagnostics and fixtures,
 a Rust workspace and a local FSR provider build command on a Blender 5.2.2 core. The 5.3
@@ -22,7 +25,7 @@ backports, studio tools, GPU upscaling and audio round-trip below are planned.
 | Paint and materials | UDIMs, texture paint, baking, shader nodes | A masked PBR layer stack per texture set and tileable texture graphs. Stream cooked results into Blender `Image` (`ImBuf`) datablocks and Principled BSDF sockets. |
 | Video finishing | VSE ripple editing, retiming, compositor strips and OTIO interchange | FCPXML round-trip, strip value/velocity controls, loudness and true-peak metering, and reviewed Whisper captions. |
 | Type | Text objects, VSE titles, font loading and packing | A shared, hash-verified font catalog with script coverage for reproducible titles. |
-| Rendering | EEVEE Shader to RGB and material lighting nodes, Cycles volumes and OIDN | Cycles primary-ray NPR with independent indirect lighting and shared smoke, EEVEE Vulkan FSR 4.1.1, and a Cycles HIP temporal prefilter before OIDN. |
+| Rendering | EEVEE Shader to RGB and material lighting nodes, Cycles volumes and OIDN | Cycles primary-ray NPR with independent indirect lighting and shared smoke, EEVEE/Cycles hybrid ray tracing, HZB/Vulkan ray-query and BVH contact paths, EEVEE Vulkan FSR 4.1.1, and a Cycles HIP temporal prefilter before OIDN. |
 | Sound | Audaspace, VSE sound strips and 3D speakers | Steam Audio HRTF and occlusion, role-tagged clips and speakers, and a Dōri round-trip with a timecode-burned proxy, BWF stems and live transport. |
 
 The existing Viewport, Outliner, Properties, Node Editors and `scripts/startup/bl_ui/`
@@ -137,6 +140,7 @@ does not enable viewport upscaling.
 | [Pro-Wave](https://github.com/fabox-os/Pro-Wave) | fabox-os/Pro-Wave contributors. GPL-3.0-or-later. |
 | [AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | Advanced Micro Devices, Inc. The pinned SDK DLL is an explicit MIT exception. The provider also uses MIT-licensed FFX headers. |
 | [Open Image Denoise](https://github.com/RenderKit/oidn) | Intel Corporation and OIDN contributors. Apache-2.0; Cycles' existing denoiser and the planned HIP temporal path's filter. |
+| [Embree](https://github.com/RenderKit/embree) | Intel Corporation and Embree contributors. Apache-2.0. Blender++ uses the existing optional Cycles Embree 4.4.1 dependency for native BVH acceleration. |
 | [Audaspace](https://audaspace.github.io/) and [Blender Developer Documentation](https://projects.blender.org/blender/blender-developer-docs) | Jörg Müller and Audaspace contributors (Apache-2.0); Blender documentation contributors (CC BY-SA 4.0 unless noted). |
 
 The Rust workspace is GPL-3.0-or-later. See

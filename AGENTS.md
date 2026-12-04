@@ -4,7 +4,9 @@
 
 Keep Blender's data, evaluation, build, and platform contracts intact. Use the
 [implementation blueprint](docs/IMPLEMENTATION_RESEARCH.md) for subsystem contracts and
-the [roadmap](docs/ROADMAP.md) for dependencies and acceptance criteria.
+the [hybrid engine architecture](docs/HYBRID_ENGINE_ARCHITECTURE.md) for landed P1 code,
+P1-P5 boundaries and the hybrid ray tracing proposal. Use the [roadmap](docs/ROADMAP.md)
+and [reference audit](docs/AUDIT_REFS.md) for dependencies and acceptance criteria.
 
 - Keep `_refs/` outside the repo and untracked. Leave those checkouts and the Dōri checkout
   read-only after cloning. Use the local planning archive as reference; document decisions
@@ -68,6 +70,9 @@ authoritative; do not import a standalone app shell or a second project model.
 `BLENDERPP_HYBRID` is a diagnostic entry point. Follow the
 [hybrid milestones](docs/ROADMAP.md#hybrid-renderer-milestones), with P2a supplying the
 diagnostic host for P1. P1 remains open; partial fixture passes do not close a phase.
+The [hybrid engine architecture](docs/HYBRID_ENGINE_ARCHITECTURE.md) is the detailed
+source for landed commits, proposed HZB/Vulkan ray-query/Cycles BVH work, cache ownership,
+and Temporal-OIDN/FSR reconstruction.
 The [P1–P5 synthesis and archive contracts](docs/IMPLEMENTATION_RESEARCH.md#p1-p5-roadmap-and-archive-contracts)
 distinguish the planning archive's historical Windows evidence from verification on this
 branch. The archive reports P1 in progress, not accepted; do not treat an archived

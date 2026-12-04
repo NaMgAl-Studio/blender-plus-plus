@@ -13,6 +13,13 @@ Source in this repository
   https://audaspace.github.io/
   Apache-2.0. See extern/audaspace/LICENSE and extern/audaspace/AUTHORS.
 
+First-party project work
+
+- NaMgAl-Studio (co-maintainers naalmg/Yang Jimin and triadwoozie) develops
+  the Blender++ hybrid renderer and studio integrations in this repository.
+  Dōri is a first-party project shared by the team. Dōri's Pro-Wave-derived
+  architecture is credited separately below under the upstream source project.
+
 Local provider build and renderer dependencies
 
 - Astyyyyy and fsr4-vk contributors:
@@ -34,6 +41,10 @@ Local provider build and renderer dependencies
   https://github.com/RenderKit/oidn/blob/master/LICENSE.txt
   Apache-2.0. OIDN is an existing Blender build dependency and the planned
   Temporal-OIDN HIP path uses its denoising filter.
+- Intel Corporation and Embree contributors:
+  https://github.com/RenderKit/embree
+  Apache-2.0. Blender++ uses Embree 4.4.1 only as an existing optional Cycles
+  acceleration dependency. Credits do not imply that Intel sponsors the project.
 
 Studio tool, audio and documentation references
 

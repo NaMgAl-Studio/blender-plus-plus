@@ -1,8 +1,12 @@
 # Blender++ roadmap
 
-The current branch has the Blender 5.2.2 core, NaMgAI's hybrid diagnostics and
+The current branch has the Blender 5.2.2 core, first-party hybrid diagnostics and
 fixtures, and the Rust scaffold with a DLL-only FSR provider build command.
 The 5.3 backports, mixed production renderer and studio tools below are planned.
+
+The [hybrid engine architecture](HYBRID_ENGINE_ARCHITECTURE.md) records landed P1 code,
+P1-P5 Rust boundaries, and the proposed HZB plus Vulkan ray-query/Cycles BVH rendering
+track.
 
 ## Studio integration
 
@@ -12,6 +16,7 @@ The 5.3 backports, mixed production renderer and studio tools below are planned.
 | Studio host, paint and materials | Develop the Rust ABI and font catalog in parallel. Reconcile Vulkan before mounting the tool regions. Add the UDIM layer stack and tileable texture cook on Blender's `Image`/`ImBuf` and Principled outputs. | Regions share Blender's device; native UI still works without them. Texture edits survive undo/save/reload and look correct in both preview engines. |
 | VSE finishing and Dōri | After native strip edits and timing tests, add FCPXML, parameter velocity, loudness and caption workflows. Ship role metadata and proxy/BWF round-trip before live sync and Steam Audio. | Fractional and drop-frame timecode align on reimport; ordinary Audaspace playback stays intact without the optional spatial SDK. |
 | GPU reconstruction | Run the [FSR provider](IMPLEMENTATION_RESEARCH.md#fsr-411-provider-and-setup) on Blender's Vulkan device after the native Vulkan baseline. Start with render-resolution EEVEE inputs and a direct output. Probe Cycles HIP/OIDN interop separately. | Native rendering stays usable without the provider. A GPU capture proves the supported copy-free dispatch path and correct history resets. |
+| Hybrid ray tracing | Use EEVEE HZB and validated off-screen Vulkan ray queries beside Cycles native BVH lookups. Add near-screen and world-probe radiance reuse only after transport ownership and GPU publication are proven. | HZB, ray-query, Cycles BVH and both cache domains pass paired hit, temporal, media, cancellation and stale-publication fixtures; no cache hides P1 transport defects. |
 
 Use native Blender where it covers the requirement better. Keep ArtCraft's distinct
 authoring and interchange features, without importing its standalone editors or

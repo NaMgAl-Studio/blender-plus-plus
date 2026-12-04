@@ -8,6 +8,11 @@ Relative source links name hooks in this checkout; upstream commits identify the
 to evaluate. The Rust workspace has models, FFI scaffolding and the DLL-only setup command.
 The backports, studio tools and runtime integrations below are planned.
 
+The exact landed P1 code, P1-P5 execution map, decision register, and proposed
+EEVEE HZB/Vulkan ray-query/Cycles BVH pipeline are documented in
+[HYBRID_ENGINE_ARCHITECTURE.md](HYBRID_ENGINE_ARCHITECTURE.md). That document distinguishes
+implemented contracts and shaders from production renderer work that is still open.
+
 ## Blender 5.3 backport priorities
 
 Choose the native 5.3 implementation when it exists and fits the Blender workflow better:
@@ -572,6 +577,30 @@ failed cases explicit. A component probe or correct rejection cannot pass the
 corresponding supported render case. Add OIDN and FSR comparisons only after the
 raw integrated path passes, so temporal history cannot hide transport errors.
 
+## Hybrid ray tracing direction
+
+Keep the landed P1 query and Raycast protocol as the CPU and native service reference;
+do not describe it as Vulkan acceleration structure support. The production target is
+three cooperating domains:
+
+1. EEVEE's existing front/back HZB and planar/screen/fallback passes provide approximate
+   near-field contact and preview traces.
+2. An optional off-screen Vulkan inline query path uses `VK_KHR_ray_query` over native
+   BLAS/TLAS data from the shared evaluated scene. It requires acceleration structure,
+   ray query, buffer address, descriptor and synchronization capabilities in GHOST.
+3. Cycles continues exact native path events through its BVH and SVM/OSL surface adapter.
+
+A screen miss is not a world miss. Authoritative exact domains require a validated
+world hit or an explicit miss, and only one estimator may own direct or cached radiance.
+View-local near radiance and world probe radiance are separate caches with epoch,
+primitive/view/direction/material dependencies and GPU-complete publication tickets.
+These caches may be labeled stale for preview use but cannot enter final Film.
+
+Add the proposed pipeline after P1 transport and probe ownership pass. Reuse FSR and
+Temporal-OIDN only after raw Combined/Depth/Motion and Cycles path ownership are stable.
+The complete architecture, ownership states and validation matrix are in
+[HYBRID_ENGINE_ARCHITECTURE.md](HYBRID_ENGINE_ARCHITECTURE.md).
+
 ## Minimal egui host and Dōri theme
 
 Use [Blender's region types](../source/blender/blenkernel/BKE_screen.hh) for opt-in studio
@@ -676,6 +705,9 @@ every strip a spatial source.
    version mismatches, stale sessions and a saturated queue.
 
 ## P1-P5 roadmap and archive contracts
+
+See [HYBRID_ENGINE_ARCHITECTURE.md](HYBRID_ENGINE_ARCHITECTURE.md) for the exact landed
+four-commit evidence, P1-P5 crate boundaries, and hybrid HZB/ray-query/BVH trace design.
 
 The planning archive under `temp/planning/` is read-only. This synthesis reflects its
 approved decisions, stage plans and P1 continuation handoff without treating archived
