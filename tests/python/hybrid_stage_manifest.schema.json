@@ -1,0 +1,551 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Blender++ P1 frozen stage test manifest v1",
+  "description": "Structural schema plus mandatory runtime hash/approval/matrix/coverage checks. Validation is NOT render acceptance or P1 completion. Reference-only execution may use an explicitly UNFROZEN_REFERENCE_COLLECTION threshold stub.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "stage",
+    "decision_revision",
+    "decision_register",
+    "policy_profile",
+    "source",
+    "binaries",
+    "settings",
+    "required_cases",
+    "required_subcases",
+    "cases"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "stage": {
+      "const": "P1"
+    },
+    "decision_revision": {
+      "const": "USER-2026-10-06-ALL-RECOMMENDATIONS"
+    },
+    "decision_register": {
+      "$ref": "#/$defs/file_ref"
+    },
+    "policy_profile": {
+      "$ref": "#/$defs/file_ref"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "commit",
+        "dirty_diff",
+        "cmake_cache",
+        "stage_document",
+        "dependencies"
+      ],
+      "properties": {
+        "commit": {
+          "const": "d13f752e3b9c4f8c261cda552b1021f8bcc0382c"
+        },
+        "dirty_diff": {
+          "$ref": "#/$defs/file_ref"
+        },
+        "cmake_cache": {
+          "$ref": "#/$defs/file_ref"
+        },
+        "stage_document": {
+          "$ref": "#/$defs/file_ref"
+        },
+        "dependencies": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/file_ref"
+          }
+        }
+      }
+    },
+    "binaries": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "candidate",
+        "reference"
+      ],
+      "properties": {
+        "candidate": {
+          "$ref": "#/$defs/file_ref"
+        },
+        "reference": {
+          "$ref": "#/$defs/file_ref"
+        }
+      }
+    },
+    "settings": {
+      "$ref": "#/$defs/settings"
+    },
+    "required_cases": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required_subcases": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/case"
+      }
+    }
+  },
+  "$defs": {
+    "file_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height",
+        "seeds",
+        "samples",
+        "frames",
+        "sequence_modes",
+        "max_bounces",
+        "transparent_max_bounces",
+        "denoising",
+        "adaptive_sampling",
+        "view_transform",
+        "look",
+        "exposure",
+        "gamma",
+        "raw_color_space",
+        "ocio"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 512
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 512
+        },
+        "seeds": {
+          "const": [
+            0,
+            1,
+            17,
+            42,
+            65535
+          ]
+        },
+        "samples": {
+          "const": [
+            256,
+            1024
+          ]
+        },
+        "frames": {
+          "const": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43,
+            44,
+            45,
+            46,
+            47,
+            48
+          ]
+        },
+        "sequence_modes": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "CONTINUOUS",
+              "COLD_FRAME",
+              "SHUFFLED",
+              "HISTORY_PURGED"
+            ]
+          }
+        },
+        "max_bounces": {
+          "type": "integer",
+          "minimum": 12
+        },
+        "transparent_max_bounces": {
+          "type": "integer",
+          "minimum": 16
+        },
+        "denoising": {
+          "const": false
+        },
+        "adaptive_sampling": {
+          "const": false
+        },
+        "view_transform": {
+          "const": "Standard"
+        },
+        "look": {
+          "const": "None"
+        },
+        "exposure": {
+          "const": 0
+        },
+        "gamma": {
+          "const": 1
+        },
+        "raw_color_space": {
+          "const": "SCENE_LINEAR"
+        },
+        "ocio": {
+          "$ref": "#/$defs/file_ref"
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "role",
+        "path"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "enum": [
+            "raw",
+            "depth",
+            "ids",
+            "coverage",
+            "edge",
+            "settings",
+            "trace",
+            "preview",
+            "ledger",
+            "legacy_suite"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dtype": {
+          "enum": [
+            "F32_LE",
+            "U64_LE",
+            "U8"
+          ]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 512
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 512
+        },
+        "channels": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "seed": {
+          "enum": [
+            0,
+            1,
+            17,
+            42,
+            65535
+          ]
+        },
+        "samples": {
+          "enum": [
+            256,
+            1024
+          ]
+        },
+        "frame": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 48
+        },
+        "sequence_mode": {
+          "enum": [
+            "CONTINUOUS",
+            "COLD_FRAME",
+            "SHUFFLED",
+            "HISTORY_PURGED"
+          ]
+        },
+        "observer": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "group": {
+          "type": "string",
+          "minLength": 1
+        },
+        "profile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "phases": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "reference",
+              "candidate"
+            ]
+          }
+        }
+      }
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "test_ids",
+        "E_ids",
+        "kind",
+        "outcome",
+        "fixture_generator",
+        "args",
+        "inputs",
+        "reference_mode",
+        "expected_executor",
+        "required_outputs",
+        "timeout_seconds",
+        "min_checks",
+        "coordinates",
+        "animated",
+        "observers"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "test_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "E_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^E(0[1-9]|1[0-8])$"
+          }
+        },
+        "kind": {
+          "enum": [
+            "RENDER",
+            "STRUCTURAL"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "POSITIVE",
+            "NEGATIVE"
+          ]
+        },
+        "fixture_generator": {
+          "$ref": "#/$defs/file_ref"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "inputs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/file_ref"
+          }
+        },
+        "reference_mode": {
+          "enum": [
+            "ORIGINAL",
+            "ANALYTIC",
+            "INDEPENDENT"
+          ]
+        },
+        "expected_executor": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "ORIGINAL_EEVEE_GPU",
+              "ORIGINAL_CYCLES_CPU",
+              "INDEPENDENT_REFERENCE",
+              "STRUCTURAL"
+            ]
+          }
+        },
+        "required_outputs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/output"
+          }
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "min_checks": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "coordinates": {
+          "type": "object",
+          "required": [
+            "domain"
+          ],
+          "properties": {
+            "domain": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "animated": {
+          "type": "boolean"
+        },
+        "observers": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expected_failure": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "error_code"
+          ],
+          "properties": {
+            "error_code": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "outcome": {
+                "const": "NEGATIVE"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "expected_failure"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "expected_failure"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

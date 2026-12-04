@@ -214,6 +214,53 @@ add_system_python_test(
 # GENERAL PYTHON CORRECTNESS TESTS
 # ------------------------------------------------------------------------------
 
+# Host-only guards for the formal P1 manifest/quality protocol. These never
+# certify rendering or replace any of the24 original HybridP1Subcheck tests.
+add_python_test(
+  hybrid_p1_unified_runner_guards
+  ${CMAKE_CURRENT_LIST_DIR}/test_hybrid_render_tests.py
+  --out-root ${TEST_OUT_DIR}/hybrid_p1_unified_runner_guards
+)
+set_tests_properties(hybrid_p1_unified_runner_guards PROPERTIES LABELS "HybridP1ProtocolGuard")
+
+# Full named shadow-sample identities and lossless large-capture streaming.
+# Synthetic guards only; keep every original rendering test unchanged.
+add_python_test(
+  hybrid_p1_shadow_sample_identity_guards
+  ${CMAKE_CURRENT_LIST_DIR}/test_hybrid_shadow_sample_identity.py
+  --out-root ${TEST_OUT_DIR}/hybrid_p1_shadow_sample_identity_guards
+)
+set_tests_properties(hybrid_p1_shadow_sample_identity_guards PROPERTIES LABELS "HybridP1ProtocolGuard")
+
+
+# Canonical inventory and fixture input checks are not image/render acceptance.
+# Keep them outside HybridP1Subcheck so the original GPU suite remains intact.
+add_python_test(
+  hybrid_p1_interaction_catalog_guards
+  ${CMAKE_CURRENT_LIST_DIR}/test_hybrid_p1_interactions.py
+  --out-root ${TEST_OUT_DIR}/hybrid_p1_interaction_catalog_guards
+)
+set_tests_properties(hybrid_p1_interaction_catalog_guards PROPERTIES LABELS "HybridP1ProtocolGuard")
+
+add_blender_test(
+  hybrid_p1_canonical_fixture_inputs
+  --disable-autoexec --debug-memory --python-exit-code 17
+  --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_interactions_fixture_audit.py
+  -- --out-root ${TEST_OUT_DIR}/hybrid_p1_canonical_fixture_inputs
+)
+set_tests_properties(hybrid_p1_canonical_fixture_inputs PROPERTIES LABELS "HybridP1FixtureInput")
+
+# Synthetic, portable volume/input/identity guards. These do not run a renderer
+# and do not require developer-local validation captures.
+foreach(guard_test IN ITEMS volume_spec source_negative_dependency capture_identity)
+  add_python_test(
+    hybrid_p1_${guard_test}_guards
+    ${CMAKE_CURRENT_LIST_DIR}/test_hybrid_p1_${guard_test}.py
+    --out-root ${TEST_OUT_DIR}/hybrid_p1_${guard_test}_guards
+  )
+  set_tests_properties(hybrid_p1_${guard_test}_guards PROPERTIES LABELS "HybridP1ProtocolGuard")
+endforeach()
+
 add_blender_test(
   script_load_keymap
   --python ${CMAKE_CURRENT_LIST_DIR}/bl_keymap_completeness.py
@@ -249,6 +296,199 @@ add_blender_test(
   script_disk_file_hash_service_test
   --python ${CMAKE_CURRENT_LIST_DIR}/bl_disk_file_hash_service_test.py
 )
+
+add_blender_test(hybrid_p1_backend_animation
+  --disable-autoexec --python-exit-code 17
+  --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_backend_animation.py
+  -- --out-root ${TEST_OUT_DIR}/hybrid_p1_backend_animation)
+set_tests_properties(hybrid_p1_backend_animation PROPERTIES LABELS "HybridP1Subcheck")
+
+# Native CY volume coefficient observer is its own category, never an extra
+# original24/GPU subcheck or evidence of mixed volume / P1 acceptance.
+if(WITH_CYCLES AND WITH_CYCLES_OSL)
+  add_blender_test(hybrid_p1_native_volume_coefficients
+    --disable-autoexec --debug-memory --python-exit-code 17
+    --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_native_volume_coefficients_v4.py
+    -- --out-root ${TEST_OUT_DIR}/hybrid_p1_native_volume_coefficients)
+  set_tests_properties(hybrid_p1_native_volume_coefficients PROPERTIES LABELS "HybridP1NativeVolumeService")
+endif()
+
+# A finite ORIGINAL native-froxel observer capture, not a point/mixed-volume
+# acceptance test and never an extra original24 HybridP1Subcheck.
+if(WITH_GPU_RENDER_TESTS)
+  add_blender_test(hybrid_p1_native_eevee_volume_observer
+    --disable-autoexec --debug-memory --python-exit-code 17
+    --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_native_eevee_volume_observer_v5.py
+    -- --out-root ${TEST_OUT_DIR}/hybrid_p1_native_eevee_volume_observer
+    --mode on --case overlap_outside --variant two_phase --samples 256 --capacity 1)
+  set_tests_properties(hybrid_p1_native_eevee_volume_observer PROPERTIES
+    LABELS "HybridP1NativeEVVolumeObserverCapture")
+endif()
+
+# Independent reference stays explicit even when GPU tests are disabled.
+set(BLENDERPP_P1_CAMERA_REFERENCE "" CACHE FILEPATH
+  "Frozen camera Position reference rendered by the unmodified Cycles executable")
+set(BLENDERPP_P1_SHADOW_REFERENCES "" CACHE PATH
+  "Directory of frozen native-light-shadow references from unmodified Cycles")
+set(BLENDERPP_P1_EV_LIGHTING_REFERENCES "" CACHE PATH
+  "Directory of independent original EV forward-lighting point references")
+set(BLENDERPP_P1_BYTE_COLOR_REFERENCE "" CACHE FILEPATH
+  "Independent upstream CPU byte conversion and original OCIO Film matrix reference")
+set(BLENDERPP_P1_SOURCE_VIEW_REFERENCE "" CACHE FILEPATH
+  "Independent unmodified EV auxiliary-view original Boolean/attribute component references")
+set(BLENDERPP_P1_SOURCE_CAMERA_SEQUENCE "" CACHE FILEPATH
+  "Independent original complete camera64 sequence for offscreen geometry")
+set(BLENDERPP_P1_SOURCE_VISIBLE_CAMERA_SEQUENCE "" CACHE FILEPATH
+  "Independent original complete camera64 sequence with target primary occlusions")
+set(BLENDERPP_P1_SOURCE_SEQUENCE_REFERENCE "" CACHE FILEPATH
+  "Original64-view Boolean controls, not rounded/fitted per-sample oracle")
+set(BLENDERPP_P1_SOURCE_RAW_REFERENCE "" CACHE FILEPATH
+  "Read-only original GPU exact sample references, full64 renderer unchanged")
+set(BLENDERPP_P1_SOURCE_GEOMETRY_REFERENCE "" CACHE FILEPATH
+  "Original GPU binary32 Raycast geometry reference, not quantized Film mean")
+# CPU-only node service is not an EV GPU/replay or full P1 acceptance test.
+if(WITH_CYCLES AND EXISTS "${BLENDERPP_P1_CAMERA_REFERENCE}" AND
+   EXISTS "${BLENDERPP_P1_BYTE_COLOR_REFERENCE}")
+  add_blender_test_allow_error(hybrid_p1_raycast_service
+    --disable-autoexec --python-exit-code 17
+    --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_raycast_service.py
+    -- --out-root ${TEST_OUT_DIR}/hybrid_p1_raycast_service
+    --camera-reference ${BLENDERPP_P1_CAMERA_REFERENCE}
+    --byte-color-reference ${BLENDERPP_P1_BYTE_COLOR_REFERENCE})
+  set_tests_properties(hybrid_p1_raycast_service PROPERTIES LABELS "HybridP1Subcheck")
+endif()
+# Blender++ native EV query subchecks. They do not certify P1 or mixed Beauty rendering.
+if(WITH_GPU_RENDER_TESTS)
+  add_blender_test_allow_error(hybrid_p1_node_semantics
+    --disable-autoexec --python-exit-code 17
+    --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_node_semantics.py
+    -- --out-root ${TEST_OUT_DIR}/hybrid_p1_node_semantics)
+  set_tests_properties(hybrid_p1_node_semantics PROPERTIES LABELS "GPU;HybridP1Subcheck")
+  add_blender_test_allow_error(hybrid_p1_eevee_native_lighting
+    --disable-autoexec --python-exit-code 17
+    --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_eevee_lighting.py
+    -- --out-root ${TEST_OUT_DIR}/hybrid_p1_eevee_native_lighting
+    --references "${BLENDERPP_P1_EV_LIGHTING_REFERENCES}")
+  set_tests_properties(hybrid_p1_eevee_native_lighting PROPERTIES LABELS "GPU;HybridP1Subcheck")
+  add_blender_test_allow_error(hybrid_p1_eevee_shadow_samples
+    --disable-autoexec --python-exit-code 17
+    --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_eevee_shadow_samples.py
+    -- --out-root ${TEST_OUT_DIR}/hybrid_p1_eevee_shadow_samples
+    --references "${BLENDERPP_P1_EV_LIGHTING_REFERENCES}")
+  set_tests_properties(hybrid_p1_eevee_shadow_samples PROPERTIES LABELS "GPU;HybridP1Subcheck")
+  add_blender_test_allow_error(
+    hybrid_p1_eevee_gpu_query
+    --disable-autoexec
+    --python-exit-code 17
+    --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_eevee_query.py
+    -- --out-root ${TEST_OUT_DIR}/hybrid_p1_eevee_gpu_query
+  )
+  set_tests_properties(hybrid_p1_eevee_gpu_query PROPERTIES LABELS "GPU;HybridP1Subcheck")
+  if(WITH_CYCLES)
+    # Actual original GPU graph, not the CPU-only Raycast service or full P1.
+    if(EXISTS "${BLENDERPP_P1_CAMERA_REFERENCE}" AND EXISTS "${BLENDERPP_P1_BYTE_COLOR_REFERENCE}")
+      add_blender_test_allow_error(hybrid_p1_raycast_gpu
+        --disable-autoexec --python-exit-code 17
+        --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_raycast_gpu.py
+        -- --out-root ${TEST_OUT_DIR}/hybrid_p1_raycast_gpu
+        --camera-reference "${BLENDERPP_P1_CAMERA_REFERENCE}"
+        --byte-color-reference "${BLENDERPP_P1_BYTE_COLOR_REFERENCE}")
+      set_tests_properties(hybrid_p1_raycast_gpu PROPERTIES LABELS "GPU;HybridP1Subcheck")
+    endif()
+    if(EXISTS "${BLENDERPP_P1_CAMERA_REFERENCE}" AND EXISTS "${BLENDERPP_P1_SOURCE_VIEW_REFERENCE}" AND
+       EXISTS "${BLENDERPP_P1_SOURCE_CAMERA_SEQUENCE}" AND EXISTS "${BLENDERPP_P1_SOURCE_VISIBLE_CAMERA_SEQUENCE}" AND
+       EXISTS "${BLENDERPP_P1_SOURCE_SEQUENCE_REFERENCE}" AND EXISTS "${BLENDERPP_P1_SOURCE_RAW_REFERENCE}" AND
+       EXISTS "${BLENDERPP_P1_SOURCE_GEOMETRY_REFERENCE}")
+      add_blender_test_allow_error(hybrid_p1_source_view
+        --disable-autoexec --python-exit-code 17
+        --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_source_view.py
+        -- --out-root ${TEST_OUT_DIR}/hybrid_p1_source_view
+        --camera-reference "${BLENDERPP_P1_CAMERA_REFERENCE}"
+        --source-reference "${BLENDERPP_P1_SOURCE_VIEW_REFERENCE}"
+        --camera-sequence "${BLENDERPP_P1_SOURCE_CAMERA_SEQUENCE}"
+        --visible-camera-sequence "${BLENDERPP_P1_SOURCE_VISIBLE_CAMERA_SEQUENCE}"
+        --source-sequence-reference "${BLENDERPP_P1_SOURCE_SEQUENCE_REFERENCE}"
+        --source-raw-reference "${BLENDERPP_P1_SOURCE_RAW_REFERENCE}"
+        --source-geometry-reference "${BLENDERPP_P1_SOURCE_GEOMETRY_REFERENCE}")
+      set_tests_properties(hybrid_p1_source_view PROPERTIES LABELS "GPU;HybridP1Subcheck")
+      add_blender_test_allow_error(hybrid_p1_source_cycles_view
+        --disable-autoexec --python-exit-code 17
+        --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_source_cycles_view.py
+        -- --out-root ${TEST_OUT_DIR}/hybrid_p1_source_cycles_view
+        --camera-reference "${BLENDERPP_P1_CAMERA_REFERENCE}"
+        --geometry-reference "${BLENDERPP_P1_SOURCE_GEOMETRY_REFERENCE}")
+      set_tests_properties(hybrid_p1_source_cycles_view PROPERTIES LABELS "GPU;HybridP1Subcheck")
+      foreach(identity_mode controlled natural)
+        add_blender_test_allow_error(hybrid_p1_source_identity_${identity_mode}
+          --disable-autoexec --python-exit-code 17
+          --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_source_identity.py
+          -- --out-root ${TEST_OUT_DIR}/hybrid_p1_source_identity_${identity_mode}
+          --mode ${identity_mode})
+        set_tests_properties(hybrid_p1_source_identity_${identity_mode} PROPERTIES LABELS "GPU;HybridP1Subcheck")
+      endforeach()
+    endif()
+    # Native EV/CY slot exclusion and complete directional bounds, not full P1.
+    foreach(slot_test native_ev_slot_resources native_cy_shadow_bounds)
+      add_blender_test_allow_error(hybrid_p1_${slot_test}
+        --disable-autoexec --python-exit-code 17
+        --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_${slot_test}.py
+        -- --out-root ${TEST_OUT_DIR}/hybrid_p1_${slot_test})
+      set_tests_properties(hybrid_p1_${slot_test} PROPERTIES LABELS "GPU;HybridP1Subcheck")
+    endforeach()
+    add_blender_test_allow_error(hybrid_p1_source_index_boundaries
+      --disable-autoexec --python-exit-code 17
+      --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_source_index_boundaries.py
+      -- --out-root ${TEST_OUT_DIR}/hybrid_p1_source_index_boundaries)
+    set_tests_properties(hybrid_p1_source_index_boundaries PROPERTIES LABELS "GPU;HybridP1Subcheck")
+    add_blender_test_allow_error(hybrid_p1_source_hit_identity
+      --disable-autoexec --python-exit-code 17
+      --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_source_hit_identity.py
+      -- --out-root ${TEST_OUT_DIR}/hybrid_p1_source_hit_identity)
+    set_tests_properties(hybrid_p1_source_hit_identity PROPERTIES LABELS "GPU;HybridP1Subcheck")
+    add_blender_test_allow_error(hybrid_p1_source_primitives
+      --disable-autoexec --python-exit-code 17
+      --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_source_primitives.py
+      -- --out-root ${TEST_OUT_DIR}/hybrid_p1_source_primitives)
+    set_tests_properties(hybrid_p1_source_primitives PROPERTIES LABELS "GPU;HybridP1Subcheck")
+    add_blender_test_allow_error(hybrid_p1_raycast_lighting
+      --disable-autoexec --python-exit-code 17
+      --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_raycast_lighting.py
+      -- --out-root ${TEST_OUT_DIR}/hybrid_p1_raycast_lighting)
+    set_tests_properties(hybrid_p1_raycast_lighting PROPERTIES LABELS "GPU;HybridP1Subcheck")
+    add_blender_test_allow_error(hybrid_p1_native_node_semantics
+      --disable-autoexec --python-exit-code 17
+      --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_native_node_semantics.py
+      -- --out-root ${TEST_OUT_DIR}/hybrid_p1_native_node_semantics)
+    set_tests_properties(hybrid_p1_native_node_semantics PROPERTIES LABELS "GPU;HybridP1Subcheck")
+    add_blender_test_allow_error(hybrid_p1_surface_segments
+      --disable-autoexec --python-exit-code 17
+      --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_surface_segments.py
+      -- --out-root ${TEST_OUT_DIR}/hybrid_p1_surface_segments)
+    set_tests_properties(hybrid_p1_surface_segments PROPERTIES LABELS "GPU;HybridP1Subcheck")
+    add_blender_test_allow_error(hybrid_p1_native_paths
+      --disable-autoexec --python-exit-code 17
+      --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_native_paths.py
+      -- --out-root ${TEST_OUT_DIR}/hybrid_p1_native_paths
+      --camera-reference "${BLENDERPP_P1_CAMERA_REFERENCE}")
+    set_tests_properties(hybrid_p1_native_paths PROPERTIES LABELS "GPU;HybridP1Subcheck")
+    add_blender_test_allow_error(hybrid_p1_native_shadows
+      --disable-autoexec --python-exit-code 17
+      --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_native_shadows.py
+      -- --out-root ${TEST_OUT_DIR}/hybrid_p1_native_shadows
+      --references "${BLENDERPP_P1_SHADOW_REFERENCES}")
+    set_tests_properties(hybrid_p1_native_shadows PROPERTIES LABELS "GPU;HybridP1Subcheck")
+    add_blender_test_allow_error(hybrid_p1_joint_shadows
+      --disable-autoexec --python-exit-code 17
+      --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_joint_shadows.py
+      -- --out-root ${TEST_OUT_DIR}/hybrid_p1_joint_shadows)
+    set_tests_properties(hybrid_p1_joint_shadows PROPERTIES LABELS "GPU;HybridP1Subcheck")
+    add_blender_test_allow_error(hybrid_p1_waiting_geometry
+      --disable-autoexec --python-exit-code 17
+      --python ${CMAKE_CURRENT_LIST_DIR}/hybrid_p1_waiting_geometry.py
+      -- --out-root ${TEST_OUT_DIR}/hybrid_p1_waiting_geometry)
+    set_tests_properties(hybrid_p1_waiting_geometry PROPERTIES LABELS "GPU;HybridP1Subcheck")
+  endif()
+endif()
 
 # test running operators doesn't segfault under various conditions
 if(WITH_TESTS_EXPERIMENTAL)
