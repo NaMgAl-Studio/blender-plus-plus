@@ -1,0 +1,85 @@
+Blender++
+
+This file records origins and design references. It does not replace the
+licenses, source headers or third-party notices shipped with those projects.
+
+Source in this repository
+
+- Blender Foundation and Blender authors, Blender:
+  https://github.com/blender/blender
+  Inherited source from Blender 5.2.2; GPL-2.0-or-later and other per-file
+  terms. See COPYING and doc/license/.
+- Jörg Müller and Audaspace contributors, Audaspace:
+  https://audaspace.github.io/
+  Apache-2.0. See extern/audaspace/LICENSE and extern/audaspace/AUTHORS.
+
+First-party project work
+
+- NaMgAl-Studio (co-maintainers naalmg/Yang Jimin and triadwoozie) develops
+  the Blender++ hybrid renderer and studio integrations in this repository.
+  Dōri is a first-party project shared by the team. Dōri's Pro-Wave-derived
+  architecture is credited separately below under the upstream source project.
+- Gooey, the Blender 4.5.14-based reference fork maintained by triadwoozie:
+  https://github.com/triadwoozie/gooey
+  This repository audits selected Gooey changes but does not include Gooey code
+  or assets. Audited Blender-derived files use per-file license terms, including
+  GPL-2.0-or-later; Aubio and libtsm carry separate notices and licenses.
+
+Local provider build and renderer dependencies
+
+- Astyyyyy and fsr4-vk contributors:
+  https://github.com/Astyyyyy/fsr4-vk
+  GPL-3.0-only for original code. The optional build uses upstream revision
+  b0125ea9798633750f83ebabbc00279bcb49d8dd. It keeps LICENSE, LICENSES/ and
+  THIRD_PARTY_NOTICES.md with the local checkout. Those notices cover
+  Hans-Kristian Arntzen and dxil-spirv contributors (MIT), Khronos Vulkan
+  Headers/Loader and SPIR-V tools/headers and glslang contributors (see
+  each notice), the DejaVu overlay font and the Zstandard decoder (BSD-3-Clause).
+- Advanced Micro Devices, Inc., AMD FidelityFX SDK:
+  https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.3.0
+  The 2.3.0 SDK license lists the pinned 4.1.1.2740
+  amd_fidelityfx_upscaler_dx12.dll as an MIT exception. The FFX API headers
+  in fsr4-vk also carry AMD MIT notices. Other SDK content may have different
+  terms. Neither the input DLL nor the extracted assets or compiled
+  provider is shipped by Blender++.
+- Intel Corporation and Open Image Denoise contributors:
+  https://github.com/RenderKit/oidn/blob/master/LICENSE.txt
+  Apache-2.0. OIDN is an existing Blender build dependency and the planned
+  Temporal-OIDN HIP path uses its denoising filter.
+- Intel Corporation and Embree contributors:
+  https://github.com/RenderKit/embree
+  Apache-2.0. Blender++ uses Embree 4.4.1 only as an existing optional Cycles
+  acceleration dependency. Credits do not imply that Intel sponsors the project.
+
+Studio tool, audio and documentation references
+
+- Dillon Goo Studios and Goo Engine contributors:
+  https://github.com/dillongoostudios/goo-engine
+  The audited Blender-derived engine files use GPL-2.0-or-later per their SPDX
+  headers. Blender++ excludes the standalone legacy engine and its branding.
+- ArtCraft Team / storytold and FilmCraft contributors:
+  https://github.com/storytold/filmcraft (MIT OR Apache-2.0).
+- ArtCraft Team / storytold and TextureCraft contributors:
+  https://github.com/storytold/texturecraft (MIT OR Apache-2.0).
+- ArtCraft Team / storytold and MaterialCraft contributors:
+  https://github.com/storytold/materialcraft (MIT OR Apache-2.0).
+- ArtCraft Team / storytold and Craft Fonts contributors:
+  https://github.com/storytold/craft-fonts (MIT OR Apache-2.0 for code;
+  per-family licenses, including OFL-1.1, for fonts).
+  Preserve the applicable license files, NOTICE, ATTRIBUTION.md and
+  per-file notices in any ports. Exclude ArtCraft logos, brand assets and
+  docs/brand/ including LICENSE-brand.txt. No ArtCraft trademark rights
+  are claimed.
+- Valve Software (Valve Corporation) and Steam Audio contributors:
+  https://github.com/ValveSoftware/steam-audio
+  Apache-2.0 SDK code. Consult LICENSE.md, TRADEMARK_RIGHTS.md and
+  core/THIRDPARTY.md for the runtime package. Blender++ does not ship libphonon.
+- fabox-os/Pro-Wave contributors:
+  https://github.com/fabox-os/Pro-Wave
+  GPL-3.0-or-later.
+- Blender documentation contributors, Blender Developer Documentation:
+  https://projects.blender.org/blender/blender-developer-docs
+  CC BY-SA 4.0 unless noted.
+
+Project and product names identify their sources. No sponsorship or
+endorsement by the upstream projects or trademark owners is implied.

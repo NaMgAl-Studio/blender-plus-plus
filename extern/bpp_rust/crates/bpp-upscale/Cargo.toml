@@ -1,0 +1,16 @@
+[package]
+name = "bpp-upscale"
+description = "Runtime-loaded optional upscaling and denoising integration descriptors"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+libloading.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,8 @@
+# Cargo output (the workspace target directory grows to several GB)
+/target/
+
+# cbindgen scratch output when regenerating headers by hand
+/include/*.tmp.h
+
+# Local-only verification artefacts (screenshots, traces of the overlay)
+/verify/
