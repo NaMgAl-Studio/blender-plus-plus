@@ -62,6 +62,9 @@ quality/performance values are targets until measured and accepted. Project nami
 branding remain subject to the open
 [trademark rename tracking issue](https://github.com/NaMgAl-Studio/blender-plus-plus/issues/1).
 
+**Updates (planned):** opt-in background checks and signed release manifests, with staged
+bundle replacement and rollback; distro-managed installs will not self-overwrite.
+
 ## Blender 5.3 backports
 
 The first priorities from Blender 5.3.0 are native VSE ripple editing and Blade 2.0,

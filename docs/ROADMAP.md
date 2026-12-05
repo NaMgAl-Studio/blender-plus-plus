@@ -37,7 +37,7 @@ block promotion. Each stage has a different acceptance question.
 | P2: Host and saved data | Finish engine sessions, material defaults and discrete backend animation, migration, library overrides, capability queries and scene invalidation. Prove undo, Append/Link and cross-process reload with native RNA; compare incremental evaluation with a full rebuild. |
 | P3: Integrated rendering | Run one scene and Film from primary and secondary hits through lighting, media and shared shutter/lens sampling. Qualify real output passes, nonlinear light-group recomputation, fixed-plate Shadow Catcher, viewport/final lifetimes and cancellation. |
 | P4: Feature and plug-in coverage | Build a capability registry for the union of EEVEE and Cycles features in scope. Cover special nodes/OSL, curves and displacement, volumes, baking, Grease Pencil, compositing and batch rendering. Test agreed plug-in versions in representative projects through install, operators, render, undo and reload. Adapt the host or add opt-in compatibility extensions; leave third-party packages intact. |
-| P5: Devices and production release | Qualify agreed device/driver pairs, offline package installs, quality, latency, memory and recovery at fixed quality. A Windows internal build may come first; release claims require the agreed cross-platform matrix. Allow only explicit, certified alternate execution and keep actual executor receipts. |
+| P5: Devices and production release | Qualify agreed device/driver pairs, offline package installs, quality, latency, memory and recovery at fixed quality. Add `bpp-xtask` release packaging for a signed, target-specific update manifest and the opt-in updater's staged multi-directory install, Windows helper handoff, first-start health check and rollback. Never self-overwrite system/package-manager installs. A Windows internal build may come first; release claims require the agreed cross-platform matrix. Allow only explicit, certified alternate execution and keep actual executor receipts. |
 
 ### P1 exit tests
 
@@ -81,3 +81,8 @@ results to another binary or substitute them for the complete trials.
   cancellation, generation isolation, resource reuse and terminal device failure.
   Validate precompiled kernels and any certified offline compilation route in a
   clean install, including real project and plug-in workloads.
+- Qualify updater signatures and archive hashes, target/compatibility rejection,
+  user-data/provider preservation, interrupted multi-directory swaps, first-start
+  health-check rollback, offline behavior, and Linux/Windows/macOS install detection.
+  Keep the signed manifest and its release artifacts bound to the same version and
+  target; test package-manager installs without allowing self-overwrite.

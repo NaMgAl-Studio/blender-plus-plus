@@ -840,6 +840,95 @@ native EEVEE volume observer is not an arbitrary-point coefficient adapter or a 
 mixed-media integrator. Close each gate only with reproducible evidence for the same
 candidate, device, settings and references.
 
+## Auto-Updater & Release Delivery
+
+This is a P5 design contract, not an implemented updater. Dōri is the local UX and
+packaging reference: its updater polls the public GitHub Releases API from a background
+thread, checks at most every six hours, respects an automatic-check toggle, and keeps
+network failures quiet unless the user explicitly requested a check. It selects assets
+from the detected install type, verifies GitHub's `sha256:` asset digest before staging,
+and asks before closing the app. A detached helper waits for the main process to exit,
+swaps a single executable or app bundle through `.new`/`.old` names, and restores the old
+copy if the replacement fails. Linux package-owned installs use package managers or
+provide a manual install command; Flatpak and unsupported/unwritable locations do not
+self-overwrite. Dōri's `xtask package-installers` creates platform packages and
+`SHA256SUMS.txt`, while its release workflow attaches artifacts to GitHub Releases. That
+pipeline does not define the requested structured manifest or Ed25519 verification;
+Blender++ must add both rather than treating a public checksum alone as an authenticity
+proof.
+
+### Signed release manifest
+
+During release packaging, `bpp-xtask` should emit a versioned manifest entry for each
+supported archive with these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `version` | Application release version, parsed as a version rather than lexically compared. |
+| `channel` | Release channel selected by the release/tag policy (for example stable or prerelease). |
+| `target_triple` | Exact Rust target triple the archive supports. |
+| `archive_url` | HTTPS URL of the matching GitHub Release asset. |
+| `sha256` | Lowercase SHA-256 digest of the final packaged archive. |
+| `ed25519_sig` | Ed25519 signature over a documented canonical encoding of the entry with this field omitted, binding its version, channel, target, URL, digest, and compatibility floor. |
+| `min_compatible_version` | Oldest running updater/application version allowed to consume this manifest entry. |
+
+The release job signs the canonical entry with a private key held only in release
+automation; never commit or distribute that key. The updater contains the corresponding
+trusted public key. Verify the signature before trusting the entry or following its URL,
+then verify the downloaded archive's SHA-256, target triple, version, compatibility floor,
+and expected bundle layout before extraction. Reject malformed, unsigned, incompatible,
+or mismatched assets explicitly; do not silently fall back to an unsigned archive.
+`bpp-xtask` should generate the metadata from the finished artifacts, and the release
+workflow should publish the signed manifest alongside those exact artifacts. Keep the
+manifest schema and signing encoding versioned so future releases can migrate safely.
+
+### Install detection, staging, and recovery
+
+Unlike Dōri's single-program replacement, Blender++ ships a multi-directory bundle. Detect
+whether the running copy is a user-owned portable install or a system/package-manager
+install before offering an in-place update. Identify distro/package ownership where
+available; system-installed builds must use their package manager or the release page and
+must never attempt to overwrite protected system paths. Unsupported install layouts show
+the release page instead of guessing an install root.
+
+For an eligible portable install, download and validate first, then unpack only the
+release-owned `bin/`, `lib/`, and `<blender_ver>/` trees into
+`<install_root>/.update-staging/` on the same filesystem as the install. Reject archive
+paths that escape the staging root, unexpected symlinks, missing required files, or
+oversized assets. Preserve user `config/`, `NOTICE`, `COPYING`, and user-built local
+providers such as `amd_fidelityfx_upscaler_vk` and `libphonon`; the release payload must
+not replace these user-managed files.
+
+On explicit user confirmation and application exit, launch a detached helper on all
+platforms. This is required on Windows, where the running `.exe` and loaded `.dll` files
+are locked, and provides one consistent install path on Linux and macOS. The helper waits
+for the parent process, records a transaction journal, and swaps the staged top-level
+directories through `<install_root>/.update-backup/` using same-filesystem atomic renames.
+Multiple directories cannot be switched in one filesystem-atomic operation: treat the
+sequence as one recoverable transaction, roll back every completed rename on any failure,
+and retain the backup until a first-start health check succeeds. If the updated app fails
+that check or does not acknowledge startup before the defined timeout, restore the backup
+and report the failure on the next launch. Remove staging and backup only after a healthy
+startup; never delete user data as part of rollback.
+
+### UX, runtime boundary, and rename readiness
+
+Implement network polling and staging in a focused Rust `bpp-updater` crate (or the
+existing `bpp-bridge` only if keeping the workspace smaller is necessary), never in render
+or audio callbacks. Perform checks and downloads on bounded background workers. The check
+is opt-in/disableable, non-blocking at startup, rate-limited, and offline-tolerant; a
+manual check always reports its result. The `bpp-egui-host` status UI should show
+availability, download/verification progress, errors, install confirmation, and restart
+status. Do not interrupt unsaved work; keep the update staged until the user can safely
+restart.
+
+For trademark rename issue #1, derive the GitHub repository slug, executable name, asset
+patterns, manifest endpoint, install-root conventions, and user config/migration paths
+from release/build configuration rather than hard-coding the current Blender++ identity
+throughout the updater. Keep the signed manifest's repository and target identity
+consistent with the release it came from so a rename does not redirect an installed app
+to an unrelated project.
+
 ## Landing order and verification
 
 Land the native VSE edits and bake coverage fixes before porting the corresponding studio

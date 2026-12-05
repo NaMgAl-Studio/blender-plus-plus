@@ -237,6 +237,24 @@ dispatch.
 Keep Steam Audio (`libphonon`) optional and dynamically loaded. Record attribution and
 license changes with future ports.
 
+## Auto-updater and release delivery
+
+The updater and signed release-manifest pipeline are P5 design targets, not implemented
+features. Follow [`docs/IMPLEMENTATION_RESEARCH.md`](docs/IMPLEMENTATION_RESEARCH.md#auto-updater--release-delivery)
+and the P5 acceptance list in [`docs/ROADMAP.md`](docs/ROADMAP.md#release-evidence).
+Generate target-specific manifest metadata from final archives with `bpp-xtask`; verify
+the Ed25519 signature before trusting URLs and verify the archive digest before extraction.
+Never ship the signing key or accept unsigned fallback assets.
+
+Run polling, downloads, signature/hash verification, and staging in bounded background
+workers, not render/audio loops. Only update user-owned portable installs. Detect distro
+and package-manager ownership and do not self-overwrite system-managed files. Stage only
+the release-owned `bin/`, `lib/`, and versioned data trees; preserve `config/`, `NOTICE`,
+`COPYING`, and user-built FSR/Steam Audio providers. Use a detached helper on exit, a
+journaled same-filesystem rename transaction, a retained backup, and first-start health
+check rollback. Derive repository, binary, asset, install, and config names from release
+configuration for rename readiness.
+
 ## Verification
 
 Run checks from `extern/bpp_rust/` for Rust changes:
