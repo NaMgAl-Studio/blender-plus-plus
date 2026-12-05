@@ -1,10 +1,8 @@
-<p align="center"><img src="docs/logo.png" alt="Alloy logo" width="220"></p>
+<p align="center"><img src="icon.png" alt="Alloy logo" width="220"></p>
 
 <h1 align="center">Alloy</h1>
 
 <p align="center"><b>A Blender fork for painting, stylized rendering, and finishing a shot in the same project.</b></p>
-
-<p align="center">Alloy by <b>NaMgAl-Studio</b></p>
 
 Alloy keeps `.blend` files, native editors and the C++ core. The goal is to build
 materials across UDIMs, render stylized characters and smoke together, and hand a cut
