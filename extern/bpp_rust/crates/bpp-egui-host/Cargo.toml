@@ -1,6 +1,6 @@
 [package]
 name = "bpp-egui-host"
-description = "Cross-platform Blender++ egui region and Vulkan host boundary"
+description = "Cross-platform Alloy egui region and Vulkan host boundary"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

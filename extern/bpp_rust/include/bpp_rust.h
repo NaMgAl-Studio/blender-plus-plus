@@ -5,7 +5,7 @@
  */
 
 /*
- * C ABI between the Blender++ C++ core and the Rust studio layer (`extern/bpp_rust`).
+ * C ABI between the Alloy C++ core and the Rust studio layer (`extern/bpp_rust`).
  *
  * Every function in this header is `extern "C"`, does not throw, and never allocates on
  * behalf of the caller. Handles are plain values: no pointer is ever owned by Rust.

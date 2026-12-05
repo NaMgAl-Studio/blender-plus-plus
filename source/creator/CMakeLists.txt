@@ -837,6 +837,13 @@ if(UNIX AND NOT APPLE)
       FILES ${CMAKE_SOURCE_DIR}/release/freedesktop/icons/symbolic/apps/blender-symbolic.svg
       DESTINATION "./share/icons/hicolor/symbolic/apps"
     )
+    foreach(_icon_size 16 22 24 32 48 64 128 256 512)
+      install(
+        FILES
+          ${CMAKE_SOURCE_DIR}/release/freedesktop/icons/hicolor/${_icon_size}x${_icon_size}/apps/blender.png
+        DESTINATION "./share/icons/hicolor/${_icon_size}x${_icon_size}/apps"
+      )
+    endforeach()
     if(WITH_BLENDER_THUMBNAILER)
       install(
         TARGETS blender-thumbnailer

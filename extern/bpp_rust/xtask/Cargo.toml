@@ -1,6 +1,6 @@
 [package]
 name = "bpp-xtask"
-description = "Maintenance commands for the Blender++ Rust workspace"
+description = "Maintenance commands for the Alloy Rust workspace"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

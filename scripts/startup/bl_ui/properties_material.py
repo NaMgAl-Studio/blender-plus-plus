@@ -54,7 +54,7 @@ class MaterialButtonsPanel:
 
 
 class MATERIAL_PT_blenderpp_backend(MaterialButtonsPanel, Panel):
-    bl_label = "Blender++ Material Backend (P1)"
+    bl_label = "Alloy Material Backend (P1)"
     COMPAT_ENGINES = {'BLENDER_EEVEE', 'CYCLES', 'BLENDERPP_HYBRID'}
 
     def draw(self, context):

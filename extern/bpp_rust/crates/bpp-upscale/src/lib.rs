@@ -2,7 +2,7 @@
 //! `amd_fidelityfx_upscaler_dx12.dll` as data input, including on Linux. The DX12 DLL
 //! is never loaded. Pass the generated `amd_fidelityfx_upscaler_vk.so` or `.dll` by
 //! absolute path to [`RuntimeLibrary::load_fsr_provider`]. Neither the input nor the
-//! generated weights, shaders, or provider is shipped by Blender++.
+//! generated weights, shaders, or provider is shipped by Alloy.
 //!
 //! EEVEE Vulkan dispatch and the Cycles HIP temporal prefilter/OIDN path are design
 //! targets. See `docs/IMPLEMENTATION_RESEARCH.md` for their frame and lifetime contracts.

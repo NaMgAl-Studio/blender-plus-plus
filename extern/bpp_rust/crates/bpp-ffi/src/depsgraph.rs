@@ -1,4 +1,4 @@
-//! Bit-for-bit `ID_RECALC_*` mirrors for the Blender++/Rust boundary.
+//! Bit-for-bit `ID_RECALC_*` mirrors for the Alloy/Rust boundary.
 
 /// Recalculation flags from Blender's `DNA_ID.h`.
 #[repr(transparent)]

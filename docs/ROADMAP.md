@@ -1,4 +1,4 @@
-# Blender++ roadmap
+# Alloy roadmap
 
 The current branch has the Blender 5.2.2 core, first-party hybrid diagnostics and
 fixtures, and the Rust scaffold with a DLL-only FSR provider build command.

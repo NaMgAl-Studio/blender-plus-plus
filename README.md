@@ -1,18 +1,22 @@
-<h1 align="center">Blender++</h1>
+<p align="center"><img src="docs/logo.png" alt="Alloy logo" width="220"></p>
+
+<h1 align="center">Alloy</h1>
 
 <p align="center"><b>A Blender fork for painting, stylized rendering, and finishing a shot in the same project.</b></p>
 
-Blender++ keeps `.blend` files, native editors and the C++ core. The goal is to build
+<p align="center">Alloy by <b>NaMgAl-Studio</b></p>
+
+Alloy keeps `.blend` files, native editors and the C++ core. The goal is to build
 materials across UDIMs, render stylized characters and smoke together, and hand a cut
 to Dōri without losing timecode.
 
 [What we're building](#what-were-building) · [P1–P5 roadmap](#workspace-architecture-and-p1p5-roadmap) ·
 [5.3 backports](#blender-53-backports) ·
-[Roadmap](https://github.com/NaMgAl-Studio/blender-plus-plus/blob/feat/studio-integration/docs/ROADMAP.md) · [Quick start](#quick-start) ·
+[Roadmap](https://github.com/NaMgAl-Studio/alloy/blob/main/docs/ROADMAP.md) · [Quick start](#quick-start) ·
 [Optional FSR setup](#optional-fsr-setup) · [Credits](#credits--upstream-attributions)
- [Engine architecture](https://github.com/NaMgAl-Studio/blender-plus-plus/blob/feat/studio-integration/docs/HYBRID_ENGINE_ARCHITECTURE.md) ·
- [Implementation research](https://github.com/NaMgAl-Studio/blender-plus-plus/blob/feat/studio-integration/docs/IMPLEMENTATION_RESEARCH.md) ·
- [Reference audit](https://github.com/NaMgAl-Studio/blender-plus-plus/blob/feat/studio-integration/docs/AUDIT_REFS.md)
+ [Engine architecture](https://github.com/NaMgAl-Studio/alloy/blob/main/docs/HYBRID_ENGINE_ARCHITECTURE.md) ·
+ [Implementation research](https://github.com/NaMgAl-Studio/alloy/blob/main/docs/IMPLEMENTATION_RESEARCH.md) ·
+ [Reference audit](https://github.com/NaMgAl-Studio/alloy/blob/main/docs/AUDIT_REFS.md)
 
 **Development status:** This branch has first-party hybrid render diagnostics and fixtures,
 a Rust workspace and a local FSR provider build command on a Blender 5.2.2 core. The 5.3
@@ -20,7 +24,7 @@ backports, studio tools, GPU upscaling and audio round-trip below are planned.
 
 ## What we're building
 
-| Workflow | Already in stock Blender 5.3 | Planned Blender++ addition |
+| Workflow | Already in stock Blender 5.3 | Planned Alloy addition |
 | --- | --- | --- |
 | Paint and materials | UDIMs, texture paint, baking, shader nodes | A masked PBR layer stack per texture set and tileable texture graphs. Stream cooked results into Blender `Image` (`ImBuf`) datablocks and Principled BSDF sockets. |
 | Video finishing | VSE ripple editing, retiming, compositor strips and OTIO interchange | FCPXML round-trip, strip value/velocity controls, loudness and true-peak metering, and reviewed Whisper captions. |
@@ -60,7 +64,7 @@ media, shadow, secondary-path, geometry, shutter/lens, cancellation, quality and
 for the approved decision boundaries and continuation contracts. The roadmap's numeric
 quality/performance values are targets until measured and accepted. Project naming and
 branding remain subject to the open
-[trademark rename tracking issue](https://github.com/NaMgAl-Studio/blender-plus-plus/issues/1).
+[trademark rename tracking issue](https://github.com/NaMgAl-Studio/alloy/issues/1).
 
 **Updates (planned):** opt-in background checks and signed release manifests, with staged
 bundle replacement and rollback; distro-managed installs will not self-overwrite.
@@ -73,7 +77,7 @@ import/export. Reconcile the Vulkan backend and EEVEE material lighting nodes wi
 first-party hybrid implementation on a separate track. Use Blender's implementations
 where they preserve its data, undo and render paths; keep ArtCraft code for gaps such as
 the UDIM layer stack, tileable texture cooking and FCPXML. See the
-[ranked backport plan](https://github.com/NaMgAl-Studio/blender-plus-plus/blob/feat/studio-integration/docs/IMPLEMENTATION_RESEARCH.md#blender-53-backport-priorities)
+[ranked backport plan](https://github.com/NaMgAl-Studio/alloy/blob/main/docs/IMPLEMENTATION_RESEARCH.md#blender-53-backport-priorities)
 for upstream commits, dependencies and acceptance tests.
 
 ## Quick start
@@ -90,10 +94,10 @@ cargo fmt --all -- --check
 
 `bpp-ffi` is the boundary between Rust and Blender's datablocks and Depsgraph. Use
 `cargo run -p bpp-xtask -- headers` to regenerate its C header. The
-[implementation blueprint](https://github.com/NaMgAl-Studio/blender-plus-plus/blob/feat/studio-integration/docs/IMPLEMENTATION_RESEARCH.md)
+[implementation blueprint](https://github.com/NaMgAl-Studio/alloy/blob/main/docs/IMPLEMENTATION_RESEARCH.md)
 maps each feature to its C++/RNA integration point. The roadmap separates working
 hybrid diagnostics from the planned mixed renderer and its production acceptance. The
-[reference audit](https://github.com/NaMgAl-Studio/blender-plus-plus/blob/feat/studio-integration/docs/AUDIT_REFS.md)
+[reference audit](https://github.com/NaMgAl-Studio/alloy/blob/main/docs/AUDIT_REFS.md)
 identifies port candidates, exclusions and asset licensing requirements.
 
 ## Optional FSR setup
@@ -123,12 +127,12 @@ It prints the absolute path to `amd_fidelityfx_upscaler_vk.so` or
 `amd_fidelityfx_upscaler_vk.dll` under the ignored `target/fsr4-vk/` directory.
 The DX12 DLL is read as data and is never loaded.
 Neither it nor the generated weights, shaders or provider is committed or distributed
-with Blender++.
+with Alloy.
 
 The planned viewport adapter needs descriptor buffers, buffer device address and
 synchronization2 enabled on Blender's Vulkan device. FP8 also requires float8 and
 compatible cooperative matrices. The
-[provider contract](https://github.com/NaMgAl-Studio/blender-plus-plus/blob/feat/studio-integration/docs/IMPLEMENTATION_RESEARCH.md#provider-abi-and-device-eligibility)
+[provider contract](https://github.com/NaMgAl-Studio/alloy/blob/main/docs/IMPLEMENTATION_RESEARCH.md#provider-abi-and-device-eligibility)
 covers the checks and when to fall back to native rendering. Building the provider
 does not enable viewport upscaling.
 
@@ -145,13 +149,13 @@ does not enable viewport upscaling.
 | [Pro-Wave](https://github.com/fabox-os/Pro-Wave) | fabox-os/Pro-Wave contributors. GPL-3.0-or-later. |
 | [AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) | Advanced Micro Devices, Inc. The pinned SDK DLL is an explicit MIT exception. The provider also uses MIT-licensed FFX headers. |
 | [Open Image Denoise](https://github.com/RenderKit/oidn) | Intel Corporation and OIDN contributors. Apache-2.0; Cycles' existing denoiser and the planned HIP temporal path's filter. |
-| [Embree](https://github.com/RenderKit/embree) | Intel Corporation and Embree contributors. Apache-2.0. Blender++ uses the existing optional Cycles Embree 4.4.1 dependency for native BVH acceleration. |
+| [Embree](https://github.com/RenderKit/embree) | Intel Corporation and Embree contributors. Apache-2.0. Alloy uses the existing optional Cycles Embree 4.4.1 dependency for native BVH acceleration. |
 | [Audaspace](https://audaspace.github.io/) and [Blender Developer Documentation](https://projects.blender.org/blender/blender-developer-docs) | Jörg Müller and Audaspace contributors (Apache-2.0); Blender documentation contributors (CC BY-SA 4.0 unless noted). |
 
 The Rust workspace is GPL-3.0-or-later. See
-[`NOTICE`](https://github.com/NaMgAl-Studio/blender-plus-plus/blob/feat/studio-integration/NOTICE)
+[`NOTICE`](https://github.com/NaMgAl-Studio/alloy/blob/main/NOTICE)
 for provenance and per-project notices. The reference checkouts live outside this
 repository; attribution does not imply endorsement or grant rights to upstream marks.
 
-Blender++ is a working name. The [trademark rename issue #1](https://github.com/NaMgAl-Studio/blender-plus-plus/issues/1)
+Alloy is a working name. The [trademark rename issue #1](https://github.com/NaMgAl-Studio/alloy/issues/1)
 is open.

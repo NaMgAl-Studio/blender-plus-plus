@@ -1085,8 +1085,8 @@ void RNA_def_material(BlenderRNA *brna)
        0,
        "Unassigned",
        "Explicit migration or assignment required"},
-      {MA_HYBRID_EEVEE, "EEVEE", 0, "Eevee", "Use the Eevee material evaluator in Blender++"},
-      {MA_HYBRID_CYCLES, "CYCLES", 0, "Cycles", "Use the Cycles material evaluator in Blender++"},
+      {MA_HYBRID_EEVEE, "EEVEE", 0, "Eevee", "Use the Eevee material evaluator in Alloy"},
+      {MA_HYBRID_CYCLES, "CYCLES", 0, "Cycles", "Use the Cycles material evaluator in Alloy"},
       {0, nullptr, 0, nullptr, nullptr},
   };
   prop = RNA_def_property(srna, "hybrid_backend", PROP_ENUM, PROP_NONE);
@@ -1095,7 +1095,7 @@ void RNA_def_material(BlenderRNA *brna)
   /* D14-B: discrete enum F-curves sample the actual shutter time, never blend engines. */
   RNA_def_property_override_flag(prop, PROPOVERRIDE_OVERRIDABLE_LIBRARY);
   RNA_def_property_ui_text(prop,
-                           "Blender++ Material Backend",
+                           "Alloy Material Backend",
                            "Material evaluator and discrete keyframe ownership; mixed renderer remains in development");
   RNA_def_property_update(prop, 0, "rna_Material_draw_update");
 
@@ -1111,7 +1111,7 @@ void RNA_def_material(BlenderRNA *brna)
   RNA_def_property_enum_items(prop, hybrid_node_semantics_items);
   RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
   RNA_def_property_override_flag(prop, PROPOVERRIDE_OVERRIDABLE_LIBRARY);
-  RNA_def_property_ui_text(prop, "Blender++ EV Node Semantics",
+  RNA_def_property_ui_text(prop, "Alloy EV Node Semantics",
                           "Stable material profile, not a view-dependent path override; Cycles nodes stay native");
   RNA_def_property_update(prop, 0, "rna_Material_draw_update");
 

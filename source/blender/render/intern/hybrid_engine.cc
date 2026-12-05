@@ -18,9 +18,9 @@ static void hybrid_render(RenderEngine *engine, Depsgraph *depsgraph)
   }
   const bool unresolved = !synced.ok();
   const char *message =
-      unresolved ? "Blender++ P1: resolve scene/material synchronization diagnostics first. "
+      unresolved ? "Alloy P1: resolve scene/material synchronization diagnostics first. "
                    "No fallback render was produced." :
-                   "Blender++ P1: EV/CY shading adapters and the shared integrator are "
+                   "Alloy P1: EV/CY shading adapters and the shared integrator are "
                    "not connected yet. Geometry/dispatch tests are not a rendered image.";
   RE_engine_report(engine, RPT_ERROR, message);
   RE_engine_set_error_message(engine, message);
@@ -30,7 +30,7 @@ void RE_hybrid_engine_register()
 {
   static RenderEngineType type = {};
   STRNCPY(type.idname, "BLENDERPP_HYBRID");
-  STRNCPY(type.name, "Blender++ (P1 Diagnostic)");
+  STRNCPY(type.name, "Alloy (P1 Diagnostic)");
   type.flag = RE_INTERNAL;
   type.render = hybrid_render;
   RE_engines_register(&type);

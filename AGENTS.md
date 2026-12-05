@@ -1,4 +1,4 @@
-# AGENTS.md: Blender++ development guide
+# AGENTS.md: Alloy development guide
 
 ## Working scope
 

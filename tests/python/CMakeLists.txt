@@ -357,7 +357,7 @@ if(WITH_CYCLES AND EXISTS "${BLENDERPP_P1_CAMERA_REFERENCE}" AND
     --byte-color-reference ${BLENDERPP_P1_BYTE_COLOR_REFERENCE})
   set_tests_properties(hybrid_p1_raycast_service PROPERTIES LABELS "HybridP1Subcheck")
 endif()
-# Blender++ native EV query subchecks. They do not certify P1 or mixed Beauty rendering.
+# Alloy native EV query subchecks. They do not certify P1 or mixed Beauty rendering.
 if(WITH_GPU_RENDER_TESTS)
   add_blender_test_allow_error(hybrid_p1_node_semantics
     --disable-autoexec --python-exit-code 17

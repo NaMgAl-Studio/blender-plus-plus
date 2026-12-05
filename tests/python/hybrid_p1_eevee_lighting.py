@@ -21,7 +21,7 @@ def check(name,value):
     report['checks'].append(dict(name=name,passed=bool(value)))
     if not value:raise AssertionError(name)
 class Capture(bpy.types.RenderEngine):
-    bl_idname='BLENDERPP_TEST_EEVEE_LIGHTING';bl_label='Blender++ independent original EV lighting query'
+    bl_idname='BLENDERPP_TEST_EEVEE_LIGHTING';bl_label='Alloy independent original EV lighting query'
     bl_use_shading_nodes=True
     def render(self,depsgraph):
         try:responses.append(json.loads(depsgraph.debug_hybrid_eevee_queries(json.dumps(dict(rays=requests,native_film_diagnostic=film_diagnostic_requested)))))

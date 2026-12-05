@@ -28,7 +28,7 @@ def ray(x=.17,y=.23,z=2,direction=(0,0,-1),kind=1,depth=0,**extra):
     return dict(origin=[x,y,z],direction=list(direction),kind=kind,receiver=2,depth=depth,**extra)
 class Capture(bpy.types.RenderEngine):
     bl_idname='BLENDERPP_TEST_EEVEE_QUERY'
-    bl_label='Blender++ native EV query, no image'
+    bl_label='Alloy native EV query, no image'
     bl_use_shading_nodes=True
     def render(self,depsgraph):
         try: received.append(json.loads(depsgraph.debug_hybrid_eevee_queries(json.dumps({'rays':rays}))))

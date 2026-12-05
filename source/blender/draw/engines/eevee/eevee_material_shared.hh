@@ -49,7 +49,7 @@ enum eMaterialPipeline {
   /* Pipeline for surfel capture. */
   MAT_PIPE_CAPTURE,
 
-  /* Blender++: real node graph evaluation at a supplied surface hit, not an image cache. */
+  /* Alloy: real node graph evaluation at a supplied surface hit, not an image cache. */
   MAT_PIPE_HYBRID_QUERY,
   /* Original forward lighting at a supplied hit with an independent resource view. */
   MAT_PIPE_HYBRID_QUERY_LIT,

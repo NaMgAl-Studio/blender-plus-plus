@@ -80,7 +80,7 @@ def main():
         return geometry, lights
     class ActualUI(bpy.types.RenderEngine):
         bl_idname = 'BLENDERPP_ACTUAL_UI_CANCEL'
-        bl_label = 'Blender++ actual native UI cancellation validation'
+        bl_label = 'Alloy actual native UI cancellation validation'
         bl_use_shading_nodes = True
         bl_use_gpu_context = False  # The native adapter owns/releases its context.
         def render(self, dg):

@@ -1,6 +1,6 @@
-//! # `bpp-ffi` — the Blender++ hand-off layer
+//! # `bpp-ffi` — the Alloy hand-off layer
 //!
-//! This is an original Blender++ boundary, not a port from the audited reference crates.
+//! This is an original Alloy boundary, not a port from the audited reference crates.
 //! It serves Blender-owned datablocks and studio-tool regions only; no native editor or
 //! `bl_ui` replacement is implied. Keep external licenses/notices for future dependencies
 //! and exclude all upstream ArtCraft brand assets.

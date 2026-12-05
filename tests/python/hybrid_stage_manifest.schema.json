@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Blender++ P1 frozen stage test manifest v1",
+  "title": "Alloy P1 frozen stage test manifest v1",
   "description": "Structural schema plus mandatory runtime hash/approval/matrix/coverage checks. Validation is NOT render acceptance or P1 completion. Reference-only execution may use an explicitly UNFROZEN_REFERENCE_COLLECTION threshold stub.",
   "type": "object",
   "additionalProperties": false,

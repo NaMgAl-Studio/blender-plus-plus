@@ -17,7 +17,7 @@ static PointerRNA rna_Material_hybrid_output_node(Material *material, ReportList
   const char *error = nullptr;
   bNode *output = BKE_material_hybrid_output_get(material, &error);
   if (error) {
-    BKE_reportf(reports, RPT_ERROR, "Blender++ material '%s': %s", material->id.name + 2, error);
+    BKE_reportf(reports, RPT_ERROR, "Alloy material '%s': %s", material->id.name + 2, error);
   }
   return output ? RNA_pointer_create_discrete(&material->nodetree->id, RNA_Node, output) :
                   PointerRNA_NULL;
@@ -32,7 +32,7 @@ void RNA_api_material(StructRNA *srna)
       srna, "hybrid_output_node", "rna_Material_hybrid_output_node");
   RNA_def_function_flag(func, FUNC_USE_REPORTS);
   RNA_def_function_ui_description(
-      func, "Resolve the explicitly assigned Blender++ output without changing the node graph");
+      func, "Resolve the explicitly assigned Alloy output without changing the node graph");
   PropertyRNA *parm = RNA_def_pointer(
       func, "node", "Node", "Output Node", "Resolved material output");
   RNA_def_parameter_flags(parm, PropertyFlag(0), PARM_RNAPTR);

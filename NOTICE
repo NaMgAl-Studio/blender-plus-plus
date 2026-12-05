@@ -1,4 +1,4 @@
-Blender++
+Alloy
 
 This file records origins and design references. It does not replace the
 licenses, source headers or third-party notices shipped with those projects.
@@ -16,7 +16,7 @@ Source in this repository
 First-party project work
 
 - NaMgAl-Studio (co-maintainers naalmg/Yang Jimin and triadwoozie) develops
-  the Blender++ hybrid renderer and studio integrations in this repository.
+  the Alloy hybrid renderer and studio integrations in this repository.
   Dōri is a first-party project shared by the team. Dōri's Pro-Wave-derived
   architecture is credited separately below under the upstream source project.
 - Gooey, the Blender 4.5.14-based reference fork maintained by triadwoozie:
@@ -41,14 +41,14 @@ Local provider build and renderer dependencies
   amd_fidelityfx_upscaler_dx12.dll as an MIT exception. The FFX API headers
   in fsr4-vk also carry AMD MIT notices. Other SDK content may have different
   terms. Neither the input DLL nor the extracted assets or compiled
-  provider is shipped by Blender++.
+  provider is shipped by Alloy.
 - Intel Corporation and Open Image Denoise contributors:
   https://github.com/RenderKit/oidn/blob/master/LICENSE.txt
   Apache-2.0. OIDN is an existing Blender build dependency and the planned
   Temporal-OIDN HIP path uses its denoising filter.
 - Intel Corporation and Embree contributors:
   https://github.com/RenderKit/embree
-  Apache-2.0. Blender++ uses Embree 4.4.1 only as an existing optional Cycles
+  Apache-2.0. Alloy uses Embree 4.4.1 only as an existing optional Cycles
   acceleration dependency. Credits do not imply that Intel sponsors the project.
 
 Studio tool, audio and documentation references
@@ -56,7 +56,7 @@ Studio tool, audio and documentation references
 - Dillon Goo Studios and Goo Engine contributors:
   https://github.com/dillongoostudios/goo-engine
   The audited Blender-derived engine files use GPL-2.0-or-later per their SPDX
-  headers. Blender++ excludes the standalone legacy engine and its branding.
+  headers. Alloy excludes the standalone legacy engine and its branding.
 - ArtCraft Team / storytold and FilmCraft contributors:
   https://github.com/storytold/filmcraft (MIT OR Apache-2.0).
 - ArtCraft Team / storytold and TextureCraft contributors:
@@ -73,7 +73,7 @@ Studio tool, audio and documentation references
 - Valve Software (Valve Corporation) and Steam Audio contributors:
   https://github.com/ValveSoftware/steam-audio
   Apache-2.0 SDK code. Consult LICENSE.md, TRADEMARK_RIGHTS.md and
-  core/THIRDPARTY.md for the runtime package. Blender++ does not ship libphonon.
+  core/THIRDPARTY.md for the runtime package. Alloy does not ship libphonon.
 - fabox-os/Pro-Wave contributors:
   https://github.com/fabox-os/Pro-Wave
   GPL-3.0-or-later.

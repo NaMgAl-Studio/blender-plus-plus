@@ -1,4 +1,4 @@
-# Blender++ implementation research
+# Alloy implementation research
 
 The comparison target is [Blender 5.3.0 at `02f0899d`](https://github.com/blender/blender/tree/02f0899d78e374b63e7181d9061e1f7ab03419cc).
 See the [5.3 release notes](https://developer.blender.org/docs/release_notes/5.3/) for the
@@ -251,7 +251,7 @@ owners of evaluation and file state.
 
 Gooey's `node_composite_tepd.cc` and `node_composite_lfga.cc` use Blender's
 `NodeOperation` and compositor registration paths, with matching GLSL compute kernels and
-shader create-info. This is the right integration layer if Blender++ needs dedicated
+shader create-info. This is the right integration layer if Alloy needs dedicated
 operators; do not implement a second compositor in Rust or an `egui` panel.
 
 - **TEPD:** The node accepts an image, bit depth from 4 to 16, and an explicit frame value.
@@ -367,7 +367,7 @@ Upstream implementation, in build order:
    Zstandard payloads into ELF assembly or Windows resources, and links the
    `amd_fidelityfx_upscaler_vk` target against the Vulkan loader. `src/provider/provider.cpp`
    exports `ffxCreateContext`, `ffxDestroyContext`, `ffxConfigure`, `ffxQuery` and `ffxDispatch`.
-   Upstream can also build a Windows DLL with MinGW-w64 from Linux; the Blender++ setup
+   Upstream can also build a Windows DLL with MinGW-w64 from Linux; the Alloy setup
    command builds for the current host.
 
 ### Provider ABI and device eligibility
@@ -701,7 +701,7 @@ Metal on macOS), keep the native UI and report the hosted renderer as unavailabl
 
 Take the palette swatches from Dōri's `theme.rs`, `sound_library.rs`, `daw_knob.rs` and
 `widgets.rs` as design inputs: `#6d9ac7` quiet accent, `#1269cc` selection, `#51eefc`
-active/focus, `#ffffff` foreground and `#303030` groove/outline. The Blender++ panel
+active/focus, `#ffffff` foreground and `#303030` groove/outline. The Alloy panel
 variant uses alpha 255, radius 0 and a one-pixel monochrome border. This is a new preset;
 some Dōri controls have rounded corners or translucent active fills. Keep knob and
 phosphor-scope metrics in the studio widgets; native Blender only receives the tokens its
@@ -734,7 +734,7 @@ Gooey's audited reference places evaluated-mesh conversion in
 in `scene_edit.cc`, and source/listener updates in `BKE_acoustics_scene_update_audio()`,
 called from Blender's sound update path. It demonstrates Blender-side mesh-to-IPL plumbing
 and Audaspace DSP hooks. Its whole-scene rebuild and bundled Linux `libphonon.so` are not
-the Blender++ deployment contract. The inspected scene adapter maps only a small subset of
+the Alloy deployment contract. The inspected scene adapter maps only a small subset of
 the first material's properties, hard-codes transmission and IOR, and the transition
 operator marks every mesh. Use the existing implementation as a path map, then build
 generation-based geometry updates, opt-in per-object acoustics and an optional runtime
@@ -854,7 +854,7 @@ provide a manual install command; Flatpak and unsupported/unwritable locations d
 self-overwrite. Dōri's `xtask package-installers` creates platform packages and
 `SHA256SUMS.txt`, while its release workflow attaches artifacts to GitHub Releases. That
 pipeline does not define the requested structured manifest or Ed25519 verification;
-Blender++ must add both rather than treating a public checksum alone as an authenticity
+Alloy must add both rather than treating a public checksum alone as an authenticity
 proof.
 
 ### Signed release manifest
@@ -884,7 +884,7 @@ manifest schema and signing encoding versioned so future releases can migrate sa
 
 ### Install detection, staging, and recovery
 
-Unlike Dōri's single-program replacement, Blender++ ships a multi-directory bundle. Detect
+Unlike Dōri's single-program replacement, Alloy ships a multi-directory bundle. Detect
 whether the running copy is a user-owned portable install or a system/package-manager
 install before offering an in-place update. Identify distro/package ownership where
 available; system-installed builds must use their package manager or the release page and
@@ -924,7 +924,7 @@ restart.
 
 For trademark rename issue #1, derive the GitHub repository slug, executable name, asset
 patterns, manifest endpoint, install-root conventions, and user config/migration paths
-from release/build configuration rather than hard-coding the current Blender++ identity
+from release/build configuration rather than hard-coding the current Alloy identity
 throughout the updater. Keep the signed manifest's repository and target identity
 consistent with the release it came from so a rename does not redirect an installed app
 to an unrelated project.

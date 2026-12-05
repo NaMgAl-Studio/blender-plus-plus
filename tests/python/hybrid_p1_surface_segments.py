@@ -19,7 +19,7 @@ def near(v,e): return v is not None and len(v)==len(e) and all(abs(a-b)<=2e-6 fo
 def ray(x=.17,y=.23):
     return (float(x),float(y),3.,0.,0.,-1.,0.,10.,.5,0.,0.,11,3,0,0,0,0,0)
 class Capture(bpy.types.RenderEngine):
-    bl_idname='BLENDERPP_TEST_SURFACE_SEGMENTS'; bl_label='Blender++ real surface segment, no image'; bl_use_shading_nodes=True
+    bl_idname='BLENDERPP_TEST_SURFACE_SEGMENTS'; bl_label='Alloy real surface segment, no image'; bl_use_shading_nodes=True
     def render(self,depsgraph):
         try:
             received.append({'mode':depsgraph.mode,'results':_cycles.debug_hybrid_surface_probe(

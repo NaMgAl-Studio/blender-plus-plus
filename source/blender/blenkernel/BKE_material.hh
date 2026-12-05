@@ -35,7 +35,7 @@ class MutableAttributeAccessor;
 void BKE_materials_init();
 void BKE_materials_exit();
 
-/** Read-only Blender++ output resolver. Returns nullptr and a stable diagnostic on unresolved,
+/** Read-only Alloy output resolver. Returns nullptr and a stable diagnostic on unresolved,
  * missing or ambiguous ownership/output. Does not change active outputs or the node graph. */
 bNode *BKE_material_hybrid_output_get(const Material *material, const char **r_error);
 

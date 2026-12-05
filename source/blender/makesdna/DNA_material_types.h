@@ -396,7 +396,7 @@ struct Material {
   eMaterial_Flag flag = {};
   /** Rendering modes for EEVEE. */
   eMaterial_SurfaceRenderMethod surface_render_method = MA_SURFACE_METHOD_DEFERRED;
-  /** Blender++ P1: explicit material ownership; not a renderer fallback or global engine alias. */
+  /** Alloy P1: explicit material ownership; not a renderer fallback or global engine alias. */
   eMaterial_HybridBackend hybrid_backend = MA_HYBRID_UNASSIGNED;
 
   /* Colors from Blender Internal that we are still using. */

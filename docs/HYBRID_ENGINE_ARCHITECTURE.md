@@ -35,7 +35,7 @@ The first-party implementation evidence is:
 ### Shared scene and material routing
 
 `source/blender/render/intern/hybrid_engine.cc` registers
-`Blender++ (P1 Diagnostic)`. Its public mixed integrator is not wired. Separate
+`Alloy (P1 Diagnostic)`. Its public mixed integrator is not wired. Separate
 debug entry points exercise native EEVEE and Cycles components.
 
 `DNA_material_types.h` stores `hybrid_backend` and `hybrid_node_semantics` in

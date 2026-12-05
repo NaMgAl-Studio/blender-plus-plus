@@ -13,7 +13,7 @@ def check(name,v):
     report['checks'].append({'name':name,'passed':bool(v)})
     if not v:raise AssertionError(name)
 class Capture(bpy.types.RenderEngine):
-    bl_idname='BLENDERPP_TEST_BACKEND_TIME';bl_label='Blender++ native keyframe sample, no image'
+    bl_idname='BLENDERPP_TEST_BACKEND_TIME';bl_label='Alloy native keyframe sample, no image'
     def render(self,depsgraph):received.append(json.loads(depsgraph.debug_hybrid_snapshot()))
 def capture(label,t,expected):
     frame=math.floor(t);bpy.context.scene.frame_set(frame,subframe=t-frame);n=len(received)

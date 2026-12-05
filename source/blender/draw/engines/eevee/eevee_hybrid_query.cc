@@ -410,7 +410,7 @@ struct HybridLightingResources {
   bool acquired_buffers = false;
   int2 extent;
   int2 pixel;
-  draw::Framebuffer receiver_depth_fb{ "Blender++ query receiver depth" };
+  draw::Framebuffer receiver_depth_fb{ "Alloy query receiver depth" };
   draw::Texture source_primitive_tx{ "Source owned exact primitive sidecar" };
   std::unique_ptr<Prepass> source_prepass;
   Map<draw::ObjectKey, uint64_t> source_instance_keys;
@@ -2498,17 +2498,17 @@ HybridSurfaceResponse hybrid_surface_query(const render::hybrid::SceneSyncResult
   QueryScopeExit batch_cleanup([&]() { if (owns_batch) { GPU_batch_discard(batch); } });
   const int2 target_extent = source_query_view ? query.lighting_extent : int2(1);
   const int2 target_pixel = source_query_view ? query.lighting_pixel : int2(0);
-  gpu::Texture *target = GPU_texture_create_2d("Blender++ EV query", target_extent.x, target_extent.y, 1,
+  gpu::Texture *target = GPU_texture_create_2d("Alloy EV query", target_extent.x, target_extent.y, 1,
       gpu::TextureFormat::SFLOAT_32_32_32_32, GPU_TEXTURE_USAGE_ATTACHMENT | GPU_TEXTURE_USAGE_HOST_READ, nullptr);
   if (!target) { response.status = "EeveeQueryAllocationFailed"; return response; }
   QueryScopeExit target_cleanup([&]() { GPU_texture_free(target); });
-  gpu::Texture *radiance_target = GPU_texture_create_2d("Blender++ EV query radiance", target_extent.x, target_extent.y, 1,
+  gpu::Texture *radiance_target = GPU_texture_create_2d("Alloy EV query radiance", target_extent.x, target_extent.y, 1,
       gpu::TextureFormat::SFLOAT_32_32_32_32, GPU_TEXTURE_USAGE_ATTACHMENT | GPU_TEXTURE_USAGE_HOST_READ, nullptr);
   if (!radiance_target) { response.status = "EeveeQueryAllocationFailed"; return response; }
   QueryScopeExit radiance_cleanup([&]() { GPU_texture_free(radiance_target); });
   gpu::Texture *native_storage_target = nullptr;
   if (query.native_eevee_lighting) {
-    native_storage_target = GPU_texture_create_2d("Blender++ original EV forward storage", target_extent.x, target_extent.y, 1,
+    native_storage_target = GPU_texture_create_2d("Alloy original EV forward storage", target_extent.x, target_extent.y, 1,
         RenderBuffers::color_format, GPU_TEXTURE_USAGE_ATTACHMENT | GPU_TEXTURE_USAGE_HOST_READ, nullptr);
     if (!native_storage_target) { response.status = "EeveeQueryAllocationFailed"; return response; }
   }
@@ -2539,7 +2539,7 @@ HybridSurfaceResponse hybrid_surface_query(const render::hybrid::SceneSyncResult
   }
   else { GPU_framebuffer_clear_color(framebuffer, clear); }
 
-  draw::View view("Blender++ query view");
+  draw::View view("Alloy query view");
   float4x4 view_inverse = float4x4::identity();
   /* Contract distances are world-space even for nonunit incoming directions.
    * The query camera must be an orthonormal frame, not scaled by ray magnitude. */
@@ -2682,7 +2682,7 @@ HybridSurfaceResponse hybrid_surface_query(const render::hybrid::SceneSyncResult
     shadow_header->clear_to_zero();
   }
 
-  draw::PassSimple pass("Blender++ EV native surface");
+  draw::PassSimple pass("Alloy EV native surface");
   pass.init();
   pass.state_set(forward_raster ?
       DRW_STATE_WRITE_COLOR | DRW_STATE_DEPTH_EQUAL | DRW_STATE_CLIP_CONTROL_UNIT_RANGE :
@@ -3380,7 +3380,7 @@ static std::string hybrid_point_film_diagnostic(
       return "InvalidNativeFilmDiagnosticBatch";
     }
   }
-  draw::View view("Blender++ native point Film diagnostic");
+  draw::View view("Alloy native point Film diagnostic");
   view.sync(float4x4::identity(), math::projection::perspective(-.1f, .1f, -.1f, .1f, .1f, 1000.0f));
   view.visibility_test(false);
   HybridLightingResources resources(depsgraph, view, first.lighting_extent, first.lighting_pixel);
@@ -3413,7 +3413,7 @@ static std::string hybrid_point_film_diagnostic(
     inst.film.accumulate(view, inst.render_buffers.combined_tx);
   }
   GPU_memory_barrier(GPU_BARRIER_TEXTURE_FETCH | GPU_BARRIER_SHADER_IMAGE_ACCESS);
-  draw::Framebuffer readback("Blender++ native point Film diagnostic readback");
+  draw::Framebuffer readback("Alloy native point Film diagnostic readback");
   readback.ensure(GPU_ATTACHMENT_NONE,
                  GPU_ATTACHMENT_TEXTURE(inst.film.get_pass_texture(EEVEE_RENDER_PASS_COMBINED, 0)));
   gpu::FrameBuffer *previous_fb = GPU_framebuffer_active_get();

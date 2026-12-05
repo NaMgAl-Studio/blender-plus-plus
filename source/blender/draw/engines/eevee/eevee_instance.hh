@@ -157,7 +157,7 @@ class Instance : public DrawEngine {
 
   /** True if the instance is created for light baking. */
   bool is_light_bake = false;
-  /** Blender++: independent native lighting resources, not a viewport/Beauty cache. */
+  /** Alloy: independent native lighting resources, not a viewport/Beauty cache. */
   bool is_hybrid_query = false;
   /* Native EV resources must not compile a CY slot's alternate EV graph.
    * Ordinary EEVEE defaults remain untouched. Counts are slot syncs, not rays. */

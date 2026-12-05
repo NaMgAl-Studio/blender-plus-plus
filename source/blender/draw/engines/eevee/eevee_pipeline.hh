@@ -990,7 +990,7 @@ class PipelineModule {
       case MAT_PIPE_HYBRID_QUERY_SOURCE_LIT:
       case MAT_PIPE_HYBRID_QUERY_SOURCE:
       case MAT_PIPE_HYBRID_QUERY:
-        /* Owned by Blender++'s explicit query adapter, never an ordinary surface pass. */
+        /* Owned by Alloy's explicit query adapter, never an ordinary surface pass. */
         return nullptr;
 
       case MAT_PIPE_PREPASS_PLANAR:

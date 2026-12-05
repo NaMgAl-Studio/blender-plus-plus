@@ -47,13 +47,13 @@ workspace.
 Counts are a source scan of Rust `#[test]` attributes and directories named `tests`; they are
 not executed-test counts, coverage percentages, or proof of behavior. The roadmaps also document
 validation limits (notably partial suite/hardware coverage for TextureCraft and incomplete
-parity for the other alpha projects). Run only Blender++ tests in this repository; do not run
+parity for the other alpha projects). Run only Alloy tests in this repository; do not run
 untrusted upstream build scripts or test suites as part of this read-only audit.
 
 ## Dependency versions and GPU context
 
 Versions below are the declared workspace constraints found in the reference manifests. The
-Blender++ column is from `extern/bpp_rust/Cargo.toml`.
+Alloy column is from `extern/bpp_rust/Cargo.toml`.
 
 | Workspace | `egui` | `wgpu` | `ash` | `bytemuck` | `image` | `thiserror` / `anyhow` |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -62,10 +62,10 @@ Blender++ column is from `extern/bpp_rust/Cargo.toml`.
 | MaterialCraft | `0.37` (upstream fork pinned in its workspace) | no direct workspace dependency found | no direct workspace dependency found | no direct workspace dependency found | `0.25` | `2` / none found |
 | Craft Fonts | none | none | none | none | none | none |
 | Steam Audio | no Cargo manifest | no Cargo manifest | no Cargo manifest | no Cargo manifest | no Cargo manifest | no Cargo manifest |
-| **Blender++** | **`0.38`** | **`30`** | **`0.38`** | not a direct dependency | not a direct dependency | neither is a direct dependency |
+| **Alloy** | **`0.38`** | **`30`** | **`0.38`** | not a direct dependency | not a direct dependency | neither is a direct dependency |
 
-The upstream `egui 0.37` constraints do not match Blender++ `egui 0.38`; port UI code through
-the Blender++ version rather than importing a fork or its `eframe 0.37` shell. `wgpu 30` is
+The upstream `egui 0.37` constraints do not match Alloy `egui 0.38`; port UI code through
+the Alloy version rather than importing a fork or its `eframe 0.37` shell. `wgpu 30` is
 version-aligned, but that does not make an upstream device interchangeable with Blender's.
 FilmCraft's `crates/gpu/src/adapter.rs` and `crates/gpu/src/export_renderer.rs` contain
 standalone adapter/device setup; TextureCraft has standalone/headless setup in
@@ -75,7 +75,7 @@ from Blender's Vulkan owner, or port only CPU-side algorithms. Do not create ano
 Rust source did not contain those device-creation calls.
 
 `bytemuck 1`, `image 0.25`, and `thiserror 2` are present in selected upstream workspaces but
-not in Blender++'s direct workspace dependencies; `anyhow` was not found as a direct workspace
+not in Alloy's direct workspace dependencies; `anyhow` was not found as a direct workspace
 dependency in the audited Rust repos. This is an inventory, not a request to add dependencies.
 Keep versions and features explicit when a future port actually needs them.
 
@@ -138,7 +138,7 @@ a pure 4.5.14 patch.
 | Feature | Source and implementation | Audit finding |
 | --- | --- | --- |
 | TEPD and LFGA | `cd97649285c2250ec7c5230d9bdd664357c95bf9`: `source/blender/nodes/composite/nodes/node_composite_{tepd,lfga}.cc`, `source/blender/compositor/shaders/compositor_{tepd,lfga}.glsl`, and matching `shaders/infos/compositor_*_info.hh`. Both register native compositor nodes and provide CPU and GPU paths. | TEPD applies per-pixel hash-based TPDF, a Weyl-sequence frame phase, bit-depth quantization and clamping while preserving alpha. It has no temporal history buffer, and its energy-preservation claim is not demonstrated by the inspected code. LFGA uses Rec.709 luminance, a `4Y(1-Y)` midtone weight and spatial hash noise added equally to RGB; it clamps negatives and preserves alpha. Validate the claimed linear-light behavior through Blender color management. |
-| Steam Audio | Commits `93779c95395006247507224c35d40a73d4e55307`, `f97b80aacf2c9074c2b2c5d58aad880cae1dd495` and `2f4da50651506491ad75ad9f745c59f10a97f8be`. Main paths: `source/blender/blenkernel/{BKE_acoustics_scene.hh,intern/acoustics_scene.cc}`, `source/blender/makesrna/intern/rna_scene.cc`, `source/blender/editors/scene/scene_edit.cc`, `source/blender/blenkernel/intern/sound.cc`, and `intern/audaspace/plugins/phonon/`. | The integration exports evaluated mesh triangles to an IPL scene, updates a camera listener and speaker sources, and feeds simulation values into Audaspace DSP. Scene RNA exposes enable/viewport/render/all-mesh settings; scene operators rebuild geometry or tag every mesh. The inspected Linux `extern/phonon/lib/linux-x64/libphonon.so` is a bundled binary and is excluded from Blender++ ports. |
+| Steam Audio | Commits `93779c95395006247507224c35d40a73d4e55307`, `f97b80aacf2c9074c2b2c5d58aad880cae1dd495` and `2f4da50651506491ad75ad9f745c59f10a97f8be`. Main paths: `source/blender/blenkernel/{BKE_acoustics_scene.hh,intern/acoustics_scene.cc}`, `source/blender/makesrna/intern/rna_scene.cc`, `source/blender/editors/scene/scene_edit.cc`, `source/blender/blenkernel/intern/sound.cc`, and `intern/audaspace/plugins/phonon/`. | The integration exports evaluated mesh triangles to an IPL scene, updates a camera listener and speaker sources, and feeds simulation values into Audaspace DSP. Scene RNA exposes enable/viewport/render/all-mesh settings; scene operators rebuild geometry or tag every mesh. The inspected Linux `extern/phonon/lib/linux-x64/libphonon.so` is a bundled binary and is excluded from Alloy ports. |
 | Aubio analysis and libtsm | `3298270e883754e61295d4644c32ff33d423b117`: `extern/aubio/`, `source/blender/blenkernel/{BKE_audio_analysis.hh,intern/audio_analysis.cc}`, `source/blender/nodes/geometry/nodes/node_geo_audio_analysis.cc`, and `node_geo_audio_tsm.cc`; Python reference algorithms are in `scripts/modules/libtsm/`. | Aubio is version `0.5.0-alpha` with GPL-3.0 text in `extern/aubio/COPYING`. The analyzer samples Blender's display waveform envelope, passes it to Aubio as 44.1 kHz PCM, allocates analyzer objects per evaluation, ignores its smoothing input, and reports a fixed 120 BPM. The TSM node ignores its Algorithm input and outputs time/pitch ratios; it does not process audio or call libtsm. The Python `libtsm` module identifies its code as MIT and depends on NumPy/SciPy. `extern/libtsm` is a gitlink at `08810170049015e8cb124288a0e6872c15057e9e` without a matching `.gitmodules` URL. |
 | Camera and Geometry Nodes helpers | The same audio/Geometry Nodes commit adds `source/blender/nodes/geometry/nodes/node_geo_camera_shake.cc` and `scripts/addons_core/camera_shakify/{__init__.py,action_utils.py}`. Later commit `a5f6ac68d4d19e9a423f93542ba5db00b275730b` adds mouth-shape and prop-vibration nodes. | The camera-shake node uses fixed procedural motion curves. The add-on separately creates and edits camera-shake actions through `object.camera_shake_add`, `object.camera_shake_remove`, `object.camera_shake_move`, `object.camera_shakes_fix_global`, and `wm.camera_shakify_prep_file_for_farm`. Treat these as optional authoring helpers; review their Action/NLA and file-compatibility behavior before porting. |
 
@@ -147,7 +147,7 @@ a pure 4.5.14 patch.
 - The 4.5.14 port commits `40141ebdafe89649d9261e22c80fe06635b03041` and
   `1f2f9a9799e9ac48f4ca43118effb28a8ff0ccca` add the standalone
   `source/blender/draw/engines/gooengine/` renderer and legacy EEVEE shader/codegen
-  changes. Exclude that renderer and its shader hacks. Blender++ should extend native
+  changes. Exclude that renderer and its shader hacks. Alloy should extend native
   EEVEE, Cycles and the landed hybrid contracts rather than maintain another engine.
 - Exclude the Gooey FSR 1 node and shaders (`dbb7562e1462104ee4399121bb8c90b52bd56d7d`)
   and its FSR 3.1.5 path (`057aa3b3d680ff0fde1d3c119b53e8c6002b5e7e`). They are

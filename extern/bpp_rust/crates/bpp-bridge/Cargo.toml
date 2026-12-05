@@ -1,6 +1,6 @@
 [package]
 name = "bpp-bridge"
-description = "Versioned IPC message framing for Blender++ and Dōri"
+description = "Versioned IPC message framing for Alloy and Dōri"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
