@@ -1318,15 +1318,15 @@ fn draw_template_card(
 }
 
 fn draw_splash_banner(g: &egui::Painter, r: Rect, assets: &StartScreenAssets) {
-    g.rect_filled(r, 6.0, ICON_WELL);
+    let card_rounding = CornerRadius::same(6);
+    g.rect_filled(r, card_rounding, ICON_WELL);
     if let Some(tex) = &assets.splash {
         let uv = cover_uv(assets.splash_size, r.size());
-        let mut mesh = egui::Mesh::with_texture(tex.id());
-        mesh.add_rect_with_uv(r, uv, Color32::WHITE);
-        g.with_clip_rect(r).add(mesh);
+        g.add(
+            egui::epaint::RectShape::filled(r, card_rounding, Color32::WHITE)
+                .with_texture(tex.id(), uv),
+        );
     }
-    // Crisp 1px monochrome border around banner
-    g.rect_stroke(r, 6.0, Stroke::new(1.0, BORDER), StrokeKind::Inside);
 
     // Monochrome version badge (top-right)
     let badge_rect = Rect::from_min_size(pos2(r.right() - 56.0, r.top() + 8.0), vec2(48.0, 20.0));
@@ -1362,6 +1362,14 @@ fn draw_splash_banner(g: &egui::Painter, r: Rect, assets: &StartScreenAssets) {
         "studio.blender.org",
         FontId::proportional(10.5),
         TEXT,
+    );
+
+    // Crisp 1px monochrome border drawn last so zero pixels bleed past rounded corners
+    g.rect_stroke(
+        r,
+        card_rounding,
+        Stroke::new(1.0, BORDER),
+        StrokeKind::Inside,
     );
 }
 
