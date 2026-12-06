@@ -9,6 +9,9 @@
 #include "BLI_fileops.h"
 #include "BLI_listbase.h"
 #include "BLI_math_vector.h"
+#include <ranges>
+
+#include "BLI_fileops.hh"
 #include "BLI_path_utils.hh"
 #include "BLI_string.h"
 #include "BLI_string_ref.hh"
@@ -667,13 +670,7 @@ static wmOperatorStatus sequencer_snap_exec(bContext *C, wmOperator *op)
     seq::relations_invalidate_cache(scene, strip);
   }
 
-  /* Test for overlap and shuffle. */
-  for (Strip *strip : selected) {
-    strip->runtime->flag &= ~seq::StripRuntimeFlag::Overlap;
-    if (seq::transform_test_overlap(scene, ed->current_strips(), strip)) {
-      seq::transform_seqbase_shuffle(ed->current_strips(), strip, scene);
-    }
-  }
+  seq::transform_handle_overlap(scene, ed->current_strips(), selected, false);
 
   /* Recalculate bounds of effect strips, offsetting the keyframes if not snapping any handles. */
   for (Strip *strip : selected) {
@@ -1534,17 +1531,18 @@ static wmOperatorStatus sequencer_reload_exec(bContext *C, wmOperator *op)
   Editing *ed = seq::editing_get(scene);
   const bool adjust_length = RNA_boolean_get(op->ptr, "adjust_length");
 
+  VectorSet<Strip *> reloaded_strips;
   for (Strip &strip : *ed->current_strips()) {
     if (strip.flag & SEQ_SELECT) {
       seq::add_reload_new_file(bmain, scene, &strip, !adjust_length);
       seq::thumbnail_cache_invalidate_strip(scene, &strip);
 
-      if (adjust_length) {
-        if (seq::transform_test_overlap(scene, ed->current_strips(), &strip)) {
-          seq::transform_seqbase_shuffle(ed->current_strips(), &strip, scene);
-        }
-      }
+      reloaded_strips.add(&strip);
     }
+  }
+
+  if (adjust_length) {
+    seq::transform_handle_overlap(scene, ed->current_strips(), reloaded_strips, false);
   }
 
   WM_event_add_notifier(C, NC_SCENE | ND_SEQUENCER, scene);
@@ -1736,9 +1734,7 @@ static wmOperatorStatus sequencer_reassign_inputs_exec(bContext *C, wmOperator *
 
   Editing *ed = seq::editing_get(scene);
   ListBaseT<Strip> *active_seqbase = seq::active_seqbase_get(ed);
-  if (seq::transform_test_overlap(scene, active_seqbase, active_strip)) {
-    seq::transform_seqbase_shuffle(active_seqbase, active_strip, scene);
-  }
+  seq::transform_shuffle_vertical(active_seqbase, {active_strip}, scene);
 
   seq::relations_invalidate_cache(scene, active_strip);
   seq::offset_animdata(scene, active_strip, (active_strip->start - old_start));
@@ -1838,20 +1834,30 @@ const EnumPropertyItem prop_split_side_types[] = {
 };
 
 /* Get the splitting side for the Split Strips's operator exec() callback. */
-static int sequence_split_side_for_exec_get(wmOperator *op)
+static seq::Side sequence_split_side_for_exec_get(wmOperator *op)
 {
-  const int split_side = RNA_enum_get(op->ptr, "side");
+  const seq::Side split_side = seq::Side(RNA_enum_get(op->ptr, "side"));
 
   /* The mouse position can not be resolved from the exec() as the mouse coordinate is not
    * accessible. So fall-back to the RIGHT side instead.
    *
    * The SEQ_SIDE_MOUSE is used by the Strip menu, together with the EXEC_DEFAULT operator
    * context in order to have properly resolved shortcut in the menu. */
-  if (split_side == seq::SIDE_MOUSE) {
-    return seq::SIDE_RIGHT;
+  if (split_side == seq::Side::Mouse) {
+    return seq::Side::Right;
   }
 
   return split_side;
+}
+
+bool split_only_selected_get(wmOperator *op)
+{
+  if (RNA_struct_property_is_set(op->ptr, "ignore_selection") &&
+      !RNA_struct_property_is_set(op->ptr, "only_selected"))
+  {
+    return !RNA_boolean_get(op->ptr, "ignore_selection");
+  }
+  return RNA_boolean_get(op->ptr, "only_selected");
 }
 
 static wmOperatorStatus sequencer_split_exec(bContext *C, wmOperator *op)
@@ -1860,9 +1866,11 @@ static wmOperatorStatus sequencer_split_exec(bContext *C, wmOperator *op)
   Scene *scene = CTX_data_sequencer_scene(C);
   Editing *ed = seq::editing_get(scene);
   bool changed = false;
-  bool strip_selected = false;
+  bool failed = false;
 
-  const bool use_cursor_position = RNA_boolean_get(op->ptr, "use_cursor_position");
+  const bool split_at_cursor = RNA_boolean_get(op->ptr, "use_cursor_position");
+  const bool all_channels = RNA_boolean_get(op->ptr, "all_channels");
+  const bool only_selected = split_only_selected_get(op);
 
   const int split_frame = RNA_struct_property_is_set(op->ptr, "frame") ?
                               RNA_int_get(op->ptr, "frame") :
@@ -1870,73 +1878,68 @@ static wmOperatorStatus sequencer_split_exec(bContext *C, wmOperator *op)
   const int split_channel = RNA_int_get(op->ptr, "channel");
 
   const seq::eSplitMethod method = seq::eSplitMethod(RNA_enum_get(op->ptr, "type"));
-  const int split_side = sequence_split_side_for_exec_get(op);
-  const bool ignore_selection = RNA_boolean_get(op->ptr, "ignore_selection");
-  const bool ignore_connections = RNA_boolean_get(op->ptr, "ignore_connections");
+  const seq::Side split_side = sequence_split_side_for_exec_get(op);
+
+  /* Only splitting selected strips never propagates to connections. Otherwise, it only matters
+   * for cursor split on a single channel (other splits cut all strips at the frame anyway). */
+  const bool ignore_connections = only_selected ||
+                                  (split_at_cursor && !all_channels &&
+                                   RNA_boolean_get(op->ptr, "ignore_connections"));
+
+  const std::optional<int> channel = (split_at_cursor && !all_channels) ?
+                                         std::optional<int>(split_channel) :
+                                         std::nullopt;
+  const Vector<Strip *> strips = seq::edit_split_strips_get(
+      scene, split_frame, channel, only_selected);
+  if (strips.is_empty() && only_selected &&
+      !seq::edit_split_strips_get(scene, split_frame, channel, false).is_empty())
+  {
+    BKE_report(op->reports, RPT_WARNING, "No selected strips to split");
+    return OPERATOR_CANCELLED;
+  }
 
   seq::prefetch_stop(scene);
 
-  for (Strip &strip : ed->current_strips()->items_reversed()) {
-    if (use_cursor_position && strip.channel != split_channel) {
-      continue;
+  for (Strip *strip : strips) {
+    const char *error_msg = nullptr;
+    if (seq::edit_strip_split(bmain,
+                              scene,
+                              ed->current_strips(),
+                              strip,
+                              split_frame,
+                              method,
+                              ignore_connections,
+                              &error_msg) != nullptr)
+    {
+      changed = true;
     }
-
-    if (ignore_selection || strip.flag & SEQ_SELECT) {
-      const char *error_msg = nullptr;
-      if (seq::edit_strip_split(bmain,
-                                scene,
-                                ed->current_strips(),
-                                &strip,
-                                split_frame,
-                                method,
-                                ignore_connections,
-                                &error_msg) != nullptr)
-      {
-        changed = true;
-      }
-      if (error_msg != nullptr) {
-        BKE_report(op->reports, RPT_ERROR, error_msg);
-      }
+    if (error_msg != nullptr) {
+      BKE_report(op->reports, RPT_WARNING, error_msg);
+      failed = true;
     }
   }
 
   if (changed) { /* Got new strips? */
-    if (ignore_selection) {
-      if (use_cursor_position) {
-        for (Strip &strip : *seq::active_seqbase_get(ed)) {
-          if (strip.right_handle(scene) == split_frame && strip.channel == split_channel) {
-            strip_selected = strip.flag & STRIP_ALLSEL;
+    if (!ELEM(split_side, seq::Side::NoChange, seq::Side::Both)) {
+      for (Strip &strip : *seq::active_seqbase_get(ed)) {
+        if (split_side == seq::Side::Left) {
+          if (strip.left_handle() >= split_frame) {
+            strip.flag &= ~STRIP_ALLSEL;
           }
         }
-        if (!strip_selected) {
-          for (Strip &strip : *seq::active_seqbase_get(ed)) {
-            if (strip.left_handle() == split_frame && strip.channel == split_channel) {
-              strip.flag &= ~STRIP_ALLSEL;
-            }
+        else {
+          if (strip.right_handle(scene) <= split_frame) {
+            strip.flag &= ~STRIP_ALLSEL;
           }
         }
       }
     }
-    else {
-      if (split_side != seq::SIDE_BOTH) {
-        for (Strip &strip : *seq::active_seqbase_get(ed)) {
-          if (split_side == seq::SIDE_LEFT) {
-            if (strip.left_handle() >= split_frame) {
-              strip.flag &= ~STRIP_ALLSEL;
-            }
-          }
-          else {
-            if (strip.right_handle(scene) <= split_frame) {
-              strip.flag &= ~STRIP_ALLSEL;
-            }
-          }
-        }
-      }
-    }
-  }
-  if (changed) {
     WM_event_add_notifier(C, NC_SCENE | ND_SEQUENCER, scene);
     return OPERATOR_FINISHED;
+  }
+
+  if (failed) {
+    return OPERATOR_CANCELLED;
   }
 
   /* Passthrough to selection if used as tool. */
@@ -1959,18 +1962,16 @@ static wmOperatorStatus sequencer_split_invoke(bContext *C, wmOperator *op, cons
       split_side = seq::SIDE_BOTH;
     }
   }
-  float mouseloc[2];
-  if (v2d) {
+  if (v2d && RNA_boolean_get(op->ptr, "use_cursor_position")) {
+    float mouseloc[2];
     ui::view2d_region_to_view(v2d, event->mval[0], event->mval[1], &mouseloc[0], &mouseloc[1]);
-    if (RNA_boolean_get(op->ptr, "use_cursor_position")) {
-      split_frame = round_fl_to_int(mouseloc[0]);
-      Strip *strip = strip_under_mouse_get(scene, v2d, event->mval);
-      if (strip == nullptr || split_frame == strip->left_handle() ||
-          split_frame == strip->right_handle(scene))
-      {
-        /* Do not pass through to selection. */
-        return OPERATOR_CANCELLED;
-      }
+    split_frame = round_fl_to_int(mouseloc[0]);
+    const std::optional<int> channel = RNA_boolean_get(op->ptr, "all_channels") ?
+                                           std::nullopt :
+                                           std::optional<int>(mouseloc[1]);
+    if (seq::edit_split_strips_get(scene, split_frame, channel, false).is_empty()) {
+      /* Do not pass through to selection. */
+      return OPERATOR_CANCELLED;
     }
     RNA_int_set(op->ptr, "channel", mouseloc[1]);
   }
@@ -1994,14 +1995,20 @@ static void sequencer_split_ui(bContext * /*C*/, wmOperator *op)
 
   layout.separator();
 
-  layout.prop(op->ptr, "use_cursor_position", UI_ITEM_NONE, std::nullopt, ICON_NONE);
-  if (RNA_boolean_get(op->ptr, "use_cursor_position")) {
-    layout.prop(op->ptr, "channel", UI_ITEM_NONE, std::nullopt, ICON_NONE);
+  const bool split_at_cursor = RNA_boolean_get(op->ptr, "use_cursor_position");
+  const bool all_channels = RNA_boolean_get(op->ptr, "all_channels");
+  const bool only_selected = split_only_selected_get(op);
+
+  if (split_at_cursor) {
+    layout.prop(op->ptr, "all_channels", UI_ITEM_NONE, std::nullopt, ICON_NONE);
   }
 
-  layout.separator();
-
-  layout.prop(op->ptr, "ignore_connections", UI_ITEM_NONE, std::nullopt, ICON_NONE);
+  layout.prop(op->ptr, "only_selected", UI_ITEM_NONE, std::nullopt, ICON_NONE);
+  if (split_at_cursor) {
+    ui::Layout &row = layout.row(false);
+    row.active_set(!all_channels && !only_selected);
+    row.prop(op->ptr, "ignore_connections", UI_ITEM_NONE, std::nullopt, ICON_NONE);
+  }
 }
 
 void SEQUENCER_OT_split(wmOperatorType *ot)
@@ -2030,15 +2037,17 @@ void SEQUENCER_OT_split(wmOperatorType *ot)
               "Frame where selected strips will be split",
               INT_MIN,
               INT_MAX);
-  RNA_def_int(ot->srna,
-              "channel",
-              0,
-              INT_MIN,
-              INT_MAX,
-              "Channel",
-              "Channel in which strip will be cut",
-              INT_MIN,
-              INT_MAX);
+  prop = RNA_def_int(ot->srna,
+                     "channel",
+                     0,
+                     INT_MIN,
+                     INT_MAX,
+                     "Channel",
+                     "Initial channel used for the split, which may propagate to channels of "
+                     "effects, connections, or all other channels",
+                     INT_MIN,
+                     INT_MAX);
+  RNA_def_property_flag(prop, PROP_HIDDEN | PROP_SKIP_SAVE);
   RNA_def_enum(ot->srna,
                "type",
                prop_split_types,
@@ -2046,11 +2055,28 @@ void SEQUENCER_OT_split(wmOperatorType *ot)
                "Type",
                "The type of split operation to perform on strips");
 
-  RNA_def_boolean(ot->srna,
-                  "use_cursor_position",
-                  false,
-                  "Use Cursor Position",
-                  "Split at position of the cursor instead of current frame");
+  prop = RNA_def_boolean(ot->srna,
+                         "use_cursor_position",
+                         false,
+                         "Split at Cursor",
+                         "Split at the position of the mouse cursor instead of the current frame");
+  RNA_def_property_flag(prop, PROP_HIDDEN | PROP_SKIP_SAVE);
+
+  prop = RNA_def_boolean(ot->srna,
+                         "all_channels",
+                         false,
+                         "All Channels",
+                         "Split strips in all channels at the split frame, not only the one under "
+                         "the cursor");
+  RNA_def_property_flag(prop, PROP_SKIP_SAVE);
+
+  RNA_def_boolean(ot->srna, "only_selected", false, "Only Selected", "Only split selected strips");
+  prop = RNA_def_boolean(ot->srna,
+                         "ignore_selection",
+                         false,
+                         "Ignore Selection",
+                         "Deprecated, will be removed in 6.0. Use only_selected instead");
+  RNA_def_property_flag(prop, PROP_HIDDEN | PROP_SKIP_SAVE);
 
   prop = RNA_def_enum(ot->srna,
                       "side",
@@ -2060,15 +2086,6 @@ void SEQUENCER_OT_split(wmOperatorType *ot)
                       "The side that remains selected after splitting");
 
   RNA_def_property_flag(prop, PROP_SKIP_SAVE);
-
-  prop = RNA_def_boolean(
-      ot->srna,
-      "ignore_selection",
-      false,
-      "Ignore Selection",
-      "Make cut even if strip is not selected preserving selection state after cut");
-
-  RNA_def_property_flag(prop, PROP_HIDDEN);
 
   RNA_def_boolean(ot->srna,
                   "ignore_connections",
@@ -2088,6 +2105,16 @@ static bool sequencer_box_blade_poll(bContext *C)
   return sequencer_edit_poll(C) && sequencer_view_strips_poll(C);
 }
 
+rctf box_blade_rect_get(wmOperator *op, const View2D *v2d)
+{
+  rctf rect;
+  WM_operator_properties_border_to_rctf(op, &rect);
+  ui::view2d_region_to_view_rctf(v2d, &rect, &rect);
+  rect.ymin = floorf(rect.ymin);
+  rect.ymax = ceilf(rect.ymax);
+  return rect;
+}
+
 static wmOperatorStatus sequencer_box_blade_exec(bContext *C, wmOperator *op)
 {
   Main *bmain = CTX_data_main(C);
@@ -2095,25 +2122,41 @@ static wmOperatorStatus sequencer_box_blade_exec(bContext *C, wmOperator *op)
   Editing *ed = seq::editing_get(scene);
   ListBaseT<SeqTimelineChannel> *channels = seq::channels_displayed_get(ed);
 
-  scene->ed->runtime->show_transform_preview = false;
+  ed->edit_point_set(scene, std::nullopt);
 
   View2D *v2d = ui::view2d_fromcontext(C);
-  rctf box_rect;
-  WM_operator_properties_border_to_rctf(op, &box_rect);
-  ui::view2d_region_to_view_rctf(v2d, &box_rect, &box_rect);
+  const rctf box_rect = box_blade_rect_get(op, v2d);
 
   const bool remove_gaps = RNA_boolean_get(op->ptr, "remove_gaps");
-  const bool ignore_selection = RNA_boolean_get(op->ptr, "ignore_selection");
-  const bool ignore_connections = RNA_boolean_get(op->ptr, "ignore_connections");
+  const bool only_selected = split_only_selected_get(op);
+  const bool ignore_connections = only_selected || RNA_boolean_get(op->ptr, "ignore_connections");
   const seq::eSplitMethod method = seq::eSplitMethod(RNA_enum_get(op->ptr, "type"));
   const int2 rect_frames = {round_fl_to_int(box_rect.xmin), round_fl_to_int(box_rect.xmax)};
 
   int2 gap_removal_boundary = {INT_MAX, INT_MIN};
   VectorSet<Strip *> to_remove;
 
-  Vector<Strip *> strips = ignore_selection ? all_strips_from_context(C).extract_vector() :
-                                              selected_strips_from_context(C).extract_vector();
+  Vector<Strip *> strips = only_selected ? selected_strips_from_context(C).extract_vector() :
+                                           all_strips_from_context(C).extract_vector();
   strips.remove_if([&](Strip *strip) { return seq::transform_is_locked(channels, strip); });
+
+  auto box_cuts_any = [&](const Span<Strip *> candidates) {
+    for (const Strip *strip : candidates) {
+      const rctf strip_rect = strip_bounds_get(scene, strip);
+      if (!seq::transform_is_locked(channels, strip) &&
+          BLI_rctf_isect(&strip_rect, &box_rect, nullptr))
+      {
+        return true;
+      }
+    }
+    return false;
+  };
+  if (only_selected && !box_cuts_any(strips) &&
+      box_cuts_any(all_strips_from_context(C).as_span()))
+  {
+    BKE_report(op->reports, RPT_WARNING, "No selected strips to split");
+    return OPERATOR_CANCELLED;
+  }
 
   seq::prefetch_stop(scene);
 
@@ -2213,8 +2256,8 @@ static wmOperatorStatus sequencer_box_blade_exec(bContext *C, wmOperator *op)
     /* Offset should always be negative, since ripple always moves right to left. */
     BLI_assert(offset < 0);
 
-    const VectorSet<Strip *> strips = ignore_selection ? all_strips_from_context(C) :
-                                                         selected_strips_from_context(C);
+    const VectorSet<Strip *> strips = only_selected ? selected_strips_from_context(C) :
+                                                      all_strips_from_context(C);
     VectorSet<Strip *> to_offset;
     for (Strip *strip : strips) {
       if (seq::transform_is_locked(channels, strip)) {
@@ -2223,7 +2266,7 @@ static wmOperatorStatus sequencer_box_blade_exec(bContext *C, wmOperator *op)
 
       /* Ripple strips for all channels that the blade box extends to, so that the user can
        * optionally affect other channels than those with strips to cut. */
-      if (strip->channel <= int(box_rect.ymax) && strip->channel >= int(box_rect.ymin) &&
+      if (strip->channel < int(box_rect.ymax) && strip->channel >= int(box_rect.ymin) &&
           (strip->left_handle() > rect_frames[0]))
       {
         if (ignore_connections) {
@@ -2240,11 +2283,7 @@ static wmOperatorStatus sequencer_box_blade_exec(bContext *C, wmOperator *op)
       seq::transform_translate_strip(scene, strip, offset);
     }
 
-    for (Strip *strip : to_offset) {
-      if (seq::transform_test_overlap(scene, ed->current_strips(), strip)) {
-        seq::transform_seqbase_shuffle(ed->current_strips(), strip, scene);
-      }
-    }
+    seq::transform_handle_overlap(scene, ed->current_strips(), to_offset, false);
   }
   WM_event_add_notifier(C, NC_SCENE | ND_SEQUENCER, scene);
   return OPERATOR_FINISHED;
@@ -2258,8 +2297,11 @@ static void sequencer_box_blade_ui(bContext * /*C*/, wmOperator *op)
 
   layout.prop(op->ptr, "type", UI_ITEM_NONE, std::nullopt, ICON_NONE);
   layout.prop(op->ptr, "remove_gaps", UI_ITEM_NONE, std::nullopt, ICON_NONE);
-  layout.prop(op->ptr, "ignore_selection", UI_ITEM_NONE, std::nullopt, ICON_NONE);
-  layout.prop(op->ptr, "ignore_connections", UI_ITEM_NONE, std::nullopt, ICON_NONE);
+  const bool only_selected = split_only_selected_get(op);
+  layout.prop(op->ptr, "only_selected", UI_ITEM_NONE, std::nullopt, ICON_NONE);
+  ui::Layout &row = layout.row(false);
+  row.active_set(!only_selected);
+  row.prop(op->ptr, "ignore_connections", UI_ITEM_NONE, std::nullopt, ICON_NONE);
 }
 
 static wmOperatorStatus sequencer_box_blade_modal(bContext *C,
@@ -2270,25 +2312,28 @@ static wmOperatorStatus sequencer_box_blade_modal(bContext *C,
 
   View2D *v2d = ui::view2d_fromcontext(C);
   int mouse_frame = ui::view2d_region_to_view_x(v2d, event->mval[0]);
-  scene->ed->runtime->show_transform_preview = true;
-  scene->ed->runtime->transform_preview_frame = mouse_frame;
+  scene->ed->edit_point_set(scene, mouse_frame);
 
   WM_event_add_notifier(C, NC_SCENE | ND_SEQUENCER, scene);
   wmOperatorStatus gesture_return = WM_gesture_box_modal(C, op, event);
-  if (OPERATOR_CANCELLED == gesture_return) {
-    scene->ed->runtime->show_transform_preview = false;
+  if (gesture_return == OPERATOR_CANCELLED) {
+    scene->ed->edit_point_set(scene, std::nullopt);
+  }
+
+  if (gesture_return == OPERATOR_RUNNING_MODAL) {
+    sequencer_blade_tooltip_show(C);
+  }
+  else if (ELEM(gesture_return, OPERATOR_FINISHED, OPERATOR_CANCELLED)) {
+    WM_tooltip_clear(C, CTX_wm_window(C));
   }
 
   wmGesture *gesture = static_cast<wmGesture *>(op->customdata);
 
   /* Set preview frame to the opposite side when moving the box. */
   if (gesture && gesture->move) {
-    rctf box_rect;
-    WM_operator_properties_border_to_rctf(op, &box_rect);
-    ui::view2d_region_to_view_rctf(v2d, &box_rect, &box_rect);
-    scene->ed->runtime->transform_preview_frame = (mouse_frame == int(box_rect.xmin)) ?
-                                                      int(box_rect.xmax) :
-                                                      int(box_rect.xmin);
+    const rctf box_rect = box_blade_rect_get(op, v2d);
+    scene->ed->edit_point_set(
+        scene, (mouse_frame == int(box_rect.xmin)) ? int(box_rect.xmax) : int(box_rect.xmin));
   }
 
   return gesture_return;
@@ -2311,6 +2356,7 @@ void SEQUENCER_OT_box_blade(wmOperatorType *ot)
   /* Flags. */
   ot->flag = OPTYPE_REGISTER | OPTYPE_UNDO;
 
+  PropertyRNA *prop;
   WM_operator_properties_gesture_box(ot);
   WM_operator_properties_select_operation_simple(ot);
   RNA_def_enum(ot->srna,
@@ -2319,11 +2365,13 @@ void SEQUENCER_OT_box_blade(wmOperatorType *ot)
                seq::SPLIT_SOFT,
                "Type",
                "The type of split operation to perform on strips");
-  RNA_def_boolean(ot->srna,
-                  "ignore_selection",
-                  true,
-                  "Ignore Selection",
-                  "In box blade mode, make cuts to all strips, even if they are not selected");
+  RNA_def_boolean(ot->srna, "only_selected", false, "Only Selected", "Only split selected strips");
+  prop = RNA_def_boolean(ot->srna,
+                         "ignore_selection",
+                         true,
+                         "Ignore Selection",
+                         "Deprecated, will be removed in 6.0. Use only_selected instead");
+  RNA_def_property_flag(prop, PROP_HIDDEN | PROP_SKIP_SAVE);
   RNA_def_boolean(ot->srna,
                   "ignore_connections",
                   false,
@@ -2485,9 +2533,7 @@ static wmOperatorStatus sequencer_add_duplicate_exec(bContext *C, wmOperator *op
    * translated. */
   if (region->regiontype == RGN_TYPE_PREVIEW && sequencer_view_preview_only_poll(C)) {
     for (Strip *strip = strip_last->next; strip; strip = strip->next) {
-      if (seq::transform_test_overlap(scene, ed->current_strips(), strip)) {
-        seq::transform_seqbase_shuffle(ed->current_strips(), strip, scene);
-      }
+      seq::transform_shuffle_vertical(ed->current_strips(), {strip}, scene);
       strip->runtime->flag &= ~seq::StripRuntimeFlag::IgnoreChannelLock;
     }
   }
@@ -2623,6 +2669,455 @@ void SEQUENCER_OT_delete(wmOperatorType *ot)
 /** \} */
 
 /* -------------------------------------------------------------------- */
+/** \name Ripple Delete Strips Operator
+ * \{ */
+
+void operator_properties_ripple(wmOperatorType *ot, const eSeqRippleFlag options)
+{
+  PropertyRNA *prop;
+
+  if ((options & SEQ_RIPPLE_ALL_CHANNELS) != 0) {
+    prop = RNA_def_boolean(ot->srna,
+                           "all_channels",
+                           true,
+                           "All Channels",
+                           "Ripple strips on other channels too, else only strips on the same "
+                           "channels as the edited strips");
+    RNA_def_property_flag(prop, PROP_SKIP_SAVE);
+  }
+
+  if ((options & SEQ_RIPPLE_MARKERS) != 0) {
+    prop = RNA_def_boolean(
+        ot->srna, "markers", true, "Markers", "Ripple markers along with strips");
+    RNA_def_property_flag(prop, PROP_SKIP_SAVE);
+  }
+
+  if ((options & SEQ_RIPPLE_CLEAR_RANGES) != 0) {
+    prop = RNA_def_boolean(
+        ot->srna,
+        "clear_ranges",
+        true,
+        "Clear Ranges",
+        "Delete strip contents inside the removed ranges on rippled channels so later strips "
+        "close the full gap, else ripple later strips only as far as they can");
+    RNA_def_property_flag(prop, PROP_SKIP_SAVE);
+  }
+
+  if ((options & SEQ_RIPPLE_INSERT) != 0) {
+    prop = RNA_def_boolean(ot->srna,
+                           "insert",
+                           false,
+                           "Insert",
+                           "Split strips at the leftmost edited handle and push the remainder "
+                           "aside, else ripple only as far as needed to resolve the overlap");
+    RNA_def_property_flag(prop, PROP_SKIP_SAVE);
+  }
+}
+
+static void ripple_properties_from_tool_settings(bContext *C, wmOperator *op)
+{
+  Scene *scene = CTX_data_sequencer_scene(C);
+  if (scene == nullptr) {
+    return;
+  }
+
+  const eSeqRippleFlag ripple_flag = seq::tool_settings_ripple_flag_get(scene);
+  RNA_boolean_set(op->ptr, "all_channels", (ripple_flag & SEQ_RIPPLE_ALL_CHANNELS) != 0);
+  RNA_boolean_set(op->ptr, "markers", (ripple_flag & SEQ_RIPPLE_MARKERS) != 0);
+  if (PropertyRNA *prop = RNA_struct_find_property(op->ptr, "clear_ranges")) {
+    RNA_property_boolean_set(op->ptr, prop, (ripple_flag & SEQ_RIPPLE_CLEAR_RANGES) != 0);
+  }
+}
+
+static eSeqRippleFlag ripple_flag_from_properties(wmOperator *op)
+{
+  eSeqRippleFlag ripple_flag = {};
+  SET_FLAG_FROM_TEST(
+      ripple_flag, RNA_boolean_get(op->ptr, "all_channels"), SEQ_RIPPLE_ALL_CHANNELS);
+  SET_FLAG_FROM_TEST(ripple_flag, RNA_boolean_get(op->ptr, "markers"), SEQ_RIPPLE_MARKERS);
+  if (PropertyRNA *prop = RNA_struct_find_property(op->ptr, "clear_ranges")) {
+    SET_FLAG_FROM_TEST(
+        ripple_flag, RNA_property_boolean_get(op->ptr, prop), SEQ_RIPPLE_CLEAR_RANGES);
+  }
+  return ripple_flag;
+}
+
+/* In the destructive case, we delete or trim all strip contents that occupy the same time
+ * ranges as any ripple deleted strips before doing any rippling. */
+static void ripple_range_clear(Scene *scene,
+                               ListBaseT<Strip> *seqbasep,
+                               const ListBaseT<SeqTimelineChannel> *channels,
+                               const seq::RippleRange &range,
+                               const bool all_channels,
+                               ReportList *reports)
+{
+  Vector<Strip *> to_edit;
+  for (Strip &strip : *seqbasep) {
+    if (seq::transform_is_locked(channels, &strip) || strip.is_effect_with_inputs()) {
+      continue;
+    }
+    if (strip.left_handle() >= range.end || strip.right_handle(scene) <= range.start) {
+      continue;
+    }
+    if (!seq::transform_strip_is_on_rippled_channel(range, &strip, all_channels)) {
+      continue;
+    }
+    to_edit.append(&strip);
+  }
+
+  Vector<Strip *> to_remove;
+  for (Strip *strip : to_edit) {
+    const bool covers_left = range.start <= strip->left_handle();
+    const bool covers_right = range.end >= strip->right_handle(scene);
+
+    if (covers_left && covers_right) {
+      to_remove.append(strip);
+    }
+    else if (covers_left) {
+      strip->left_handle_set(scene, range.end);
+    }
+    else if (covers_right) {
+      strip->right_handle_set(scene, range.start);
+    }
+    else {
+      /* Ripple range is smaller than the strip and entirely contained within it,
+       * must split and trim to simulate deleting just that portion. */
+      const char *error_msg = nullptr;
+      Strip *right_strip = seq::edit_strip_split(
+          nullptr, scene, seqbasep, strip, range.start, seq::SPLIT_SOFT, true, &error_msg);
+      if (right_strip != nullptr) {
+        right_strip->left_handle_set(scene, range.end);
+      }
+      else {
+        BKE_report(reports,
+                   RPT_WARNING,
+                   error_msg != nullptr ? error_msg : "Could not split strip while clearing range");
+      }
+    }
+    seq::relations_invalidate_cache(scene, strip);
+  }
+
+  for (Strip *strip : to_remove) {
+    seq::edit_flag_for_removal(scene, strip);
+  }
+  seq::edit_remove_flagged_strips(scene, seqbasep);
+}
+
+static bool should_ripple_strip(const ListBaseT<SeqTimelineChannel> *channels,
+                                const seq::RippleRange &range,
+                                const Strip *strip,
+                                const bool all_channels)
+{
+  return !seq::transform_is_locked(channels, strip) &&
+         seq::transform_strip_is_on_rippled_channel(range, strip, all_channels);
+}
+
+static Vector<Bounds<int>> ripple_gaps_get(const Scene *scene,
+                                           ListBaseT<Strip> *seqbasep,
+                                           const ListBaseT<SeqTimelineChannel> *channels,
+                                           const seq::RippleRange &range,
+                                           const bool all_channels)
+{
+  Vector<Bounds<int>> occupied_ranges;
+  /* First, figure out which parts of the deleted range have something in them. The gaps will be
+   * calculated by walking through these occupied ranges. */
+  for (Strip &strip : *seqbasep) {
+    const SeqTimelineChannel *channel = seq::channel_get_by_index(channels, strip.channel);
+    if (channel->is_locked() ||
+        !seq::transform_strip_is_on_rippled_channel(range, &strip, all_channels))
+    {
+      continue;
+    }
+    /* A strip-level lock keeps this content in place, so it blocks ripple gaps through it. */
+    const int start = seq::transform_is_locked(channels, &strip) ? range.start :
+                                                                   math::max(strip.left_handle(),
+                                                                             range.start);
+    const int end = math::min(strip.right_handle(scene), range.end);
+    if (start < end) {
+      occupied_ranges.append({start, end});
+    }
+  }
+  std::ranges::sort(occupied_ranges,
+                    [](const Bounds<int> &a, const Bounds<int> &b) { return a.min < b.min; });
+
+  /* Calculate the gaps by walking left to right, jumping to the end of each occupied range. */
+  Vector<Bounds<int>> gaps;
+  int frame = range.start;
+  for (const Bounds<int> &occupied_range : occupied_ranges) {
+    if (occupied_range.min > frame) {
+      gaps.append({frame, occupied_range.min});
+    }
+    frame = math::max(frame, occupied_range.max);
+  }
+  /* There may be a gap at the end, even if nothing later is occupied, tally it. */
+  if (frame < range.end) {
+    gaps.append({frame, range.end});
+  }
+  return gaps;
+}
+
+static void ripple_delete_range(Scene *scene,
+                                ListBaseT<Strip> *seqbasep,
+                                const ListBaseT<SeqTimelineChannel> *channels,
+                                const seq::RippleRange &range,
+                                const eSeqRippleFlag ripple_flag,
+                                ReportList *reports)
+{
+  const bool all_channels = (ripple_flag & SEQ_RIPPLE_ALL_CHANNELS) != 0;
+  const bool clear_ranges = (ripple_flag & SEQ_RIPPLE_CLEAR_RANGES) != 0;
+  const bool ripple_markers = (ripple_flag & SEQ_RIPPLE_MARKERS) != 0;
+
+  if (clear_ranges) {
+    ripple_range_clear(scene, seqbasep, channels, range, all_channels, reports);
+  }
+
+  const Vector<Bounds<int>> gaps = ripple_gaps_get(scene, seqbasep, channels, range, all_channels);
+  for (const Bounds<int> &gap : gaps | std::views::reverse) {
+    const int offset = gap.max - gap.min;
+
+    for (Strip &strip : *seqbasep) {
+      if (strip.left_handle() >= gap.max &&
+          should_ripple_strip(channels, range, &strip, all_channels))
+      {
+        seq::transform_translate_strip(scene, &strip, -offset);
+        seq::relations_invalidate_cache(scene, &strip);
+      }
+    }
+
+    auto ripple_frame = [&](int &frame) {
+      if (frame >= gap.max) {
+        frame -= offset;
+      }
+      /* Markers and the playhead can exist inside a gap, we must handle this here. */
+      else if (frame > gap.min) {
+        frame = gap.min;
+      }
+    };
+
+    if (ripple_markers && !scene->toolsettings->lock_markers) {
+      for (TimeMarker &marker : scene->markers) {
+        ripple_frame(marker.frame);
+      }
+    }
+
+    ripple_frame(scene->r.cfra);
+  }
+}
+
+static wmOperatorStatus sequencer_ripple_delete_exec(bContext *C, wmOperator *op)
+{
+  Main *bmain = CTX_data_main(C);
+  Scene *scene = CTX_data_sequencer_scene(C);
+  Editing *ed = seq::editing_get(scene);
+  ListBaseT<Strip> *seqbasep = seq::active_seqbase_get(ed);
+  const ListBaseT<SeqTimelineChannel> *channels = seq::channels_displayed_get(ed);
+  const eSeqRippleFlag ripple_flag = ripple_flag_from_properties(op);
+  const int timeline_frame = scene->r.cfra;
+
+  if (sequencer_view_has_preview_poll(C) && !sequencer_view_preview_only_poll(C)) {
+    return OPERATOR_CANCELLED;
+  }
+
+  VectorSet<Strip *> selected = selected_strips_from_context(C);
+  selected.remove_if([&](Strip *strip) { return seq::transform_is_locked(channels, strip); });
+  if (selected.is_empty()) {
+    return OPERATOR_CANCELLED;
+  }
+
+  seq::prefetch_stop(scene);
+
+  const Vector<seq::RippleRange> ranges = seq::transform_ripple_ranges_get(scene, selected);
+
+  for (Strip *strip : selected) {
+    seq::edit_flag_for_removal(scene, strip);
+  }
+  seq::edit_remove_flagged_strips(scene, seqbasep);
+
+  /* Every ripple delete changes the frames of later strips, so we must delete in reverse to avoid
+   * invalidating range coordinates of later ranges. */
+  for (const seq::RippleRange &range : ranges | std::views::reverse) {
+    ripple_delete_range(scene, seqbasep, channels, range, ripple_flag, op->reports);
+  }
+
+  /* Ripple back the playhead. */
+  if (scene->r.cfra != timeline_frame) {
+    DEG_id_tag_update(&scene->id, ID_RECALC_FRAME_CHANGE);
+    WM_event_add_notifier(C, NC_SCENE | ND_FRAME, scene);
+  }
+
+  vse::sync_active_scene_and_time_with_scene_strip(*C);
+
+  DEG_id_tag_update(&scene->id, ID_RECALC_SEQUENCER_STRIPS);
+  if (scene->adt && scene->adt->action) {
+    DEG_id_tag_update(&scene->adt->action->id, ID_RECALC_ANIMATION_NO_FLUSH);
+  }
+  DEG_relations_tag_update(bmain);
+  WM_event_add_notifier(C, NC_SCENE | ND_SEQUENCER, scene);
+  WM_event_add_notifier(C, NC_SCENE | ND_ANIMCHAN, scene);
+  return OPERATOR_FINISHED;
+}
+
+static wmOperatorStatus sequencer_ripple_delete_invoke(bContext *C,
+                                                       wmOperator *op,
+                                                       const wmEvent * /*event*/)
+{
+  ripple_properties_from_tool_settings(C, op);
+  return sequencer_ripple_delete_exec(C, op);
+}
+
+void SEQUENCER_OT_ripple_delete(wmOperatorType *ot)
+{
+  /* Identifiers. */
+  ot->name = "Ripple Delete Strips";
+  ot->idname = "SEQUENCER_OT_ripple_delete";
+  ot->description = "Delete selected strips and close the gaps left behind";
+
+  /* API callbacks. */
+  ot->invoke = sequencer_ripple_delete_invoke;
+  ot->exec = sequencer_ripple_delete_exec;
+  ot->poll = sequencer_edit_poll;
+
+  /* Flags. */
+  ot->flag = OPTYPE_REGISTER | OPTYPE_UNDO;
+
+  /* Properties. */
+  operator_properties_ripple(
+      ot, SEQ_RIPPLE_ALL_CHANNELS | SEQ_RIPPLE_MARKERS | SEQ_RIPPLE_CLEAR_RANGES);
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name Ripple Trim Strips Operator
+ * \{ */
+
+static wmOperatorStatus sequencer_ripple_trim_exec(bContext *C, wmOperator *op)
+{
+  Scene *scene = CTX_data_sequencer_scene(C);
+  Editing *ed = seq::editing_get(scene);
+  ListBaseT<Strip> *seqbasep = seq::active_seqbase_get(ed);
+  const ListBaseT<SeqTimelineChannel> *channels = seq::channels_displayed_get(ed);
+  const eSeqRippleFlag ripple_flag = ripple_flag_from_properties(op);
+  const bool trim_left = seq::Side(RNA_enum_get(op->ptr, "side")) == seq::Side::Left;
+  const int timeline_frame = scene->r.cfra;
+
+  if (sequencer_view_has_preview_poll(C) && !sequencer_view_preview_only_poll(C)) {
+    return OPERATOR_CANCELLED;
+  }
+
+  /* Step 1: Get strips to trim from selection. */
+  VectorSet<Strip *> to_trim = selected_strips_from_context(C);
+  if (to_trim.is_empty()) {
+    /* Fall back to active strip. */
+    Strip *active_strip = seq::select_active_get(scene);
+    if (active_strip == nullptr) {
+      return OPERATOR_CANCELLED;
+    }
+    to_trim.add(active_strip);
+  }
+  /* If strips are not editable or exist entirely on the side we keep, ignore them. */
+  to_trim.remove_if([&](Strip *strip) {
+    return seq::transform_is_locked(channels, strip) || strip->is_effect_with_inputs() ||
+           (trim_left ? strip->left_handle() >= timeline_frame :
+                        strip->right_handle(scene) <= timeline_frame);
+  });
+  if (to_trim.is_empty()) {
+    return OPERATOR_CANCELLED;
+  }
+
+  seq::prefetch_stop(scene);
+
+  /* Step 2: Calculate a single range to delete; we will ripple later strips by its duration. */
+  seq::RippleRange range{timeline_frame, timeline_frame, {}};
+  for (Strip *strip : to_trim) {
+    if (trim_left) {
+      range.start = min_ii(range.start, strip->left_handle());
+    }
+    else {
+      range.end = max_ii(range.end, strip->right_handle(scene));
+    }
+    range.channels.add(strip->channel);
+  }
+
+  /* Step 3: Trim and delete strips. */
+  Vector<Strip *> to_delete;
+  for (Strip *strip : to_trim) {
+    const bool trimmed_away = trim_left ? strip->right_handle(scene) <= timeline_frame :
+                                          strip->left_handle() >= timeline_frame;
+    if (trimmed_away) {
+      /* Entire strip is trimmed away, mark for deletion. */
+      to_delete.append(strip);
+    }
+    else if (trim_left) {
+      strip->left_handle_set(scene, timeline_frame);
+      seq::relations_invalidate_cache(scene, strip);
+    }
+    else {
+      strip->right_handle_set(scene, timeline_frame);
+      seq::relations_invalidate_cache(scene, strip);
+    }
+  }
+
+  if (!to_delete.is_empty()) {
+    for (Strip *strip : to_delete) {
+      seq::edit_flag_for_removal(scene, strip);
+    }
+    seq::edit_remove_flagged_strips(scene, seqbasep);
+    DEG_relations_tag_update(CTX_data_main(C));
+    WM_event_add_notifier(C, NC_SCENE | ND_ANIMCHAN, scene);
+  }
+
+  /* Step 4: Close the gap left behind by rippling back later strips and the playhead. */
+  ripple_delete_range(scene, seqbasep, channels, range, ripple_flag, op->reports);
+
+  if (scene->r.cfra != timeline_frame) {
+    DEG_id_tag_update(&scene->id, ID_RECALC_FRAME_CHANGE);
+    WM_event_add_notifier(C, NC_SCENE | ND_FRAME, scene);
+  }
+
+  vse::sync_active_scene_and_time_with_scene_strip(*C);
+
+  DEG_id_tag_update(&scene->id, ID_RECALC_SEQUENCER_STRIPS);
+  WM_event_add_notifier(C, NC_SCENE | ND_SEQUENCER, scene);
+  return OPERATOR_FINISHED;
+}
+
+static wmOperatorStatus sequencer_ripple_trim_invoke(bContext *C,
+                                                     wmOperator *op,
+                                                     const wmEvent * /*event*/)
+{
+  ripple_properties_from_tool_settings(C, op);
+  return sequencer_ripple_trim_exec(C, op);
+}
+
+void SEQUENCER_OT_ripple_trim(wmOperatorType *ot)
+{
+  /* Identifiers. */
+  ot->name = "Ripple Trim Strips";
+  ot->idname = "SEQUENCER_OT_ripple_trim";
+  ot->description = "Trim strips to the current frame and close the gaps left behind";
+
+  /* API callbacks. */
+  ot->invoke = sequencer_ripple_trim_invoke;
+  ot->exec = sequencer_ripple_trim_exec;
+  ot->poll = sequencer_edit_poll;
+
+  /* Flags. */
+  ot->flag = OPTYPE_REGISTER | OPTYPE_UNDO;
+
+  /* Properties. */
+  RNA_def_enum(ot->srna,
+               "side",
+               prop_snap_side_types,
+               int(seq::Side::Left),
+               "Side",
+               "The side of the strips to trim to the current frame");
+  operator_properties_ripple(ot, SEQ_RIPPLE_ALL_CHANNELS | SEQ_RIPPLE_MARKERS);
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name Clear Strip Offset Operator
  * \{ */
 
@@ -2654,15 +3149,15 @@ static wmOperatorStatus sequencer_offset_clear_exec(bContext *C, wmOperator * /*
     strip = strip->next;
   }
 
+  VectorSet<Strip *> cleared_strips;
   for (strip = static_cast<Strip *>(ed->current_strips()->first); strip;
        strip = static_cast<Strip *>(strip->next))
   {
     if (!strip->is_effect() && (strip->flag & SEQ_SELECT)) {
-      if (seq::transform_test_overlap(scene, ed->current_strips(), strip)) {
-        seq::transform_seqbase_shuffle(ed->current_strips(), strip, scene);
-      }
+      cleared_strips.add(strip);
     }
   }
+  seq::transform_handle_overlap(scene, ed->current_strips(), cleared_strips, false);
 
   WM_event_add_notifier(C, NC_SCENE | ND_SEQUENCER, scene);
 
@@ -2706,6 +3201,7 @@ static wmOperatorStatus sequencer_separate_images_exec(bContext *C, wmOperator *
 
   seq::prefetch_stop(scene);
 
+  VectorSet<Strip *> new_strips;
   while (strip) {
     if ((strip->flag & SEQ_SELECT) && (strip->type == STRIP_TYPE_IMAGE) && (strip->len > 1)) {
       Strip *strip_next;
@@ -2740,12 +3236,7 @@ static wmOperatorStatus sequencer_separate_images_exec(bContext *C, wmOperator *
         STRNCPY_UTF8(se_new->filename, se->filename);
         data_new->stripdata = se_new;
 
-        if (step > 1) {
-          strip_new->runtime->flag &= ~seq::StripRuntimeFlag::Overlap;
-          if (seq::transform_test_overlap(scene, seqbase, strip_new)) {
-            seq::transform_seqbase_shuffle(seqbase, strip_new, scene);
-          }
-        }
+        new_strips.add(strip_new);
 
         /* XXX, COPY FCURVES */
 
@@ -2763,6 +3254,9 @@ static wmOperatorStatus sequencer_separate_images_exec(bContext *C, wmOperator *
   }
 
   seq::edit_remove_flagged_strips(scene, seqbase);
+  if (step > 1) {
+    seq::transform_handle_overlap(scene, seqbase, new_strips, false);
+  }
   WM_event_add_notifier(C, NC_SCENE | ND_SEQUENCER, scene);
 
   return OPERATOR_FINISHED;
@@ -2913,9 +3407,9 @@ static wmOperatorStatus sequencer_meta_make_exec(bContext *C, wmOperator * /*op*
   strip_meta->start = meta_start_frame;
   strip_meta->len = meta_end_frame - meta_start_frame;
   seq::select_active_set(scene, strip_meta);
-  if (seq::transform_test_overlap(scene, active_seqbase, strip_meta)) {
-    seq::transform_seqbase_shuffle(active_seqbase, strip_meta, scene);
-  }
+  VectorSet<Strip *> meta_strips;
+  meta_strips.add(strip_meta);
+  seq::transform_handle_overlap(scene, active_seqbase, meta_strips, false);
 
   seq::strip_lookup_invalidate(ed);
   DEG_id_tag_update(&scene->id, ID_RECALC_SEQUENCER_STRIPS);
@@ -2971,14 +3465,13 @@ static wmOperatorStatus sequencer_meta_separate_exec(bContext *C, wmOperator * /
   seq::edit_remove_flagged_strips(scene, active_seqbase);
 
   /* Test for effects and overlap. */
+  VectorSet<Strip *> separated_strips;
   for (Strip &strip : *active_seqbase) {
     if (strip.flag & SEQ_SELECT) {
-      strip.runtime->flag &= ~seq::StripRuntimeFlag::Overlap;
-      if (seq::transform_test_overlap(scene, active_seqbase, &strip)) {
-        seq::transform_seqbase_shuffle(active_seqbase, &strip, scene);
-      }
+      separated_strips.add(&strip);
     }
   }
+  seq::transform_handle_overlap(scene, active_seqbase, separated_strips, false);
 
   DEG_id_tag_update(&scene->id, ID_RECALC_SEQUENCER_STRIPS);
   WM_event_add_notifier(C, NC_SCENE | ND_SEQUENCER, scene);
@@ -3212,9 +3705,7 @@ static wmOperatorStatus sequencer_swap_exec(bContext *C, wmOperator *op)
           (strip_is_parent(&istrip, active_strip) || strip_is_parent(&istrip, strip)))
       {
         /* This may now overlap. */
-        if (seq::transform_test_overlap(scene, seqbase, &istrip)) {
-          seq::transform_seqbase_shuffle(seqbase, &istrip, scene);
-        }
+        seq::transform_shuffle_vertical(seqbase, {&istrip}, scene);
       }
     }
 
@@ -3632,7 +4123,6 @@ static wmOperatorStatus sequencer_change_path_exec(bContext *C, wmOperator *op)
     prop = RNA_struct_find_property(&strip_ptr, "filepath");
     RNA_property_string_set(&strip_ptr, prop, filepath);
     RNA_property_update(C, &strip_ptr, prop);
-    seq::strip_free_movie_readers(strip);
   }
 
   seq::relations_invalidate_cache_raw(scene, strip);
