@@ -4,6 +4,8 @@
 //! and editors remain intact. Audited upstreams contribute selected `ui-egui` widgets only,
 //! not their `eframe` shells. Preserve MIT/Apache notices and omit ArtCraft branding.
 
+pub mod start_screen;
+
 use bpp_ffi::BlenderHandle;
 
 /// Backend selected by the native Blender window/context.

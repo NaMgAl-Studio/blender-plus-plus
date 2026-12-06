@@ -1,0 +1,24 @@
+[package]
+name = "bpp-launcher"
+description = "Standalone Alloy Start Screen launcher for Blender++"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[[bin]]
+name = "alloy-launcher"
+path = "src/main.rs"
+
+[dependencies]
+bpp-egui-host.workspace = true
+eframe.workspace = true
+egui.workspace = true
+image.workspace = true
+rfd.workspace = true
+
+[lints]
+workspace = true
