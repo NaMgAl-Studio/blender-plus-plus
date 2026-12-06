@@ -774,10 +774,12 @@ impl StartScreen {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
 
-        // Large high-res Alloy icon centered at top of sidebar (no wordmark text)
+        // Large high-res Alloy icon left-aligned at top-left of sidebar (no wordmark text)
         if let Some(tex) = &assets.alloy_icon {
-            let icon_rect =
-                Rect::from_center_size(pos2(side.center().x, side.top() + 50.0), vec2(72.0, 72.0));
+            let icon_rect = Rect::from_min_size(
+                pos2(side.left() + 18.0, side.top() + 14.0),
+                vec2(72.0, 72.0),
+            );
             draw_texture(&g, icon_rect, tex, Color32::WHITE);
         }
 
