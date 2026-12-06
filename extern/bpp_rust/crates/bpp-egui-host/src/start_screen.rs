@@ -753,44 +753,34 @@ impl StartScreen {
             Stroke::new(1.0, BORDER),
         );
 
-        // Dedicated top window chrome row spanning full width above sidebar header & splash
-        let top_chrome_h = 32.0;
-        let top_drag_rect = Rect::from_min_size(
-            area.min,
-            vec2((area.width() - 104.0).max(40.0), top_chrome_h),
-        );
-        let top_drag = ui.interact(
-            top_drag_rect,
-            egui::Id::unique("alloy_top_drag"),
+        // Sidebar extends cleanly from top edge (y = 0) to bottom edge
+        let top_chrome_h = 30.0;
+        let side_drag = ui.interact(
+            Rect::from_min_size(side.left_top(), vec2(side.width(), 58.0)),
+            egui::Id::unique("alloy_side_drag"),
             Sense::drag(),
         );
-        if top_drag.drag_started() {
+        if side_drag.drag_started() {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
 
-        let mut action = StartScreenAction::None;
-        if draw_window_controls(ui, area, top_chrome_h) {
-            action = StartScreenAction::Cancel;
-        }
-
-        // Larger high-res Alloy logo + bold wordmark below top chrome row
-        let brand_top = side.top() + top_chrome_h + 4.0;
-        let brand_center_y = brand_top + 18.0;
+        // Large high-res Alloy logo + bold wordmark flush at top-left of sidebar
+        let brand_center_y = side.top() + 30.0;
         if let Some(tex) = &assets.alloy_icon {
             let icon_rect =
-                Rect::from_center_size(pos2(side.left() + 34.0, brand_center_y), vec2(36.0, 36.0));
+                Rect::from_center_size(pos2(side.left() + 34.0, brand_center_y), vec2(38.0, 38.0));
             draw_texture(&g, icon_rect, tex, Color32::WHITE);
         }
         g.text(
-            pos2(side.left() + 60.0, brand_center_y),
+            pos2(side.left() + 62.0, brand_center_y),
             Align2::LEFT_CENTER,
             "Alloy",
-            FontId::proportional(21.0),
+            FontId::proportional(23.0),
             Color32::WHITE,
         );
 
         // Sidebar tabs (spaced cleanly below the larger logo)
-        let tabs_top = brand_top + 46.0;
+        let tabs_top = side.top() + 68.0;
         for (idx, sec) in Section::ALL.into_iter().enumerate() {
             let r = Rect::from_min_size(
                 pos2(side.left() + 8.0, tabs_top + idx as f32 * 32.0),
@@ -817,6 +807,8 @@ impl StartScreen {
                 self.set_section(sec);
             }
         }
+
+        let mut action = StartScreenAction::None;
 
         // Sidebar bottom borderless text links: What's New + Donate to Blender
         let link_specs = [
@@ -849,11 +841,28 @@ impl StartScreen {
             }
         }
 
-        // Main content + footer (starts cleanly below the dedicated top chrome row)
+        // Right pane: top window chrome row (drag + — / □ / ×) above body & splash
+        let right_pane = Rect::from_min_max(pos2(side.right(), area.top()), area.max);
+        let top_drag_rect = Rect::from_min_size(
+            right_pane.min,
+            vec2((right_pane.width() - 104.0).max(40.0), top_chrome_h),
+        );
+        let top_drag = ui.interact(
+            top_drag_rect,
+            egui::Id::unique("alloy_top_drag"),
+            Sense::drag(),
+        );
+        if top_drag.drag_started() {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
+        if draw_window_controls(ui, area, top_chrome_h) {
+            action = StartScreenAction::Cancel;
+        }
+
         let main = Rect::from_min_max(pos2(side.right(), area.top() + top_chrome_h), area.max);
         let footer_h = 50.0;
         let body = Rect::from_min_max(
-            main.min + vec2(20.0, 4.0),
+            main.min + vec2(20.0, 2.0),
             pos2(main.right() - 20.0, main.bottom() - footer_h),
         );
 
