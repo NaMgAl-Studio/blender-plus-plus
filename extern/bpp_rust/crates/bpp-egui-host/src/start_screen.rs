@@ -32,8 +32,7 @@ fn selected_tile_border() -> Color32 {
 }
 
 // Embedded native Blender assets from `release/`
-const ALLOY_ICON_PNG: &[u8] =
-    include_bytes!("../../../../../release/freedesktop/icons/hicolor/512x512/apps/blender.png");
+const ALLOY_ICON_PNG: &[u8] = include_bytes!("../../../../../icon.png");
 const SPLASH_PNG: &[u8] = include_bytes!("../../../../../release/datafiles/splash.png");
 const SVG_FILE_NEW: &[u8] =
     include_bytes!("../../../../../release/datafiles/icons_svg/file_new.svg");
@@ -279,7 +278,7 @@ pub struct StartScreenAssets {
 
 impl StartScreenAssets {
     pub fn load(ctx: &egui::Context) -> Self {
-        let alloy_icon = decode_png_rgba(ALLOY_ICON_PNG)
+        let alloy_icon = decode_png_rgba_resized(ALLOY_ICON_PNG, 256, 256)
             .map(|img| ctx.load_texture("alloy_icon", img, TextureOptions::LINEAR));
         let (splash, splash_size) = match decode_png_rgba(SPLASH_PNG) {
             Some(img) => {
@@ -320,6 +319,17 @@ pub fn decode_png_rgba(bytes: &[u8]) -> Option<ColorImage> {
     let img = image::load_from_memory(bytes).ok()?.to_rgba8();
     let size = [img.width() as usize, img.height() as usize];
     Some(ColorImage::from_rgba_unmultiplied(size, img.as_raw()))
+}
+
+/// Decodes PNG bytes and resizes with Lanczos3 filtering into an `egui::ColorImage`.
+pub fn decode_png_rgba_resized(bytes: &[u8], width: u32, height: u32) -> Option<ColorImage> {
+    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let resized =
+        image::imageops::resize(&img, width, height, image::imageops::FilterType::Lanczos3);
+    Some(ColorImage::from_rgba_unmultiplied(
+        [width as usize, height as usize],
+        resized.as_raw(),
+    ))
 }
 
 /// Rasterizes an SVG from Blender's `release/datafiles/icons_svg/` into an `egui::ColorImage`.
@@ -756,7 +766,7 @@ impl StartScreen {
         // Sidebar extends cleanly from top edge (y = 0) to bottom edge
         let top_chrome_h = 30.0;
         let side_drag = ui.interact(
-            Rect::from_min_size(side.left_top(), vec2(side.width(), 58.0)),
+            Rect::from_min_size(side.left_top(), vec2(side.width(), 96.0)),
             egui::Id::unique("alloy_side_drag"),
             Sense::drag(),
         );
@@ -764,23 +774,15 @@ impl StartScreen {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
 
-        // Large high-res Alloy logo + bold wordmark flush at top-left of sidebar
-        let brand_center_y = side.top() + 30.0;
+        // Large high-res Alloy icon centered at top of sidebar (no wordmark text)
         if let Some(tex) = &assets.alloy_icon {
             let icon_rect =
-                Rect::from_center_size(pos2(side.left() + 34.0, brand_center_y), vec2(38.0, 38.0));
+                Rect::from_center_size(pos2(side.center().x, side.top() + 50.0), vec2(72.0, 72.0));
             draw_texture(&g, icon_rect, tex, Color32::WHITE);
         }
-        g.text(
-            pos2(side.left() + 62.0, brand_center_y),
-            Align2::LEFT_CENTER,
-            "Alloy",
-            FontId::proportional(23.0),
-            Color32::WHITE,
-        );
 
-        // Sidebar tabs (spaced cleanly below the larger logo)
-        let tabs_top = side.top() + 68.0;
+        // Sidebar tabs (spaced cleanly below the large logo)
+        let tabs_top = side.top() + 98.0;
         for (idx, sec) in Section::ALL.into_iter().enumerate() {
             let r = Rect::from_min_size(
                 pos2(side.left() + 8.0, tabs_top + idx as f32 * 32.0),

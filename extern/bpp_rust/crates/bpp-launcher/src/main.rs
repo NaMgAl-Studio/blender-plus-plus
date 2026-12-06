@@ -11,16 +11,15 @@ use bpp_egui_host::start_screen::{
 use eframe::egui;
 use std::ffi::OsString;
 
-const ALLOY_ICON_PNG: &[u8] =
-    include_bytes!("../../../../../release/freedesktop/icons/hicolor/512x512/apps/blender.png");
+const ALLOY_ICON_PNG: &[u8] = include_bytes!("../../../../../icon.png");
 
 fn load_window_icon() -> Option<egui::IconData> {
     let img = image::load_from_memory(ALLOY_ICON_PNG).ok()?.to_rgba8();
-    let (width, height) = img.dimensions();
+    let resized = image::imageops::resize(&img, 128, 128, image::imageops::FilterType::Lanczos3);
     Some(egui::IconData {
-        rgba: img.into_raw(),
-        width,
-        height,
+        rgba: resized.into_raw(),
+        width: 128,
+        height: 128,
     })
 }
 
