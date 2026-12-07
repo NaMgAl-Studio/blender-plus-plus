@@ -3675,12 +3675,17 @@ std::string debug_depsgraph_eevee_queries(Depsgraph *depsgraph, const char *quer
               item->append_str("native_light_link_membership", std::to_string(light_set));
               item->append_str("native_shadow_link_membership", std::to_string(shadow_set));
               item->append_bool("native_shadow_enabled", light.tilemap_index != LIGHT_NO_SHADOW);
-              item->append_bool("native_shadow_jitter", light.shadow_jitter);
+              item->append_bool(
+                  "native_shadow_jitter", (light.flags & eevee::LIGHT_USE_SHADOW_JITTER) != 0);
               item->append_double("native_shadow_filter_radius", light.filter_radius);
               auto color = item->append_array("native_color");
               color->append_double(light.color.x); color->append_double(light.color.y); color->append_double(light.color.z);
               auto power = item->append_array("native_power");
-              for (int i = 0; i < 4; i++) { power->append_double(light.power[i]); }
+              for (int i = 0; i < 4; i++) {
+                const float base_power = i == eevee::LIGHT_VOLUME ? light.point_power :
+                                                                    light.shape_power;
+                power->append_double(base_power * light.power_factor[i]);
+              }
               auto matrix = item->append_array("source_object_to_world");
               for (int col = 0; col < 4; col++) {
                 for (int row = 0; row < 4; row++) { matrix->append_double(source.object_to_world[col][row]); }

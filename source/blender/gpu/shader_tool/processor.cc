@@ -954,6 +954,10 @@ void SourceProcessor::guarded_scope_mutation(Parser &parser,
   string guard_else;
   if (fn_type.is_valid() && fn_type.str() != "void") {
     string type(fn_type.str());
+    string default_value;
+    if (type == "bool") {
+      default_value = "false";
+    }
     bool is_trivial = false;
     if (type == "float" || type == "float2" || type == "float3" || type == "float4" ||
         /**/
@@ -971,7 +975,10 @@ void SourceProcessor::guarded_scope_mutation(Parser &parser,
     }
     guard_else += "#else\n";
     guard_else += line_start;
-    guard_else += "  return " + type + (is_trivial ? "(0)" : "{}") + ";\n";
+    if (default_value.empty()) {
+      default_value = type + (is_trivial ? "(0)" : "{}");
+    }
+    guard_else += "  return " + default_value + ";\n";
   }
   string guard_end = "#endif";
 

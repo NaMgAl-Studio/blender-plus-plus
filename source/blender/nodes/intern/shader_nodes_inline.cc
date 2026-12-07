@@ -404,7 +404,9 @@ class ShaderNodesInliner {
 
     const bNodeLink *used_link = nullptr;
     for (const bNodeLink *link : socket->directly_linked_links()) {
-      if (!link->is_used() || link->fromnode == nullptr || link->fromnode->is_undefined()) {
+      if (!link->is_used() || (link->flag & NODE_LINK_VALID) == 0 || link->fromnode == nullptr ||
+          link->fromnode->is_undefined())
+      {
         continue;
       }
       used_link = link;
@@ -450,7 +452,7 @@ class ShaderNodesInliner {
     bool all_links_ready = true;
     Vector<SocketValue, 0> values;
     for (const bNodeLink *link : socket->directly_linked_links()) {
-      if (!link->is_used()) {
+      if (!link->is_used() || (link->flag & NODE_LINK_VALID) == 0) {
         continue;
       }
       const ComputeContext *from_context = this->get_link_source_context(*link, socket);
@@ -599,7 +601,7 @@ class ShaderNodesInliner {
         if (src_socket->is_multi_input()) {
           const bNodeLink *src_link = nullptr;
           for (const bNodeLink *link : src_socket->directly_linked_links()) {
-            if (link->is_used()) {
+            if (link->is_used() && (link->flag & NODE_LINK_VALID) != 0) {
               src_link = link;
               break;
             }
