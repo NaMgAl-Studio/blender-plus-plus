@@ -438,6 +438,9 @@ option(WITH_ALEMBIC "Enable Alembic Support" ON)
 # Universal Scene Description support
 option(WITH_USD "Enable Universal Scene Description (USD) Support" ON)
 
+# OpenTimelineIO
+option(WITH_OPENTIMELINEIO "Enable Video Sequencer OpenTimelineIO support" OFF)
+
 # MaterialX
 option(WITH_MATERIALX "Enable MaterialX Support" ON)
 
@@ -2532,6 +2535,7 @@ if(FIRST_RUN)
   info_cfg_option(WITH_MANIFOLD)
   info_cfg_option(WITH_OPENIMAGEDENOISE)
   info_cfg_option(WITH_OPENSUBDIV)
+  info_cfg_option(WITH_OPENTIMELINEIO)
   info_cfg_option(WITH_OPENVDB)
   info_cfg_option(WITH_POTRACE)
   info_cfg_option(WITH_PUGIXML)
