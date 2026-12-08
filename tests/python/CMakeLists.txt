@@ -1678,6 +1678,13 @@ if(WITH_IO_PLY AND TEST_SRC_DIR_EXISTS)
   )
 endif()
 
+if(WITH_IO_SPZ)
+  add_blender_test_allow_error(
+    io_spz_pointcloud_import
+    --python ${CMAKE_CURRENT_LIST_DIR}/io_spz_import_test.py
+  )
+endif()
+
 if(WITH_IO_STL AND TEST_SRC_DIR_EXISTS)
   add_blender_test_allow_error(
     io_stl_import

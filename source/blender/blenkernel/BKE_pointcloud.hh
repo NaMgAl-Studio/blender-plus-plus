@@ -49,12 +49,20 @@ struct PointCloudRuntime {
   MEM_CXX_CLASS_ALLOC_FUNCS("PointCloudRuntime");
 };
 
-PointCloud *pointcloud_new_no_attributes(int totpoint);
+PointCloud *pointcloud_new_no_attributes(PointCloudType type, int totpoint);
+inline PointCloud *pointcloud_new_no_attributes(const int totpoint)
+{
+  return pointcloud_new_no_attributes(PointCloudType::Points, totpoint);
+}
 
 }  // namespace bke
 
 PointCloud *BKE_pointcloud_add(Main *bmain, const char *name);
-PointCloud *BKE_pointcloud_new_nomain(int totpoint);
+PointCloud *BKE_pointcloud_new_nomain(PointCloudType type, int totpoint);
+inline PointCloud *BKE_pointcloud_new_nomain(const int totpoint)
+{
+  return BKE_pointcloud_new_nomain(PointCloudType::Points, totpoint);
+}
 void BKE_pointcloud_nomain_to_pointcloud(PointCloud *pointcloud_src, PointCloud *pointcloud_dst);
 
 bool BKE_pointcloud_attribute_required(const PointCloud *pointcloud, StringRef name);
