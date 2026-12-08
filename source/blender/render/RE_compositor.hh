@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 namespace blender {
 
@@ -13,7 +14,6 @@ class RenderContext;
 enum class NodeGroupOutputTypes : uint8_t;
 }  // namespace compositor
 
-struct bNodeTree;
 struct Render;
 struct Main;
 struct RenderData;
@@ -28,17 +28,26 @@ struct Scene;
 
 namespace render {
 class Compositor;
-}
 
-/* Execute compositor. */
-void RE_compositor_execute(Render &render,
-                           const Main &main,
-                           const Scene &scene,
-                           const RenderData &render_data,
-                           const bNodeTree &node_tree,
-                           const char *view_name,
-                           compositor::RenderContext *render_context,
-                           compositor::NodeGroupOutputTypes needed_outputs);
+class CompositorInputData {
+ public:
+  Render &render;
+  const Main &main;
+  const Scene &scene;
+  const RenderData &render_data;
+  std::string view_name;
+  compositor::RenderContext *render_context;
+  compositor::NodeGroupOutputTypes needed_outputs;
+  /* Identifies if the compositor is executing due to the user making a modification or if it is
+   * executing due to playback or rendering. */
+  const bool triggered_by_user = false;
+  const bool allow_frame_cache = false;
+};
+
+}  // namespace render
+
+/* Execute the compositor for a scene. */
+void RE_compositor_execute(render::CompositorInputData input_data);
 
 /* Free compositor caches. */
 void RE_compositor_free(Render &render);

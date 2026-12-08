@@ -1046,7 +1046,7 @@ ccl_device float surface_shader_average_roughness(const ccl_private ShaderData *
 
 ccl_device Spectrum surface_shader_transparency(const ccl_private ShaderData *sd)
 {
-  if (sd->flag & SD_HAS_ONLY_VOLUME) {
+  if (sd->shader_flag & SD_HAS_ONLY_VOLUME) {
     return one_spectrum();
   }
   if (sd->flag & (SD_TRANSPARENT | SD_RAY_PORTAL)) {
@@ -1215,7 +1215,7 @@ ccl_device Spectrum surface_shader_apply_holdout(ccl_private ShaderData *sd)
   /* For objects marked as holdout, preserve transparency and remove all other
    * closures, replacing them with a holdout weight. */
   if (sd->object_flag & SD_OBJECT_HOLDOUT_MASK) {
-    if ((sd->flag & SD_TRANSPARENT) && !(sd->flag & SD_HAS_ONLY_VOLUME)) {
+    if ((sd->flag & SD_TRANSPARENT) && !(sd->shader_flag & SD_HAS_ONLY_VOLUME)) {
       weight = one_spectrum() - sd->closure_transparent_extinction;
 
       for (int i = 0; i < sd->num_closure; i++) {

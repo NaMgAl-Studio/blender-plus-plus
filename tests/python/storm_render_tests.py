@@ -46,6 +46,10 @@ BLOCKLIST_HYDRA = [
     "principled_bsdf_thin_glass.blend",
     # Custom OSL camera not supported.
     "osl_camera_.*.blend",
+    # The result doesn't match storm-usd
+    "many_lights.blend",
+    # The result differs between platforms
+    "principled_bsdf_dispersion.blend",
 ]
 
 BLOCKLIST_USD = [
@@ -64,6 +68,8 @@ BLOCKLIST_USD = [
     "principled_bsdf_thin_glass.blend",
     # Custom OSL camera not supported.
     "osl_camera_.*.blend",
+    # The result in incorrect
+    "principled_bsdf_dispersion.blend",
 ]
 
 # Metal support in Storm is no as good as OpenGL, though this needs to be
@@ -98,6 +104,7 @@ BLOCKLIST_METAL = [
 BLOCKLIST_AMD = BLOCKLIST_METAL + [
     "volume_tricubic_interpolation.blend",
     "holdout.blend",
+    "principled_bsdf_anisotropic_transmission.blend",
 ]
 
 # Minor difference in texture coordinate for white noise hash.

@@ -7,13 +7,16 @@
  */
 
 #define DNA_DEPRECATED_ALLOW
+#define DNA_GENFILE_VERSIONING_MACROS
 
 #include "NOD_geometry_nodes_srna.hh"
 
 #include "DNA_ID.h"
+#include "DNA_action_types.h"
 #include "DNA_brush_types.h"
 #include "DNA_camera_types.h"
 #include "DNA_curve_types.h"
+#include "DNA_genfile.h"
 #include "DNA_mesh_types.h"
 #include "DNA_modifier_types.h"
 #include "DNA_node_tree_interface_types.h"
@@ -32,6 +35,7 @@
 #include "BKE_anim_visualization.h"
 #include "BKE_animsys.h"
 #include "BKE_attribute.hh"
+#include "BKE_compositor.hh"
 #include "BKE_colortools.hh"
 #include "BKE_curves.hh"
 #include "BKE_idprop.hh"
@@ -517,6 +521,40 @@ void do_versions_after_linking_520(FileData *fd, Main *bmain)
     }
   }
 
+  if (!MAIN_VERSION_FILE_ATLEAST(bmain, 502, 47)) {
+    /* Shift animation data for the Principled BSDF dispersion inputs. */
+    version_node_socket_index_animdata(
+        bmain, NTREE_SHADER, SH_NODE_BSDF_PRINCIPLED, 20, 2, 32);
+    /* Shift animation data for the new Glass BSDF anisotropy inputs. */
+    version_node_socket_index_animdata(bmain, NTREE_SHADER, SH_NODE_BSDF_GLASS, 2, 3, 7);
+  }
+
+  /* Early 5.3 files predate the stack despite having a newer version number. */
+  if (!MAIN_VERSION_FILE_ATLEAST(bmain, 502, 48) ||
+      !DNA_struct_member_exists(fd->filesdna, "Scene", "ListBase", "compositor_effects"))
+  {
+    for (Scene &scene : bmain->scenes) {
+      bNodeTree *node_group = version_get_scene_compositor_node_tree(bmain, &scene);
+      if (!node_group) {
+        continue;
+      }
+
+      SceneCompositorEffect &effect = bke::compositor::new_effect(scene, "Effect");
+      effect.node_group = node_group;
+      if (!node_group->compositor_node_asset_traits) {
+        node_group->compositor_node_asset_traits = MEM_new<CompositorNodeAssetTraits>(__func__);
+      }
+      node_group->compositor_node_asset_traits->flag |= COMPOSIT_NODE_ASSET_SCENE_EFFECT;
+      bke::node_update_asset_metadata(*node_group);
+      scene.compositing_node_group = nullptr;
+    }
+  }
+  else {
+    for (Scene &scene : bmain->scenes) {
+      scene.compositing_node_group = nullptr;
+    }
+  }
+
   /**
    * Always bump subversion in BKE_blender_version.h when adding versioning
    * code here, and wrap it inside a MAIN_VERSION_FILE_ATLEAST check.
@@ -918,6 +956,23 @@ void blo_do_versions_520(FileData * /*fd*/, Library * /*lib*/, Main *bmain)
       if (scene.toolsettings && scene.toolsettings->sequencer_tool_settings) {
         scene.toolsettings->sequencer_tool_settings->ripple_flag =
             SEQ_RIPPLE_ALL_CHANNELS | SEQ_RIPPLE_MARKERS | SEQ_RIPPLE_CLEAR_RANGES;
+      }
+    }
+  }
+
+  if (!MAIN_VERSION_FILE_ATLEAST(bmain, 502, 48)) {
+    for (Scene &scene : bmain->scenes) {
+      scene.r.compositor_cache_flags = SCE_COMPOSITOR_CACHE_FRAMES;
+    }
+
+    for (bScreen &screen : bmain->screens) {
+      for (ScrArea &area : screen.areabase) {
+        for (SpaceLink &space : area.spacedata) {
+          if (space.spacetype == SPACE_ACTION) {
+            SpaceAction *saction = reinterpret_cast<SpaceAction *>(&space);
+            saction->cache_display |= TIME_CACHE_COMPOSITOR;
+          }
+        }
       }
     }
   }

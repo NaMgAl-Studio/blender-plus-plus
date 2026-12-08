@@ -69,7 +69,7 @@ ccl_device void hybrid_shadow_surface(KernelGlobals kg,
   if (input->authorized_shader != surface.shader)
   { surface.status = HybridSurfaceStatus::ShaderMismatch; return; }
   /* Medium boundary intervals are a separate required service. No bypass. */
-  if (sd->flag & SD_HAS_VOLUME)
+  if (sd->shader_flag & SD_HAS_VOLUME)
   { surface.status = HybridSurfaceStatus::UnsupportedVolume; return; }
   ShaderEvalResult status = SHADER_EVAL_EMPTY;
   const Spectrum T = integrate_transparent_surface_shadow(kg, state, input->hit, status);

@@ -156,7 +156,7 @@ ccl_device void subsurface_shader_data_setup(KernelGlobals kg, ccl_private Shade
 {
   /* Get bump mapped normal from shader evaluation at exit point. */
   float3 N = sd->N;
-  if (sd->flag & SD_HAS_BSSRDF_BUMP) {
+  if (sd->shader_flag & SD_HAS_BSSRDF_BUMP) {
     N = surface_shader_bssrdf_normal(sd);
   }
 

@@ -376,6 +376,7 @@ void BLO_update_defaults_workspace(WorkSpace *workspace, const char *app_templat
             if (sl.spacetype == SPACE_PROPERTIES) {
               SpaceProperties *properties = reinterpret_cast<SpaceProperties *>(&sl);
               properties->mainb = properties->mainbo = properties->mainbuser = BCONTEXT_STRIP;
+              properties->visible_tabs &= ~(1 << BCONTEXT_COMPOSITOR);
             }
           }
         }
