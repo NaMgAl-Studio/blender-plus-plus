@@ -15,7 +15,6 @@
 #include "DNA_view3d_types.h"
 
 #include "BKE_node.hh"
-#include "BKE_node_runtime.hh"
 
 #include "DEG_depsgraph_query.hh"
 
@@ -29,6 +28,7 @@
 #include "COM_node_group_operation.hh"
 #include "COM_realize_on_domain_operation.hh"
 #include "COM_result.hh"
+#include "COM_scene_compositor_effects_operation.hh"
 #include "COM_utilities.hh"
 
 #include "GPU_context.hh"
@@ -336,77 +336,33 @@ class Context : public compositor::Context {
 
   void evaluate()
   {
-    using namespace compositor;
-    const bNodeTree &node_group = *DRW_context_get()->scene->compositing_node_group;
-    const bke::DataBlockComputeContext compute_context(nullptr, this->get_scene().id);
-    NodeGroupOperation node_group_operation(*this,
-                                            node_group,
-                                            this->needed_outputs(),
-                                            node_group.active_viewer_key,
-                                            bke::NODE_INSTANCE_KEY_BASE,
-                                            compute_context);
+    const compositor::NodeGroupOutputTypes needed_outputs = this->needed_outputs();
+    compositor::SceneCompositorEffectsOperation operation =
+        compositor::SceneCompositorEffectsOperation(*this, needed_outputs);
 
-    /* Set the reference count for the outputs, only the first color output is actually needed,
-     * while the rest are ignored. */
-    node_group.ensure_interface_cache();
-    for (const bNodeTreeInterfaceSocket *output_socket : node_group.interface_outputs()) {
-      const bool is_first_output = output_socket == node_group.interface_outputs().first();
-      Result &output_result = node_group_operation.get_result(output_socket->identifier);
-      const bool is_color = output_result.type() == ResultType::Color;
-      output_result.set_reference_count(is_first_output && is_color ? 1 : 0);
+    const int active_view_layer_index = BLI_findstringindex(
+        &scene_->view_layers, DRW_context_get()->view_layer->name, offsetof(ViewLayer, name));
+    compositor::Result combined_pass = this->get_pass(
+        scene_, active_view_layer_index, RE_PASSNAME_COMBINED);
+    operation.map_input_to_result(&combined_pass);
+    operation.evaluate();
+
+    if (!operation.has_output()) {
+      operation.free_results();
+      return;
     }
 
-    /* Map the inputs to the operation. */
-    Vector<std::unique_ptr<Result>> inputs;
-    for (const bNodeTreeInterfaceSocket *input_socket : node_group.interface_inputs()) {
-      Result *input_result = new Result(
-          this->create_result(ResultType::Color, ResultPrecision::Half));
-      if (input_socket == node_group.interface_inputs()[0]) {
-        /* First socket is the viewport combined pass. */
-        const int active_view_layer_index = BLI_findstringindex(
-            &scene_->view_layers, DRW_context_get()->view_layer->name, offsetof(ViewLayer, name));
-        Result combined_pass = this->get_pass(
-            scene_, active_view_layer_index, RE_PASSNAME_COMBINED);
-        input_result->share_data(combined_pass);
-        combined_pass.release();
-      }
-      else {
-        /* The rest of the sockets are not supported. */
-        input_result->allocate_invalid();
-      }
+    compositor::Result &output_result = operation.get_result();
 
-      node_group_operation.map_input_to_result(input_socket->identifier, input_result);
-      inputs.append(std::unique_ptr<Result>(input_result));
+    /* If the operation does not have a viewer output but one is needed, write the output as a
+     * viewer. */
+    const bool needs_viewer_output = flag_is_set(needed_outputs,
+                                                 compositor::NodeGroupOutputTypes::ViewerNode);
+    if (!operation.has_viewer_output() && needs_viewer_output) {
+      this->write_viewer(output_result);
     }
 
-    node_group_operation.evaluate();
-
-    /* Write the outputs of the operation. */
-    for (const bNodeTreeInterfaceSocket *output_socket : node_group.interface_outputs()) {
-      Result &output_result = node_group_operation.get_result(output_socket->identifier);
-      if (!output_result.should_compute()) {
-        continue;
-      }
-
-      /* Realize the output on the compositing domain if needed. */
-      const Domain compositing_domain = this->get_compositing_domain();
-      const InputDescriptor input_descriptor = {ResultType::Color,
-                                                InputRealizationMode::OperationDomain};
-      SimpleOperation *realization_operation = RealizeOnDomainOperation::construct_if_needed(
-          *this, output_result, input_descriptor, compositing_domain);
-      if (realization_operation) {
-        realization_operation->map_input_to_result(&output_result);
-        realization_operation->evaluate();
-        Result &realized_output_result = realization_operation->get_result();
-        this->write_output(realized_output_result);
-        realized_output_result.release();
-        delete realization_operation;
-        continue;
-      }
-
-      this->write_output(output_result);
-      output_result.release();
-    }
+    output_result.release();
   }
 };
 

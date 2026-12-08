@@ -37,7 +37,7 @@ ccl_device void hybrid_shadow_page_evaluate(KernelGlobals kg, IntegratorShadowSt
   if (output->shader != input->expected_shader) {
     output->status = HybridSurfaceStatus::ShaderMismatch; return;
   }
-  if (sd->flag & SD_HAS_VOLUME) {
+  if (sd->shader_flag & SD_HAS_VOLUME) {
     output->status = HybridSurfaceStatus::UnsupportedVolume; return;
   }
   /* Compare the ACTUAL native final triangle before adopting raster P. A

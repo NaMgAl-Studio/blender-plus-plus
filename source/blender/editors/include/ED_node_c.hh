@@ -89,7 +89,10 @@ void ED_node_set_active(
 /**
  * Launch a compositor job for the given scene and view layer.
  */
-void ED_node_compositor_job(Main *bmain, Scene *scene, ViewLayer *view_layer);
+void ED_node_compositor_job(Main *bmain,
+                            Scene *scene,
+                            ViewLayer *view_layer,
+                            bool triggered_by_user);
 
 /* `node_ops.cc` */
 

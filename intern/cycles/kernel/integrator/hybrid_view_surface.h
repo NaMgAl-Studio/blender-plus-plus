@@ -41,7 +41,7 @@ ccl_device void hybrid_view_surface_evaluate(KernelGlobals kg,
   if (output->shader != input->expected_shader) {
     output->status = HybridSurfaceStatus::ShaderMismatch; return;
   }
-  if (sd.flag & SD_HAS_VOLUME) {
+  if (sd.shader_flag & SD_HAS_VOLUME) {
     output->status = HybridSurfaceStatus::UnsupportedVolume; return;
   }
   const float tolerance = 1e-5f * max(1.0f, input->distance);
