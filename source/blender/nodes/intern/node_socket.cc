@@ -1324,17 +1324,18 @@ static void make_common_fallback_props(StructRNA &srna,
                         r_generated);
 }
 
-static void data_block_pointer_update(Main *bmain, Scene * /*scene*/, PointerRNA * /*ptr*/)
+static void data_block_pointer_update(Main *bmain, Scene * /*scene*/, PointerRNA *ptr)
 {
   DEG_relations_tag_update(bmain);
+  DEG_id_tag_update(ptr->owner_id, ID_RECALC_COMPOSITOR);
 }
 
 static void set_scene_compositor_effect_property_common_properties(PropertyRNA *property)
 {
   RNA_def_property_override_flag(property, PROPOVERRIDE_OVERRIDABLE_LIBRARY);
   RNA_def_property_update_runtime(
-      property, [](Main * /*bmain*/, Scene *scene, PointerRNA * /*property_ptr*/) {
-        DEG_id_tag_update(&scene->id, ID_RECALC_COMPOSITOR);
+      property, [](Main * /*bmain*/, Scene * /*scene*/, PointerRNA *ptr) {
+        DEG_id_tag_update(ptr->owner_id, ID_RECALC_COMPOSITOR);
       });
   RNA_def_property_update_notifier(property, NC_SCENE | ND_COMPO_RESULT);
 }

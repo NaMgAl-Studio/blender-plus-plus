@@ -112,7 +112,8 @@ static void update_compositor(const DEGEditorUpdateContext *update_context)
   const Scene *scene = DEG_get_evaluated(update_context->depsgraph, update_context->scene);
   bool compositor_changed = (scene->id.recalc & ID_RECALC_COMPOSITOR) != 0;
   bool triggered_by_user = compositor_changed &&
-                           DEG_id_is_user_modified(update_context->depsgraph, &scene->id);
+                           DEG_scene_component_is_user_modified(
+                               update_context->depsgraph, scene, DEG_SCENE_COMP_COMPOSITOR);
   for (const SceneCompositorEffect &effect : scene->compositor_effects) {
     if (!effect.node_group ||
         !bke::compositor::is_effect_enabled(effect, bke::compositor::ExecutionMode::Preview) ||

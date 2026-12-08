@@ -45,6 +45,7 @@ struct CompositorJob {
   Render *render;
   compositor::NodeGroupOutputTypes needed_outputs;
   bool triggered_by_user = false;
+  uint64_t frame_cache_generation = 0;
 };
 
 /* Suspend or resume animation playback if animation is playing. */
@@ -77,6 +78,7 @@ static void compositor_job_init(void *compositor_job_data)
   if (DEG_get_input_view_layer(compositor_runtime.preview_depsgraph) != view_layer) {
     DEG_graph_replace_owners(compositor_runtime.preview_depsgraph, bmain, scene, view_layer);
     DEG_graph_tag_relations_update(compositor_runtime.preview_depsgraph);
+    compositor_runtime.cache.clear_frames();
   }
 
   DEG_graph_build_for_compositor_preview(compositor_runtime.preview_depsgraph);
@@ -84,6 +86,7 @@ static void compositor_job_init(void *compositor_job_data)
   /* NOTE: Don't update animation to preserve unkeyed changes, this means can not use
    * evaluate_on_framechange. */
   DEG_evaluate_on_refresh(compositor_runtime.preview_depsgraph);
+  compositor_job->frame_cache_generation = compositor_runtime.cache.generation();
 
   compositor_job->render = RE_NewInteractiveCompositorRender(scene);
   if (scene->r.compositor_device == SCE_COMPOSITOR_DEVICE_GPU) {
@@ -117,7 +120,7 @@ static void compositor_job_start(void *compositor_job_data, wmJobWorkerStatus *w
                                          nullptr,
                                          compositor_job->needed_outputs,
                                          compositor_job->triggered_by_user,
-                                         true);
+                                         compositor_job->frame_cache_generation);
   if (!(evaluated_scene->r.scemode & R_MULTIVIEW)) {
     RE_compositor_execute(input_data);
   }
@@ -135,7 +138,7 @@ static void compositor_job_start(void *compositor_job_data, wmJobWorkerStatus *w
           nullptr,
           compositor_job->needed_outputs,
           compositor_job->triggered_by_user,
-          true);
+          compositor_job->frame_cache_generation);
       RE_compositor_execute(multiview_input_data);
     }
   }

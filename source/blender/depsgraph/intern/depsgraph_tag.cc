@@ -221,6 +221,11 @@ void depsgraph_tag_to_component_opcode(const ID *id,
       break;
 
     case ID_RECALC_COMPOSITOR:
+      if (id_type == ID_SCE) {
+        *component_type = NodeType::COMPOSITOR;
+        *operation_code = OperationCode::COMPOSITOR_EVAL;
+      }
+      break;
     case ID_RECALC_PROVISION_28:
     case ID_RECALC_PROVISION_29:
     case ID_RECALC_PROVISION_30:
@@ -973,6 +978,9 @@ void DEG_ids_clear_recalc(Depsgraph *depsgraph, const bool backup)
      * the recalc flag. */
     id_node->is_user_modified = false;
     id_node->is_cow_explicitly_tagged = false;
+    for (deg::ComponentNode *component_node : id_node->components.values()) {
+      component_node->is_user_modified = false;
+    }
     deg_graph_clear_id_recalc_flags(id_node->id_cow);
     if (deg_graph->is_active) {
       deg_graph_clear_id_recalc_flags(id_node->id_orig);

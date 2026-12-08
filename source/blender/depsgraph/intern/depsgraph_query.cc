@@ -135,6 +135,20 @@ bool DEG_id_is_user_modified(const Depsgraph *graph, const ID *id)
   return id_node && id_node->is_user_modified;
 }
 
+bool DEG_scene_component_is_user_modified(const Depsgraph *graph,
+                                          const Scene *scene,
+                                          const eDepsSceneComponentType component_type)
+{
+  const auto &deg_graph = reinterpret_cast<const deg::Depsgraph &>(*graph);
+  const deg::IDNode *id_node = deg_graph.find_id_node(deg::get_original_id(&scene->id));
+  if (!id_node) {
+    return false;
+  }
+  const deg::ComponentNode *component = id_node->find_component(
+      deg::nodeTypeFromSceneComponent(component_type));
+  return component && component->is_user_modified;
+}
+
 bool DEG_id_type_any_exists(const Depsgraph *depsgraph, short id_type)
 {
   const deg::Depsgraph *deg_graph = reinterpret_cast<const deg::Depsgraph *>(depsgraph);

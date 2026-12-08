@@ -23,6 +23,7 @@ namespace blender {
 enum eSeqOverlapMode : int;
 enum eSeqRippleFlag : int;
 
+struct Editing;
 struct Scene;
 struct Strip;
 struct SeqTimelineChannel;
@@ -82,6 +83,11 @@ void transform_offset_after_frame(Scene *scene,
  * This function also checks `SeqTimelineChannel` flag.
  */
 bool transform_is_locked(const ListBaseT<SeqTimelineChannel> *channels, const Strip *strip);
+
+/** Whether moving or removing a strip would also change a locked effect's range. */
+bool transform_is_locked_with_effects(Editing *editing,
+                                     const ListBaseT<SeqTimelineChannel> *channels,
+                                     Strip *strip);
 
 /**
  *  Returns the extents of the strip along channels and frames.

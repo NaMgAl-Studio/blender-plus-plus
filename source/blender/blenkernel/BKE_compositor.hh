@@ -58,28 +58,32 @@ struct Cache {
  private:
   /* A cache of final interactive compositor results across frames. */
   Map<FrameKey, ImBuf *> frames_;
-  /* A mutex for accessing frames_. The frames cache is intrinsically thread-safe since all access
-   * happen in the same interactive compositor job, except for drawing cache overlays since it can
-   * happen simultaneously while the job is running, that's why the mutex is needed. */
+  uint64_t generation_ = 0;
   Mutex frames_mutex_;
 
  public:
   /* Clear all caches. */
   ~Cache();
 
-  /* Get the frame cache corresponding to the given frame number and view. */
-  const ImBuf *get_frame(int frame_number, int view_identifier);
+  uint64_t generation();
 
-  /* Add a new frame cache entry. If the new entry would surpass the memory cache limit, frames
-   * will be evicted to make room. */
-  void add_frame(int frame_number, int view_identifier, ImBuf *image_buffer);
+  /* The caller owns a reference to the returned frame, if any. */
+  ImBuf *get_frame(int frame_number, int view_identifier, uint64_t generation);
 
-  /* Clears the frames cache. */
+  /* Take ownership of the image, only caching results from the current generation. */
+  void add_frame(int frame_number, int view_identifier, uint64_t generation, ImBuf *image_buffer);
+
+  /* Invalidate the frames and prevent in-flight jobs from repopulating them. */
   void clear_frames();
+
+  struct FrameRange {
+    int first_frame;
+    int last_frame;
+  };
 
   /* Computes a list of every contiguous segment of cached frames. Can be used to draw which frame
    * ranges are cached. */
-  Vector<IndexRange> compute_frame_ranges();
+  Vector<FrameRange> compute_frame_ranges();
 
  private:
   /* Delete one entry from the frames cache given the current frame number. If a cached frame exist
@@ -131,9 +135,6 @@ SceneCompositorEffect &new_effect(Scene &scene, StringRef name);
 /* Copy the given compositor effect in the given scene. */
 SceneCompositorEffect &duplicate_effect(Scene &scene, SceneCompositorEffect &source_effect);
 
-/* Frees the given compositor effect from the given scene. */
-void free_effect(Scene &scene, SceneCompositorEffect &effect);
-
 /* Removes the given compositor effect from the given scene. */
 void remove_effect(Scene &scene, SceneCompositorEffect &effect);
 
@@ -142,7 +143,7 @@ void remove_effect(Scene &scene, SceneCompositorEffect &effect);
 void copy_effects(Scene &target_scene, const Scene &source_scene, const int flags);
 
 /* Frees all compositor effects in the given scene. */
-void free_effects(Scene &scene);
+void free_effects(Scene &scene, bool do_id_user = false);
 
 /* Walk over each ID in the effects of the given scene executing the callback defined by the given
  * data. */
