@@ -11,7 +11,6 @@
 #include "BKE_sound_types.hh"
 #include "BLI_enum_flags.hh"
 #include "BLI_map.hh"
-#include "BLI_vector.hh"
 #include "BLI_vector_set.hh"
 #include "DNA_scene_types.h"
 #include "DNA_sequence_types.h"
@@ -25,9 +24,9 @@ struct BlendDataReader;
 struct BlendWriter;
 struct Depsgraph;
 struct Editing;
+struct IDProperty;
 struct Main;
 struct MetaStack;
-struct MovieReader;
 struct Scene;
 struct SeqTimelineChannel;
 struct Strip;
@@ -39,6 +38,7 @@ class CompositorCache;
 struct FinalImageCache;
 struct IntraFrameCache;
 struct MediaPresence;
+struct MovieReaderCache;
 struct PrefetchJob;
 struct PreviewCache;
 struct SourceImageCache;
@@ -55,6 +55,15 @@ enum {
   SIDE_RIGHT,
   SIDE_BOTH,
   SIDE_NO_CHANGE,
+};
+
+enum class Side : int {
+  Mouse = SIDE_MOUSE,
+  None = SIDE_NONE,
+  Left = SIDE_LEFT,
+  Right = SIDE_RIGHT,
+  Both = SIDE_BOTH,
+  NoChange = SIDE_NO_CHANGE,
 };
 
 /* strip_duplicate' flags */
@@ -90,23 +99,19 @@ struct StripRuntime {
   AUD_Sound sound_time_stretch;
   float sound_time_stretch_fps = 0.0f;
 
-  Vector<MovieReader *, 1> movie_readers;
+  /* A null pointer can mean either not loaded yet or that the movie has no metadata. */
+  IDProperty *movie_metadata = nullptr;
+  bool movie_metadata_is_loaded = false;
+
   /* To detect the removal of a sound modifier. */
   int sound_modifiers_count = 0;
-
-  [[nodiscard]] MovieReader *movie_reader_get(int64_t index = 0) const
-  {
-    if (index < 0 || index >= movie_readers.size()) {
-      return nullptr;
-    }
-    return movie_readers[index];
-  }
 
   void clear_sound_time_stretch();
   void remove_scene_sound(Scene *scene);
 };
 
 struct EditingRuntime {
+  EditingRuntime();
   ~EditingRuntime();
 
   StripLookup *strip_lookup = nullptr;
@@ -115,6 +120,7 @@ struct EditingRuntime {
   IntraFrameCache *intra_frame_cache = nullptr;
   SourceImageCache *source_image_cache = nullptr;
   FinalImageCache *final_image_cache = nullptr;
+  MovieReaderCache *movie_reader_cache = nullptr;
   PreviewCache *preview_cache = nullptr;
   PrefetchJob *prefetch_job = nullptr;
   CompositorCache *compositor_cache = nullptr;
@@ -123,10 +129,11 @@ struct EditingRuntime {
    * of an animated property. */
   std::optional<float> temporary_animation_frame;
 
-  /** Used for rendering a different frame using sequencer_draw_get_transform_preview from the box
-   * blade tool. */
-  int transform_preview_frame = 0;
-  bool show_transform_preview = false;
+  /**
+   * During some tools/operators like blade tool or handle tweaking, this is set to a different
+   * frame to temporarily render in the preview if #SEQ_DRAW_EDIT_POINT_PREVIEW is set.
+   */
+  std::optional<int> edit_point;
 
   CompositorCache &ensure_compositor_cache();
 };
@@ -140,6 +147,8 @@ short tool_settings_snap_flag_get(Scene *scene);
 short tool_settings_snap_mode_get(Scene *scene);
 int tool_settings_snap_distance_get(Scene *scene);
 eSeqOverlapMode tool_settings_overlap_mode_get(Scene *scene);
+void tool_settings_overlap_mode_set(Scene *scene, eSeqOverlapMode overlap_mode);
+eSeqRippleFlag tool_settings_ripple_flag_get(Scene *scene);
 int tool_settings_pivot_point_get(Scene *scene);
 SequencerToolSettings *tool_settings_copy(SequencerToolSettings *tool_settings);
 Editing *editing_get(const Scene *scene);
@@ -268,6 +277,11 @@ void strip_lookup_free(Editing *ed);
  * Mark strip lookup as invalid (i.e. will need rebuilding).
  */
 void strip_lookup_invalidate(const Editing *ed);
+
+/** Return movie metadata copied into the strip runtime, reading the source lazily if needed. */
+IDProperty *movie_metadata_ensure(Scene &scene, Strip &strip);
+/** Discard metadata copied from the movie source. */
+void movie_metadata_invalidate(Strip &strip);
 
 }  // namespace seq
 }  // namespace blender

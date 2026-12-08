@@ -56,8 +56,21 @@ bool GPU_vulkan_is_supported_driver(VkPhysicalDevice vk_physical_device)
   VkPhysicalDeviceDriverProperties vk_physical_device_driver_properties = {};
   vk_physical_device_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
   vk_physical_device_driver_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
-  vk_physical_device_properties.pNext = &vk_physical_device_driver_properties;
   vkGetPhysicalDeviceProperties2(vk_physical_device, &vk_physical_device_properties);
+  uint32_t extension_count = 0;
+  vkEnumerateDeviceExtensionProperties(vk_physical_device, nullptr, &extension_count, nullptr);
+  Array<VkExtensionProperties> extensions(extension_count);
+  vkEnumerateDeviceExtensionProperties(
+      vk_physical_device, nullptr, &extension_count, extensions.data());
+  bool supports_driver_properties = false;
+  for (const VkExtensionProperties &extension : extensions) {
+    supports_driver_properties |= STREQ(extension.extensionName,
+                                         VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME);
+  }
+  if (supports_driver_properties) {
+    vk_physical_device_properties.pNext = &vk_physical_device_driver_properties;
+    vkGetPhysicalDeviceProperties2(vk_physical_device, &vk_physical_device_properties);
+  }
 
 #ifdef _WIN32
   /* Intel IRIS on 10th gen CPU (and older) crashes with drivers before 101.2140 due to multiple
@@ -141,13 +154,62 @@ bool GPU_vulkan_is_supported_driver(VkPhysicalDevice vk_physical_device)
 static Vector<StringRefNull> missing_capabilities_get(VkPhysicalDevice vk_physical_device)
 {
   Vector<StringRefNull> missing_capabilities;
-  /* Check device features. */
-  VkPhysicalDeviceVulkan12Features features_12 = {
-      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+  VkPhysicalDeviceProperties properties = {};
+  vkGetPhysicalDeviceProperties(vk_physical_device, &properties);
+  if (properties.apiVersion < VK_API_VERSION_1_1) {
+    missing_capabilities.append("Vulkan 1.1");
+  }
+
+  /* Check device extensions. */
+  uint32_t vk_extension_count = 0;
+  vkEnumerateDeviceExtensionProperties(vk_physical_device, nullptr, &vk_extension_count, nullptr);
+  Array<VkExtensionProperties> vk_extensions(vk_extension_count);
+  vkEnumerateDeviceExtensionProperties(
+      vk_physical_device, nullptr, &vk_extension_count, vk_extensions.data());
+  Set<StringRefNull> extensions;
+  for (const VkExtensionProperties &vk_extension : vk_extensions) {
+    extensions.add(vk_extension.extensionName);
+  }
+  for (const char *required_extension : {
+           VK_KHR_SWAPCHAIN_EXTENSION_NAME,
+           VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME,
+           VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME,
+           VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME,
+           VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME,
+           VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME,
+       })
+  {
+    if (!extensions.contains(required_extension)) {
+      missing_capabilities.append(required_extension);
+    }
+  }
+
+  VkPhysicalDeviceFeatures2 features = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
   VkPhysicalDeviceVulkan11Features features_11 = {
-      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, &features_12};
-  VkPhysicalDeviceFeatures2 features = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-                                        &features_11};
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
+  VkPhysicalDeviceTimelineSemaphoreFeatures features_timeline_semaphore = {
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES};
+  VkPhysicalDeviceBufferDeviceAddressFeatures features_buffer_device_address = {
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
+  VkPhysicalDeviceDynamicRenderingFeatures features_dynamic_rendering = {
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES};
+  VkBaseOutStructure *feature_chain_tail = reinterpret_cast<VkBaseOutStructure *>(&features);
+  auto append_feature = [&feature_chain_tail](auto &feature) {
+    feature_chain_tail->pNext = reinterpret_cast<VkBaseOutStructure *>(&feature);
+    feature_chain_tail = reinterpret_cast<VkBaseOutStructure *>(&feature);
+  };
+  if (properties.apiVersion >= VK_API_VERSION_1_1) {
+    append_feature(features_11);
+  }
+  if (extensions.contains(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME)) {
+    append_feature(features_timeline_semaphore);
+  }
+  if (extensions.contains(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME)) {
+    append_feature(features_buffer_device_address);
+  }
+  if (extensions.contains(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME)) {
+    append_feature(features_dynamic_rendering);
+  }
 
   vkGetPhysicalDeviceFeatures2(vk_physical_device, &features);
 
@@ -184,33 +246,23 @@ static Vector<StringRefNull> missing_capabilities_get(VkPhysicalDevice vk_physic
   if (features.features.drawIndirectFirstInstance == VK_FALSE) {
     missing_capabilities.append("draw indirect first instance");
   }
-  if (features_11.shaderDrawParameters == VK_FALSE) {
+  if (properties.apiVersion >= VK_API_VERSION_1_1 && !features_11.shaderDrawParameters) {
     missing_capabilities.append("shader draw parameters");
   }
-  if (features_12.timelineSemaphore == VK_FALSE) {
+  if (extensions.contains(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME) &&
+      !features_timeline_semaphore.timelineSemaphore)
+  {
     missing_capabilities.append("timeline semaphores");
   }
-  if (features_12.bufferDeviceAddress == VK_FALSE) {
+  if (extensions.contains(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME) &&
+      !features_buffer_device_address.bufferDeviceAddress)
+  {
     missing_capabilities.append("buffer device address");
   }
-
-  /* Check device extensions. */
-  uint32_t vk_extension_count;
-  vkEnumerateDeviceExtensionProperties(vk_physical_device, nullptr, &vk_extension_count, nullptr);
-
-  Array<VkExtensionProperties> vk_extensions(vk_extension_count);
-  vkEnumerateDeviceExtensionProperties(
-      vk_physical_device, nullptr, &vk_extension_count, vk_extensions.data());
-  Set<StringRefNull> extensions;
-  for (VkExtensionProperties &vk_extension : vk_extensions) {
-    extensions.add(vk_extension.extensionName);
-  }
-
-  if (!extensions.contains(VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
-    missing_capabilities.append(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
-  }
-  if (!extensions.contains(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME)) {
-    missing_capabilities.append(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
+  if (extensions.contains(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME) &&
+      !features_dynamic_rendering.dynamicRendering)
+  {
+    missing_capabilities.append("dynamic rendering");
   }
 #ifndef __APPLE__
   /* Metal doesn't support provoking vertex. */
@@ -251,13 +303,13 @@ static bool vk_instance_create_for_platform_checks(VkInstance *r_instance)
 {
   vk_restrict_loader_layers();
 
-  /* Initialize an vulkan 1.2 instance. */
+  /* Initialize a Vulkan 1.1 instance. */
   VkApplicationInfo vk_application_info = {VK_STRUCTURE_TYPE_APPLICATION_INFO};
   vk_application_info.pApplicationName = "Blender";
   vk_application_info.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
   vk_application_info.pEngineName = "Blender";
   vk_application_info.engineVersion = VK_MAKE_VERSION(1, 0, 0);
-  vk_application_info.apiVersion = VK_API_VERSION_1_2;
+  vk_application_info.apiVersion = VK_API_VERSION_1_1;
 
   VkInstanceCreateInfo vk_instance_info = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
   vk_instance_info.pApplicationInfo = &vk_application_info;
@@ -274,7 +326,7 @@ bool VKBackend::is_supported()
 
   VkInstance vk_instance = VK_NULL_HANDLE;
   if (!vk_instance_create_for_platform_checks(&vk_instance)) {
-    CLOG_ERROR(&LOG, "Unable to initialize a Vulkan 1.2 instance.");
+    CLOG_ERROR(&LOG, "Unable to initialize a Vulkan 1.1 instance.");
     return false;
   }
 
@@ -517,6 +569,7 @@ void VKBackend::detect_workarounds(VKDevice &device)
     workarounds.not_aligned_pixel_formats = true;
     extensions.shader_output_layer = false;
     extensions.shader_output_viewport_index = false;
+    extensions.spirv_1_4 = false;
     extensions.fragment_shader_barycentric = false;
     extensions.dynamic_rendering_local_read = false;
     extensions.dynamic_rendering_unused_attachments = false;
@@ -536,10 +589,12 @@ void VKBackend::detect_workarounds(VKDevice &device)
     GCaps.texture_pool_workaround = true;
   }
 
-  extensions.shader_output_layer =
-      device.physical_device_vulkan_12_features_get().shaderOutputLayer;
-  extensions.shader_output_viewport_index =
-      device.physical_device_vulkan_12_features_get().shaderOutputViewportIndex;
+  if (device.supports_extension(VK_EXT_SHADER_VIEWPORT_INDEX_LAYER_EXTENSION_NAME)) {
+    extensions.shader_output_layer = true;
+    extensions.shader_output_viewport_index = true;
+  }
+  extensions.spirv_1_4 = device.supports_extension(VK_KHR_SPIRV_1_4_EXTENSION_NAME) &&
+                         device.supports_extension(VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME);
   extensions.wide_lines = device.physical_device_features_get().wideLines;
   extensions.fragment_shader_barycentric = device.supports_extension(
       VK_KHR_FRAGMENT_SHADER_BARYCENTRIC_EXTENSION_NAME);

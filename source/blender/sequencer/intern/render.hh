@@ -94,8 +94,7 @@ bool seq_image_strip_is_multiview_render(const Scene *scene,
                                          const Strip *strip,
                                          int totfiles,
                                          const char *filepath,
-                                         char *r_prefix,
-                                         const char *r_ext);
+                                         char *r_prefix);
 
 }  // namespace seq
 }  // namespace blender

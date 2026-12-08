@@ -39,6 +39,7 @@ void VKExtensions::log() const
              "Device features\n"
              " - [%c] shader output viewport index\n"
              " - [%c] shader output layer\n"
+             " - [%c] spirv 1.4\n"
              " - [%c] fragment shader barycentric\n"
              " - [%c] wide lines\n"
              "Device extensions\n"
@@ -56,6 +57,7 @@ void VKExtensions::log() const
              " - [%c] vertex input dynamic state",
              shader_output_viewport_index ? 'X' : ' ',
              shader_output_layer ? 'X' : ' ',
+             spirv_1_4 ? 'X' : ' ',
              fragment_shader_barycentric ? 'X' : ' ',
              wide_lines ? 'X' : ' ',
              dynamic_rendering_local_read ? 'X' : ' ',
@@ -176,6 +178,10 @@ void VKDevice::init(GHOST_IContext *ghost_context)
 void VKDevice::init_functions()
 {
 #define LOAD_FUNCTION(name) (PFN_##name) vkGetInstanceProcAddr(vk_instance_, STRINGIFY(name))
+  /* VK_KHR_timeline_semaphore */
+  functions.vkGetSemaphoreCounterValueKHR = LOAD_FUNCTION(vkGetSemaphoreCounterValueKHR);
+  functions.vkWaitSemaphoresKHR = LOAD_FUNCTION(vkWaitSemaphoresKHR);
+
   /* VK_KHR_dynamic_rendering */
   functions.vkCmdBeginRendering = LOAD_FUNCTION(vkCmdBeginRenderingKHR);
   functions.vkCmdEndRendering = LOAD_FUNCTION(vkCmdEndRenderingKHR);
@@ -238,8 +244,7 @@ void VKDevice::init_physical_device_properties()
   vk_physical_device_driver_properties_.sType =
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
   vk_physical_device_id_properties_.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES;
-  vk_physical_device_properties.pNext = &vk_physical_device_driver_properties_;
-  vk_physical_device_driver_properties_.pNext = &vk_physical_device_id_properties_;
+  vk_physical_device_properties.pNext = &vk_physical_device_id_properties_;
 
   if (supports_extension(VK_KHR_MAINTENANCE_4_EXTENSION_NAME)) {
     vk_physical_device_maintenance4_properties_.pNext = vk_physical_device_properties.pNext;
@@ -254,6 +259,11 @@ void VKDevice::init_physical_device_properties()
   }
 
   vkGetPhysicalDeviceProperties2(vk_physical_device_, &vk_physical_device_properties);
+  if (supports_extension(VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME)) {
+    vk_physical_device_driver_properties_.pNext = vk_physical_device_properties.pNext;
+    vk_physical_device_properties.pNext = &vk_physical_device_driver_properties_;
+    vkGetPhysicalDeviceProperties2(vk_physical_device_, &vk_physical_device_properties);
+  }
   vk_physical_device_properties_ = vk_physical_device_properties.properties;
 }
 
@@ -271,11 +281,9 @@ void VKDevice::init_physical_device_features()
   features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
   vk_physical_device_vulkan_11_features_.sType =
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
-  vk_physical_device_vulkan_12_features_.sType =
-      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+  vk_physical_device_vulkan_11_features_.pNext = nullptr;
 
   features.pNext = &vk_physical_device_vulkan_11_features_;
-  vk_physical_device_vulkan_11_features_.pNext = &vk_physical_device_vulkan_12_features_;
 
   vkGetPhysicalDeviceFeatures2(vk_physical_device_, &features);
   vk_physical_device_features_ = features.features;

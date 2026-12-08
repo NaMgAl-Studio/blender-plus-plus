@@ -49,6 +49,11 @@ struct wmEvent;
 struct wmKeyConfig;
 struct wmOperator;
 struct wmOperatorType;
+struct wmGizmoGroupType;
+
+namespace seq {
+enum class Side : int;
+}
 
 namespace ed::asset {
 struct AssetItemTree;
@@ -140,6 +145,10 @@ float strip_handle_draw_size_get(const Scene *scene, const Strip *strip, float p
 void draw_timeline_seq(const bContext *C, const ARegion *region);
 void sequencer_scrubbing_region_draw(const bContext *C, ARegion *region);
 void draw_timeline_seq_display(const bContext *C, ARegion *region);
+void sequencer_blade_handlers_add(ARegion *region);
+void sequencer_blade_tooltip_show(bContext *C);
+
+void SEQUENCER_GGT_blade(wmGizmoGroupType *gzgt);
 
 /* `sequencer_preview_draw.cc` */
 
@@ -207,6 +216,11 @@ bool sequencer_view_strips_poll(bContext *C);
  */
 VectorSet<Strip *> all_strips_from_context(bContext *C);
 
+/** Temporary shim to query split & box blade property, where either the new #only_selected or
+ * deprecated #ignore_selection may be used, to be removed in 6.0.  */
+bool split_only_selected_get(wmOperator *op);
+rctf box_blade_rect_get(wmOperator *op, const View2D *v2d);
+
 /* Externals. */
 
 extern const EnumPropertyItem sequencer_prop_effect_types[];
@@ -230,6 +244,8 @@ void SEQUENCER_OT_reassign_inputs(wmOperatorType *ot);
 void SEQUENCER_OT_swap_inputs(wmOperatorType *ot);
 void SEQUENCER_OT_duplicate(wmOperatorType *ot);
 void SEQUENCER_OT_delete(wmOperatorType *ot);
+void SEQUENCER_OT_ripple_delete(wmOperatorType *ot);
+void SEQUENCER_OT_ripple_trim(wmOperatorType *ot);
 void SEQUENCER_OT_offset_clear(wmOperatorType *ot);
 void SEQUENCER_OT_images_separate(wmOperatorType *ot);
 void SEQUENCER_OT_meta_toggle(wmOperatorType *ot);

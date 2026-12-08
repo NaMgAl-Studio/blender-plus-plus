@@ -117,6 +117,27 @@ const EnumPropertyItem rna_enum_strip_scale_method_items[] = {
     {0, nullptr, 0, nullptr, nullptr},
 };
 
+const EnumPropertyItem rna_enum_strip_overlap_mode_items[] = {
+    {SEQ_OVERLAP_RIPPLE,
+     "RIPPLE",
+     ICON_SEQ_OVERLAP_RIPPLE,
+     "Ripple",
+     "Push the strips that are in the way further along the timeline, keeping the spacing "
+     "between them intact"},
+    {SEQ_OVERLAP_OVERWRITE,
+     "OVERWRITE",
+     ICON_SEQ_OVERLAP_OVERWRITE,
+     "Overwrite",
+     "Replace the covered part of the strips that are in the way, trimming or splitting them"},
+    {SEQ_OVERLAP_SHUFFLE,
+     "SHUFFLE",
+     ICON_SEQ_OVERLAP_SHUFFLE,
+     "Shuffle",
+     "Move the transformed strips to the nearest free space, leaving every other strip where "
+     "it is"},
+    {0, nullptr, 0, nullptr, nullptr},
+};
+
 const EnumPropertyItem rna_enum_pitch_mode_items[] = {
     {ePitchMode::PITCH_MODE_SEMITONES,
      "SEMITONES",
@@ -582,6 +603,10 @@ static bool rna_SequenceEditor_selected_retiming_key_get(PointerRNA *ptr)
 
 static void rna_Strip_views_format_update(Main *bmain, Scene *scene, PointerRNA *ptr)
 {
+  Strip &strip = *static_cast<Strip *>(ptr->data);
+  if (strip.type == STRIP_TYPE_MOVIE) {
+    seq::movie_metadata_invalidate(strip);
+  }
   rna_Strip_invalidate_raw_update(bmain, scene, ptr);
 }
 
@@ -589,9 +614,7 @@ static void do_strip_frame_change_update(Scene *scene, Strip *strip)
 {
   ListBaseT<Strip> *seqbase = seq::get_seqbase_by_strip(scene, strip);
 
-  if (seq::transform_test_overlap(scene, seqbase, strip)) {
-    seq::transform_seqbase_shuffle(seqbase, strip, scene);
-  }
+  seq::transform_shuffle_vertical(seqbase, {strip}, scene);
 
   if (strip->type == STRIP_TYPE_SOUND) {
     DEG_id_tag_update(&scene->id, ID_RECALC_SEQUENCER_STRIPS);
@@ -682,7 +705,7 @@ static void rna_Strip_content_trim_start_set(PointerRNA *ptr, int value)
   seq::transform_translate_strip(scene, strip, value - strip->anim_startofs);
   strip->anim_startofs = value;
 
-  seq::add_reload_new_file(G.main, scene, strip, false);
+  seq::add_update_content_length(G.main, scene, strip);
   do_strip_frame_change_update(scene, strip);
 }
 
@@ -693,7 +716,7 @@ static void rna_Strip_content_trim_end_set(PointerRNA *ptr, int value)
 
   strip->anim_endofs = value;
 
-  seq::add_reload_new_file(G.main, scene, strip, false);
+  seq::add_update_content_length(G.main, scene, strip);
   do_strip_frame_change_update(scene, strip);
 }
 
@@ -805,9 +828,7 @@ static void rna_Strip_channel_set(PointerRNA *ptr, int value)
   const int channel_delta = (value >= strip->channel) ? 1 : -1;
   seq::strip_channel_set(strip, value);
 
-  if (seq::transform_test_overlap(scene, seqbase, strip)) {
-    seq::transform_seqbase_shuffle_ex(seqbase, strip, scene, channel_delta);
-  }
+  seq::transform_shuffle_vertical(seqbase, {strip}, scene, channel_delta);
   seq::relations_invalidate_cache(scene, strip);
 }
 
@@ -1147,16 +1168,12 @@ static bool rna_MovieStrip_reload_if_needed(ID *scene_id, Strip *strip, Main *bm
 
 static PointerRNA rna_MovieStrip_metadata_get(ID *scene_id, Strip *strip)
 {
-  if (strip == nullptr || strip->runtime->movie_readers.is_empty()) {
+  if (strip == nullptr) {
     return PointerRNA_NULL;
   }
 
-  MovieReader *anim = strip->runtime->movie_readers.first();
-  if (anim == nullptr) {
-    return PointerRNA_NULL;
-  }
-
-  IDProperty *metadata = MOV_load_metadata(anim);
+  Scene &scene = *id_cast<Scene *>(scene_id);
+  IDProperty *metadata = seq::movie_metadata_ensure(scene, *strip);
   if (metadata == nullptr) {
     return PointerRNA_NULL;
   }
@@ -2004,6 +2021,9 @@ static void rna_CompositorEffect_node_group_update(Main *bmain, Scene *scene, Po
   /* The sequencer stores a cached mapping between compositor node trees and strips that use them,
    * so we need to invalidate the cache since the node tree changed. */
   seq::strip_lookup_invalidate(ed);
+
+  Strip *strip = ptr->data_as<Strip>();
+  seq::compositor_effect_nodes_update_interface(*bmain, *sequencer_scene, *strip);
 }
 
 static void rna_CompositorModifier_node_group_update(Main *bmain, Scene *scene, PointerRNA *ptr)
@@ -2027,7 +2047,7 @@ static void rna_CompositorModifier_node_group_update(Main *bmain, Scene *scene, 
   seq::strip_lookup_invalidate(ed);
 
   auto *cmd = ptr->data_as<SequencerCompositorModifierData>();
-  seq::compositor_nodes_update_interface(*bmain, *sequencer_scene, *cmd);
+  seq::compositor_modifier_nodes_update_interface(*bmain, *sequencer_scene, *cmd);
 }
 
 static StructRNA *rna_SequencerCompositorModifierProperties_refine(PointerRNA *ptr)
@@ -2061,6 +2081,38 @@ static PointerRNA rna_SequencerCompositorModifierProperties_get(PointerRNA *ptr)
   }
   return RNA_pointer_create_discrete(
       ptr->owner_id, RNA_SequencerCompositorModifierProperties, cmd);
+}
+
+static StructRNA *rna_SequencerCompositorEffectProperties_refine(PointerRNA *ptr)
+{
+  auto *comp = ptr->data_as<CompositorEffectVars>();
+  if (!comp->node_group || ID_MISSING(comp->node_group)) {
+    return RNA_SequencerCompositorEffectPropertiesEmpty;
+  }
+  BLI_assert(comp->node_group->runtime->compositor_effect_nodes_srna_data);
+  return comp->node_group->runtime->compositor_effect_nodes_srna_data->properties_struct;
+}
+
+static std::optional<std::string> rna_SequencerCompositorEffectProperties_path(
+    const PointerRNA * /*ptr*/)
+{
+  return "properties";
+}
+
+static IDProperty **rna_SequencerCompositorEffect_idprops(PointerRNA *ptr)
+{
+  auto *comp = ptr->data_as<CompositorEffectVars>();
+  return &comp->system_properties;
+}
+
+static PointerRNA rna_SequencerCompositorEffectProperties_get(PointerRNA *ptr)
+{
+  Strip *strip = ptr->data_as<Strip>();
+  CompositorEffectVars *comp = static_cast<CompositorEffectVars *>(strip->effectdata);
+  if (!comp || !comp->node_group) {
+    return PointerRNA_NULL;
+  }
+  return RNA_pointer_create_discrete(ptr->owner_id, RNA_SequencerCompositorEffectProperties, comp);
 }
 
 static int rna_ColorStrip_width_default(PointerRNA *ptr, PropertyRNA * /*prop*/)
@@ -3796,6 +3848,22 @@ static void rna_def_glow(StructRNA *srna)
   RNA_def_property_update(prop, NC_SCENE | ND_SEQUENCER, "rna_Strip_invalidate_raw_update");
 }
 
+static void rna_def_compositor_effect_nodes_properties(BlenderRNA *brna)
+{
+  StructRNA *srna;
+
+  srna = RNA_def_struct(brna, "SequencerCompositorEffectProperties", nullptr);
+  RNA_def_struct_ui_text(srna, "Sequencer Compositor Effect Properties", "");
+  RNA_def_struct_refine_func(srna, "rna_SequencerCompositorEffectProperties_refine");
+  RNA_def_struct_system_idprops_func(srna, "rna_SequencerCompositorEffect_idprops");
+  RNA_def_struct_path_func(srna, "rna_SequencerCompositorEffectProperties_path");
+
+  srna = RNA_def_struct(brna, "SequencerCompositorEffectPropertiesEmpty", nullptr);
+  RNA_def_struct_ui_text(srna, "Sequencer Compositor Effect Empty Properties", "");
+  RNA_def_struct_system_idprops_func(srna, "rna_SequencerCompositorEffect_idprops");
+  RNA_def_struct_path_func(srna, "rna_SequencerCompositorEffectProperties_path");
+}
+
 static void rna_def_compositor_effect(StructRNA *srna)
 {
   RNA_def_struct_sdna_from(srna, "CompositorEffectVars", "effectdata");
@@ -3805,6 +3873,12 @@ static void rna_def_compositor_effect(StructRNA *srna)
       prop, nullptr, nullptr, nullptr, "rna_Compositor_node_group_poll");
   RNA_def_property_flag(prop, PROP_EDITABLE);
   RNA_def_property_update(prop, NC_SCENE | ND_SEQUENCER, "rna_CompositorEffect_node_group_update");
+
+  prop = RNA_def_property(srna, "properties", PROP_POINTER, PROP_NONE);
+  RNA_def_property_struct_type(prop, "SequencerCompositorEffectProperties");
+  RNA_def_property_ui_text(prop, "Properties", "");
+  RNA_def_property_pointer_funcs(
+      prop, "rna_SequencerCompositorEffectProperties_get", nullptr, nullptr, nullptr);
 }
 
 static void rna_def_solid_color(StructRNA *srna)
@@ -4207,6 +4281,8 @@ static void rna_def_effects(BlenderRNA *brna)
 {
   StructRNA *srna;
   EffectInfo *effect;
+
+  rna_def_compositor_effect_nodes_properties(brna);
 
   for (effect = def_effects; effect->struct_name[0] != '\0'; effect++) {
     srna = RNA_def_struct(brna, effect->struct_name, "EffectStrip");

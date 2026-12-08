@@ -18,6 +18,29 @@ def keyconfig_update(keyconfig_data, keyconfig_version):
     import re
     from bpy.app import version_file as blender_version
     if keyconfig_version >= blender_version:
+        if keyconfig_version < (5, 3, 29):
+            if not has_copy:
+                keyconfig_data = copy.deepcopy(keyconfig_data)
+                has_copy = True
+
+            for _km_name, _km_parms, km_items_data in keyconfig_data:
+                km_items = km_items_data["items"]
+                for item_index, (item_op, item_event, item_prop) in enumerate(km_items):
+                    if item_op not in {"sequencer.split", "sequencer.box_blade"}:
+                        continue
+                    properties = item_prop.get("properties", []) if item_prop else []
+                    ignore_selection = dict(properties).get("ignore_selection")
+
+                    if ignore_selection is None and item_op == "sequencer.split":
+                        ignore_selection = False
+                    if ignore_selection is None:
+                        continue
+
+                    properties = [prop for prop in properties if prop[0] != "ignore_selection"]
+                    properties.append(("only_selected", not ignore_selection))
+                    km_items[item_index] = (
+                        item_op, item_event, {**(item_prop or {}), "properties": properties})
+
         return keyconfig_data
 
     # Version the key-map.

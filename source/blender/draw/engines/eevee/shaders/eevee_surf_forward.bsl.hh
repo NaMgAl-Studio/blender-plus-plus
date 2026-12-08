@@ -144,6 +144,12 @@ void surf_forward_original([[resource_table]] PipelineConstants &pipe,
   eevee::forward_lighting_eval(
       view, resource_id, g_thickness_forward, gl_FragCoord.xy, radiance, transmittance);
 
+  if (pipe.use_lighting_nodes) [[static_branch]] {
+    radiance += g_diffuse_light;
+    radiance += g_glossy_light;
+    radiance += g_transmission_light;
+  }
+
   /* Volumetric resolve and compositing. */
   float2 uvs = gl_FragCoord.xy * uni.uniform_buf.volumes.main_view_extent_inv;
   VolumeResolveSample vol = volumes.resolve(float3(uvs, reverse_z::read(frag_co.z)));

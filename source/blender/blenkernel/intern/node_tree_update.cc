@@ -41,6 +41,7 @@
 #include "NOD_geometry_nodes_lazy_function.hh"
 #include "NOD_geometry_nodes_srna.hh"
 #include "NOD_node_declaration.hh"
+#include "NOD_shader.h"
 #include "NOD_socket.hh"
 #include "NOD_socket_declarations.hh"
 #include "NOD_sync_sockets.hh"
@@ -53,6 +54,7 @@
 #include "RNA_access.hh"
 #include "RNA_define.hh"
 
+#include "SEQ_effects.hh"
 #include "SEQ_iterator.hh"
 #include "SEQ_modifier.hh"
 #include "SEQ_sequencer.hh"
@@ -217,6 +219,7 @@ using TreeNodePair = std::pair<bNodeTree *, bNode *>;
 using ObjectModifierPair = std::pair<Object *, ModifierData *>;
 using NodeSocketPair = std::pair<bNode *, bNodeSocket *>;
 using StripModifierPair = std::pair<Scene *, StripModifierData *>;
+using StripEffectPair = std::pair<Scene *, Strip *>;
 
 /**
  * Cache common data about node trees from the #Main database that is expensive to retrieve on
@@ -229,6 +232,7 @@ struct NodeTreeRelations {
   std::optional<MultiValueMap<bNodeTree *, TreeNodePair>> group_node_users_;
   std::optional<MultiValueMap<bNodeTree *, ObjectModifierPair>> modifiers_users_;
   std::optional<MultiValueMap<bNodeTree *, StripModifierPair>> strip_modifier_users_;
+  std::optional<MultiValueMap<bNodeTree *, StripEffectPair>> strip_effect_users_;
 
  public:
   NodeTreeRelations(Main *bmain) : bmain_(bmain) {}
@@ -297,12 +301,13 @@ struct NodeTreeRelations {
     }
   }
 
-  void ensure_strip_modifier_users()
+  void ensure_strip_users()
   {
-    if (strip_modifier_users_.has_value()) {
+    if (strip_modifier_users_.has_value() || strip_effect_users_.has_value()) {
       return;
     }
     strip_modifier_users_.emplace();
+    strip_effect_users_.emplace();
     if (bmain_ == nullptr) {
       return;
     }
@@ -313,6 +318,15 @@ struct NodeTreeRelations {
         continue;
       }
       for (Strip *strip : seq::query_all_strips_recursive(&ed->seqbase)) {
+        /* Compositor effects. */
+        if (strip->type == STRIP_TYPE_COMPOSITOR && strip->effectdata != nullptr) {
+          const auto *comp = static_cast<const CompositorEffectVars *>(strip->effectdata);
+          if (comp->node_group != nullptr && !ID_MISSING(comp->node_group)) {
+            strip_effect_users_->add(comp->node_group, {&scene, strip});
+          }
+        }
+
+        /* Compositor modifiers. */
         for (StripModifierData &modifier : strip->modifiers) {
           if (modifier.type != eSeqModifierType_Compositor) {
             continue;
@@ -339,6 +353,12 @@ struct NodeTreeRelations {
     return strip_modifier_users_->lookup(ntree);
   }
 
+  Span<StripEffectPair> get_compositor_effect_users(bNodeTree *ntree)
+  {
+    BLI_assert(strip_effect_users_.has_value());
+    return strip_effect_users_->lookup(ntree);
+  }
+
   Span<TreeNodePair> get_group_node_users(bNodeTree *ntree)
   {
     BLI_assert(group_node_users_.has_value());
@@ -351,6 +371,15 @@ struct NodeTreeRelations {
     return *all_trees_;
   }
 };
+
+enum class ShaderNodeAncestorFlags {
+  None = 0u,
+  ShaderMaterialOutput = 1u << 0,
+  ShaderToRGB = 1u << 1,
+  LightAccumulation = 1u << 2,
+  LightAccumulationColor = 1u << 3,
+};
+ENUM_OPERATORS(ShaderNodeAncestorFlags);
 
 struct TreeUpdateResult {
   bool interface_changed = false;
@@ -448,15 +477,18 @@ class NodeTreeMainUpdater {
           }
         }
         if (ntree->type == NTREE_COMPOSIT) {
-          relations_.ensure_strip_modifier_users();
+          relations_.ensure_strip_users();
           for (const StripModifierPair &pair : relations_.get_strip_modifier_users(ntree)) {
             Scene *scene = pair.first;
             StripModifierData *md = pair.second;
 
             if (md->type == eSeqModifierType_Compositor) {
-              seq::compositor_nodes_update_interface(
+              seq::compositor_modifier_nodes_update_interface(
                   *bmain_, *scene, *reinterpret_cast<SequencerCompositorModifierData *>(md));
             }
+          }
+          for (const StripEffectPair &pair : relations_.get_compositor_effect_users(ntree)) {
+            seq::compositor_effect_nodes_update_interface(*bmain_, *pair.first, *pair.second);
           }
         }
       }
@@ -647,6 +679,8 @@ class NodeTreeMainUpdater {
       else if (ntree.type == NTREE_COMPOSIT) {
         ntree.runtime->compositor_nodes_srna_data =
             nodes::create_compositor_nodes_rna_for_strip_modifier(ntree);
+        ntree.runtime->compositor_effect_nodes_srna_data =
+            nodes::create_compositor_nodes_rna_for_effect(ntree);
       }
     }
 
@@ -1454,6 +1488,97 @@ class NodeTreeMainUpdater {
     }
   }
 
+  void shader_tree_tag_by_ancestor(bNodeTree &ntree)
+  {
+    for (bNode &node : ntree.nodes) {
+      node.runtime->tmp_flag = 0;
+    }
+
+    bNode *output_node = ntreeShaderOutputNode(&ntree, SHD_OUTPUT_EEVEE);
+    if (!output_node) {
+      return;
+    }
+
+    for (const bNodeSocket *socket :
+         output_node->input_by_identifier("Surface"_ustr)->logically_linked_sockets())
+    {
+      socket->owner_node().runtime->tmp_flag |= short(
+          ShaderNodeAncestorFlags::ShaderMaterialOutput);
+    }
+
+    auto tag_by_ancestor = [](bNode *node, bNode * /*to_node*/, void * /*userdata*/) -> bool {
+      for (const bNodeSocket *socket : node->output_sockets()) {
+        for (const bNodeSocket *linked_socket : socket->logically_linked_sockets()) {
+          node->runtime->tmp_flag |= linked_socket->owner_node().runtime->tmp_flag;
+          if (linked_socket->owner_node().type_legacy == SH_NODE_LIGHT_ACCUMULATION &&
+              ELEM(StringRefNull(linked_socket->name), "Diffuse Color", "Glossy Color"))
+          {
+            node->runtime->tmp_flag |= short(ShaderNodeAncestorFlags::LightAccumulationColor);
+          }
+        }
+      }
+
+      if (node->type_legacy == SH_NODE_SHADERTORGB) {
+        node->runtime->tmp_flag |= short(ShaderNodeAncestorFlags::ShaderToRGB);
+      }
+      else if (node->type_legacy == SH_NODE_LIGHT_ACCUMULATION) {
+        node->runtime->tmp_flag |= short(ShaderNodeAncestorFlags::LightAccumulation);
+      }
+
+      return true;
+    };
+
+    bke::node_chain_iterator_backwards(&ntree, output_node, tag_by_ancestor, nullptr, 0);
+  }
+
+  const char *shader_tree_link_error(bNodeLink &link)
+  {
+    bNode &node = *link.fromnode;
+    ShaderNodeAncestorFlags flags = ShaderNodeAncestorFlags(link.fromnode->runtime->tmp_flag);
+    switch (node.type_legacy) {
+      case SH_NODE_LIGHT_ACCUMULATION:
+        if (bool(flags & ShaderNodeAncestorFlags::ShaderToRGB)) {
+          return TIP_("Shader To RGB can't evaluate Light Accumulation nodes");
+        }
+        break;
+      case SH_NODE_ATTRIBUTE:
+        if (static_cast<NodeShaderAttribute *>(node.storage)->type != SHD_ATTRIBUTE_LIGHT) {
+          break;
+        }
+        ATTR_FALLTHROUGH;
+      case SH_NODE_VECT_TRANSFORM: {
+        NodeShaderVectTransform *nodeprop = static_cast<NodeShaderVectTransform *>(node.storage);
+        if (!ELEM(SHD_VECT_TRANSFORM_SPACE_LIGHT, nodeprop->convert_from, nodeprop->convert_to)) {
+          break;
+        }
+      }
+        ATTR_FALLTHROUGH;
+      case SH_NODE_LIGHT_INFO:
+      case SH_NODE_LIGHT_EVALUATION:
+      case SH_NODE_SHADOW_RAYCAST:
+        if (bool(flags & ShaderNodeAncestorFlags::ShaderMaterialOutput)) {
+          if (!bool(flags & ShaderNodeAncestorFlags::LightAccumulation)) {
+            return TIP_(
+                "Lighting nodes must be connected to the Light sockets of a Light Accumulation "
+                "node before reaching the Material Output");
+          }
+          if (bool(flags & ShaderNodeAncestorFlags::LightAccumulationColor) &&
+              (link.tonode->type_legacy != SH_NODE_LIGHT_ACCUMULATION ||
+               ELEM(StringRefNull(link.tosock->name), "Diffuse Color", "Glossy Color")))
+          {
+            return TIP_(
+                "Lighting nodes can't be connected to the Color sockets of a Light Accumulation "
+                "node");
+          }
+        }
+        break;
+      default:
+        break;
+    }
+
+    return nullptr;
+  }
+
   void update_link_validation(bNodeTree &ntree)
   {
     const bNodeTreeZones *fallback_zones = nullptr;
@@ -1525,6 +1650,19 @@ class NodeTreeMainUpdater {
         link.flag &= ~NODE_LINK_VALID;
         ntree.runtime->link_errors.add(NodeLinkKey{link}, NodeLinkError{error});
         continue;
+      }
+    }
+
+    if (ntree.type == NTREE_SHADER) {
+      this->shader_tree_tag_by_ancestor(ntree);
+      for (bNodeLink &link : ntree.links) {
+        if ((link.flag & NODE_LINK_VALID) == 0) {
+          continue;
+        }
+        if (const char *error = this->shader_tree_link_error(link)) {
+          link.flag &= ~NODE_LINK_VALID;
+          ntree.runtime->link_errors.add(NodeLinkKey{link}, NodeLinkError{error});
+        }
       }
     }
   }

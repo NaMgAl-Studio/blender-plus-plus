@@ -48,7 +48,17 @@ static std::optional<std::string> cache_dir_get()
 struct SPIRVSidecar {
   /** Size of the SPIRV binary. */
   uint64_t spirv_size;
+  /** SPIR-V version. */
+  uint32_t spirv_version;
+  uint32_t reserved;
 };
+
+static uint32_t spirv_target_version_get()
+{
+  const VKDevice &device = VKBackend::get().device;
+  return device.extensions_get().spirv_1_4 ? shaderc_spirv_version_1_4 :
+                                             shaderc_spirv_version_1_3;
+}
 
 static bool read_spirv_from_disk(VKShaderModule &shader_module)
 {
@@ -80,16 +90,23 @@ static bool read_spirv_from_disk(VKShaderModule &shader_module)
   }
   sidecar_file.seekg(0, std::ios::beg);
   sidecar_file.read(reinterpret_cast<char *>(&sidecar), sizeof(sidecar));
+  if (!sidecar_file || sidecar.spirv_version != spirv_target_version_get()) {
+    return false;
+  }
 
   /* Read spirv binary. */
   fstream spirv_file(spirv_path, std::ios::binary | std::ios::in | std::ios::ate);
   std::streamsize size = spirv_file.tellg();
-  if (size != sidecar.spirv_size) {
+  if (size < 0 || size % sizeof(uint32_t) != 0 || size != sidecar.spirv_size) {
     return false;
   }
   spirv_file.seekg(0, std::ios::beg);
   shader_module.spirv_binary.resize(size / 4);
   spirv_file.read(reinterpret_cast<char *>(shader_module.spirv_binary.data()), size);
+  if (!spirv_file) {
+    shader_module.spirv_binary.clear();
+    return false;
+  }
 
   CLOG_TRACE(&LOG, "reading SpirV from disk %s", spirv_path.c_str());
   return true;
@@ -114,7 +131,7 @@ static void write_spirv_to_disk(VKShaderModule &shader_module)
   spirv_file.write(reinterpret_cast<const char *>(shader_module.compilation_result.begin()), size);
 
   /* Write the sidecar */
-  SPIRVSidecar sidecar = {size};
+  SPIRVSidecar sidecar = {size, spirv_target_version_get(), 0};
   std::string sidecar_path = (*cache_dir_get()) + SEP_STR + shader_module.sources_hash +
                              ".sidecar.bin";
   fstream sidecar_file(sidecar_path, std::ios::binary | std::ios::out);
@@ -208,7 +225,13 @@ static bool compile_ex(shaderc::Compiler &compiler,
 
   shaderc::CompileOptions options;
   bool do_optimize = true;
-  options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
+  if (VKBackend::get().device.extensions_get().spirv_1_4) {
+    options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
+    options.SetTargetSpirv(shaderc_spirv_version_1_4);
+  }
+  else {
+    options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_1);
+  }
   if (G.debug & G_DEBUG_GPU_RENDERDOC) {
     do_optimize = false;
   }
