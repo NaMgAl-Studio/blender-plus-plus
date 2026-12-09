@@ -69,37 +69,68 @@ Cache::~Cache()
   this->clear_frames();
 }
 
-const ImBuf *Cache::get_frame(const int frame_number, const int view_identifier)
+uint64_t Cache::generation()
 {
   std::scoped_lock lock{frames_mutex_};
-  return this->frames_.lookup_try(FrameKey(frame_number, view_identifier)).value_or(nullptr);
+  return generation_;
 }
 
-void Cache::add_frame(const int frame_number, const int view_identifier, ImBuf *image_buffer)
+ImBuf *Cache::get_frame(const int frame_number,
+                       const int view_identifier,
+                       const uint64_t generation)
 {
   std::scoped_lock lock{frames_mutex_};
+  if (generation != generation_) {
+    return nullptr;
+  }
+  ImBuf *frame = frames_.lookup_try(FrameKey(frame_number, view_identifier)).value_or(nullptr);
+  if (frame) {
+    IMB_refImBuf(frame);
+  }
+  return frame;
+}
+
+void Cache::add_frame(const int frame_number,
+                      const int view_identifier,
+                      const uint64_t generation,
+                      ImBuf *image_buffer)
+{
+  std::scoped_lock lock{frames_mutex_};
+  const int64_t cache_limit = int64_t(U.memcachelimit) * 1024 * 1024;
+  const int64_t image_size = IMB_get_size_in_memory(image_buffer);
+  if (generation != generation_ || image_size > cache_limit) {
+    IMB_freeImBuf(image_buffer);
+    return;
+  }
+
+  const FrameKey key(frame_number, view_identifier);
+  if (const std::optional<ImBuf *> previous_frame = frames_.pop_try(key)) {
+    IMB_freeImBuf(*previous_frame);
+  }
+
   /* First evict frames if needed to maintain the memory cache limit. In almost all cases, the
    * while loop will run exactly once, since the images in the cache will almost always have the
    * same size, so one goes out, one goes in. So we needn't worry about performance. */
-  const int64_t cache_limit = size_t(U.memcachelimit) * 1024 * 1024;
-  const int64_t image_size = IMB_get_size_in_memory(image_buffer);
-  while (!this->frames_.is_empty() && this->size() + image_size > cache_limit) {
+  int64_t cached_size = this->size();
+  while (cached_size + image_size > cache_limit) {
     this->evict_frame(frame_number);
+    cached_size = this->size();
   }
 
-  this->frames_.add_new(FrameKey(frame_number, view_identifier), image_buffer);
+  frames_.add_new(key, image_buffer);
 }
 
 void Cache::clear_frames()
 {
   std::scoped_lock lock{frames_mutex_};
+  ++generation_;
   for (ImBuf *image_buffer : this->frames_.values()) {
     IMB_freeImBuf(image_buffer);
   }
   this->frames_.clear();
 }
 
-Vector<IndexRange> Cache::compute_frame_ranges()
+Vector<Cache::FrameRange> Cache::compute_frame_ranges()
 {
   /* Compute a sorted vector of all cached frames. */
   VectorSet<int> frame_numbers_set;
@@ -113,18 +144,17 @@ Vector<IndexRange> Cache::compute_frame_ranges()
   Vector<int> frame_numbers = frame_numbers_set.extract_vector();
   std::ranges::sort(frame_numbers);
 
-  Vector<IndexRange> frame_ranges;
+  Vector<FrameRange> frame_ranges;
   for (const int frame : frame_numbers) {
     /* We start a new range by appending a singleton range of the current frame, either because
      * this is the first range or because the last range will not be contiguous with the current
      * frame. */
-    if (frame_ranges.is_empty() || frame - frame_ranges.last().last() > 1) {
-      frame_ranges.append(IndexRange(frame, 1));
+    if (frame_ranges.is_empty() || int64_t(frame) - frame_ranges.last().last_frame > 1) {
+      frame_ranges.append({frame, frame});
     }
     else {
       /* Otherwise, the frame is contiguous with the last range, so we just grow its size by 1. */
-      frame_ranges.last() = IndexRange(frame_ranges.last().start(),
-                                       frame_ranges.last().size() + 1);
+      frame_ranges.last().last_frame = frame;
     }
   }
 
@@ -206,7 +236,7 @@ SceneCompositorEffect *get_active_effect(const Scene &scene)
 
 bool is_effect_enabled(const SceneCompositorEffect &effect, const ExecutionMode mode)
 {
-  if (!effect.node_group) {
+  if (!effect.node_group || ID_MISSING(effect.node_group)) {
     return false;
   }
 
@@ -286,25 +316,25 @@ SceneCompositorEffect &duplicate_effect(Scene &scene, SceneCompositorEffect &sou
   return new_effect;
 }
 
-static void free_effect(SceneCompositorEffect &effect)
+static void free_effect(SceneCompositorEffect &effect, const bool do_id_user)
 {
+  if (do_id_user && effect.node_group) {
+    id_us_min(&effect.node_group->id);
+  }
   if (effect.system_properties) {
-    IDP_FreeProperty_ex(effect.system_properties, false);
+    IDP_FreeProperty_ex(effect.system_properties, do_id_user);
   }
   MEM_delete(&effect);
 }
 
 void remove_effect(Scene &scene, SceneCompositorEffect &effect)
 {
-  if (effect.node_group) {
-    id_us_min(&effect.node_group->id);
-  }
   BLI_remlink(&scene.compositor_effects, &effect);
   const bool was_active = flag_is_set(effect.flags, SceneCompositorEffectFlags::IsActive);
   if (was_active && !scene.compositor_effects.is_empty()) {
     set_active_effect(scene, *scene.compositor_effects.begin());
   }
-  free_effect(effect);
+  free_effect(effect, true);
 }
 
 void copy_effects(Scene &target_scene, const Scene &source_scene, const int flags)
@@ -319,10 +349,10 @@ void copy_effects(Scene &target_scene, const Scene &source_scene, const int flag
   }
 }
 
-void free_effects(Scene &scene)
+void free_effects(Scene &scene, const bool do_id_user)
 {
   for (SceneCompositorEffect &effect : scene.compositor_effects.items_mutable()) {
-    free_effect(effect);
+    free_effect(effect, do_id_user);
   }
   scene.compositor_effects.clear_no_delete();
 }
@@ -702,7 +732,7 @@ static std::optional<ComputeContextHash> compute_active_compute_context_hash_rec
   /* Otherwise, we have to check node groups recursively. */
   node_group.ensure_topology_cache();
   for (const bNode *group_node : node_group.group_nodes()) {
-    if (!group_node->id || ID_MISSING(group_node->id)) {
+    if (group_node->is_muted() || !group_node->id || ID_MISSING(group_node->id)) {
       continue;
     }
 
@@ -735,7 +765,7 @@ ComputeContextHash compute_active_compute_context_hash(const Scene &scene)
   const bke::SceneCompositorEffectComputeContext effect_compute_context(&scene_compute_context,
                                                                         *active_effect);
 
-  if (!active_effect->node_group || ID_MISSING(active_effect->node_group)) {
+  if (!is_effect_enabled(*active_effect, ExecutionMode::Preview)) {
     return effect_compute_context.hash();
   }
 

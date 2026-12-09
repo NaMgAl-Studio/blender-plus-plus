@@ -10,6 +10,7 @@
 
 #include "BKE_compositor.hh"
 #include "BKE_idprop.hh"
+#include "BKE_lib_id.hh"
 #include "BKE_node_runtime.hh"
 
 #include "COM_domain.hh"
@@ -198,12 +199,15 @@ static void init_compositor_effect(Strip *strip)
   strip->effectdata = data;
 }
 
-static void free_compositor_effect(Strip *strip, const bool /*do_id_user*/)
+static void free_compositor_effect(Strip *strip, const bool do_id_user)
 {
   if (strip->effectdata) {
     CompositorEffectVars *data = static_cast<CompositorEffectVars *>(strip->effectdata);
+    if (do_id_user && data->node_group) {
+      id_us_min(&data->node_group->id);
+    }
     if (data->system_properties != nullptr) {
-      IDP_FreeProperty_ex(data->system_properties, false);
+      IDP_FreeProperty_ex(data->system_properties, do_id_user);
     }
     MEM_delete(data);
     strip->effectdata = nullptr;
@@ -215,6 +219,9 @@ static void copy_compositor_effect(Strip *dst, const Strip *src, const int flag)
   CompositorEffectVars *dst_data = MEM_new<CompositorEffectVars>(__func__);
   const auto *src_data = static_cast<const CompositorEffectVars *>(src->effectdata);
   *dst_data = *src_data;
+  if (dst_data->node_group && !(flag & LIB_ID_CREATE_NO_USER_REFCOUNT)) {
+    id_us_plus(&dst_data->node_group->id);
+  }
   dst_data->system_properties = nullptr;
   if (src_data->system_properties != nullptr) {
     dst_data->system_properties = IDP_CopyProperty_ex(src_data->system_properties, flag);

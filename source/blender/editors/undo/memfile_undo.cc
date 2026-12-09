@@ -225,10 +225,11 @@ static void memfile_undosys_step_decode(
          * #BKE_scene_undo_depsgraphs_restore but this is currently only done for depsgraphs in the
          * scene.depsgraph_hash map. So the safest option is to just delete the following
          * depsgraphs for now. */
-        if (bke::compositor::is_enabled(*scene, bke::compositor::ExecutionMode::Preview)) {
+        bke::CompositorRuntime &compositor_runtime = scene->runtime->compositor;
+        compositor_runtime.cache.clear_frames();
+        if (compositor_runtime.preview_depsgraph) {
           /* Ensure undo calls from the UI update the interactive compositor preview depsgraph, see
            * #compo_initjob. */
-          bke::CompositorRuntime &compositor_runtime = scene->runtime->compositor;
           DEG_graph_free(compositor_runtime.preview_depsgraph);
           compositor_runtime.preview_depsgraph = nullptr;
         }

@@ -234,9 +234,13 @@ class Context : public compositor::Context {
   bool should_cache_viewer_result()
   {
     /* Caching disabled. */
-    if (!input_data_.allow_frame_cache ||
+    if (!input_data_.frame_cache_generation ||
         !flag_is_set(this->get_render_data().compositor_cache_flags, SCE_COMPOSITOR_CACHE_FRAMES))
     {
+      return false;
+    }
+    /* Playback cache entries are keyed by whole frame, not by subframe. */
+    if (this->get_render_data().subframe != 0.0f) {
       return false;
     }
 
@@ -246,15 +250,12 @@ class Context : public compositor::Context {
     }
 
     /* Only cache if any of the effects are time dependent. */
-    for (const SceneCompositorEffect &effect : input_data_.scene.compositor_effects) {
-      if (!bke::compositor::is_effect_enabled(effect, bke::compositor::ExecutionMode::Preview)) {
-        continue;
-      }
-
-      const bNodeTree *original_node_tree = DEG_get_original(effect.node_group);
-      if (original_node_tree->runtime->eval_dependencies->time_dependent) {
-        return true;
-      }
+    const Scene &original_scene = *DEG_get_original(&input_data_.scene);
+    if (DEG_scene_component_depends_on_time(*original_scene.runtime->compositor.preview_depsgraph,
+                                            original_scene,
+                                            DEG_SCENE_COMP_COMPOSITOR))
+    {
+      return true;
     }
 
     return false;
@@ -385,7 +386,7 @@ class Context : public compositor::Context {
 
       const Scene *original_scene = DEG_get_original(&this->get_scene());
       original_scene->runtime->compositor.cache.add_frame(
-          this->get_frame_number(), view_identifier, cached_buffer);
+          this->get_frame_number(), view_identifier, *input_data_.frame_cache_generation, cached_buffer);
     }
 
     BKE_image_partial_update_mark_full_update(image);
@@ -655,16 +656,21 @@ class Context : public compositor::Context {
    * true. */
   bool write_frame_cache()
   {
-    if (!this->should_cache_viewer_result()) {
+    if (!this->should_cache_viewer_result() ||
+        !flag_is_set(this->needed_outputs(), compositor::NodeGroupOutputTypes::ViewerNode) ||
+        flag_is_set(this->needed_outputs(), compositor::NodeGroupOutputTypes::GroupOutputNode))
+    {
       return false;
     }
 
     const Scene *original_scene = DEG_get_original(&this->get_scene());
     const int view_identifier = BKE_scene_multiview_view_id_get(&input_data_.render_data,
                                                                 input_data_.view_name.c_str());
-    const ImBuf *cached_buffer = original_scene->runtime->compositor.cache.get_frame(
-        this->get_frame_number(), view_identifier);
-    if (!cached_buffer) {
+    const auto cached_buffer = std::unique_ptr<ImBuf, decltype(&IMB_freeImBuf)>(
+        original_scene->runtime->compositor.cache.get_frame(
+            this->get_frame_number(), view_identifier, *input_data_.frame_cache_generation),
+        IMB_freeImBuf);
+    if (!cached_buffer || bool(cached_buffer->gpu.texture) != this->use_gpu()) {
       return false;
     }
 

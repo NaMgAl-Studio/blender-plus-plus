@@ -72,6 +72,14 @@ enum eSplitMethod {
  */
 bool edit_frame_splits_strip(const Scene *scene, const Strip *strip, int timeline_frame);
 
+/** Check whether a cut and the cuts it propagates to other strips are allowed. */
+bool edit_strip_can_split(const Scene *scene,
+                          ListBaseT<Strip> *seqbase,
+                          Strip *strip,
+                          int timeline_frame,
+                          bool ignore_connections,
+                          const char **r_error);
+
 /**
  * Strips that #SEQUENCER_OT_split splits at \a frame; note that this does not include effects or
  * connections, the caller must propagate to them by #edit_strip_split or #split_expand_strips.

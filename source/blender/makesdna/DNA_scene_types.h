@@ -1804,6 +1804,7 @@ enum eSeqOverlapMode : int {
   SEQ_OVERLAP_RIPPLE,
   SEQ_OVERLAP_OVERWRITE,
   SEQ_OVERLAP_SHUFFLE,
+  SEQ_OVERLAP_EXPAND,
 };
 
 /** #SequencerToolSettings::ripple_flag */

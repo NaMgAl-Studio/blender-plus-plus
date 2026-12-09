@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 namespace blender {
@@ -41,7 +42,7 @@ class CompositorInputData {
   /* Identifies if the compositor is executing due to the user making a modification or if it is
    * executing due to playback or rendering. */
   const bool triggered_by_user = false;
-  const bool allow_frame_cache = false;
+  const std::optional<uint64_t> frame_cache_generation = std::nullopt;
 };
 
 }  // namespace render
