@@ -118,7 +118,7 @@ def import_timeline(scene, source, *, media_root, frame_origin=None):
         rounded += any((value / period).denominator != 1 for value in (offset, source_time, offset + duration))
         if media == "image" and source_time:
             notes.append(f"Still image source offset ignored for '{name}'")
-        planned.append((media, name, path, channel, base, start, end))
+        planned.append((media, name, path, channel, base, start, end, clip.get("role")))
     markers = [(marker["name"], first + _round_frame(_ratio(marker["time"]), period))
                for marker in plan["markers"]]
     if any(not -_MAX_FRAME <= frame <= _MAX_FRAME for _, frame in markers):
@@ -136,7 +136,7 @@ def import_timeline(scene, source, *, media_root, frame_origin=None):
     constructors = {"image": editor.strips.new_image, "video": editor.strips.new_movie,
                     "audio": editor.strips.new_sound}
     try:
-        for media, name, path, channel, base, start, end in planned:
+        for media, name, path, channel, base, start, end, role in planned:
             strip = constructors[media](name, path, channel, base)
             created.append(strip)
             if media == "audio":
@@ -145,6 +145,10 @@ def import_timeline(scene, source, *, media_root, frame_origin=None):
                 if strip.sound.session_uid not in sound_ids:
                     sound_ids.add(strip.sound.session_uid)
                     new_sounds.append(strip.sound)
+                if role:
+                    category, _, subrole = role.partition(".")
+                    strip.alloy_audio_role = category.upper()
+                    strip.alloy_audio_subrole = subrole
             if media != "image" and end > strip.frame_final_end:
                 raise ValueError(f"The decoded media is too short for the trim on '{name}'")
             strip.frame_final_start = start
@@ -216,11 +220,17 @@ def export_timeline(scene, target, *, timecode=Fraction(0), drop_frame=False, fr
         offset = strip.frame_final_start - first
         duration = strip.frame_final_end - strip.frame_final_start
         source = 0 if kind == "image" else strip.frame_final_start - Fraction(strip.content_start).limit_denominator(1001)
-        clips.append({
+        clip = {
             "name": strip.name, "url": url, "media": kind,
             "lane": (audio if kind == "audio" else video)[strip.channel],
             "offset": _parts(offset * period), "source": _parts(source * period), "duration": _parts(duration * period),
-        })
+        }
+        if kind == "audio" and strip.alloy_audio_role != 'UNASSIGNED':
+            role = strip.alloy_audio_role.lower()
+            if strip.alloy_audio_subrole:
+                role += "." + strip.alloy_audio_subrole
+            clip["role"] = role
+        clips.append(clip)
     end = max(strip.frame_final_end for strip, _, _ in entries)
     plan = {
         "name": scene.name, "rate": _parts(period), "origin": _parts(timecode), "drop_frame": drop_frame,

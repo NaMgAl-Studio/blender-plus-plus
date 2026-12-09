@@ -103,6 +103,10 @@
 
 #include "CLG_log.h"
 
+#ifdef WITH_ALLOY_STEAM_AUDIO
+#  include "alloy_audio.hh"
+#endif
+
 namespace blender {
 
 namespace bke {
@@ -804,8 +808,13 @@ void BKE_sound_create_scene(Scene *scene)
   aud::Specs specs;
   specs.channels = aud::CHANNELS_STEREO;
   specs.rate = aud::RATE_48000;
+#  ifdef WITH_ALLOY_STEAM_AUDIO
+  audio.sound_scene = bke::alloy_audio_scene_create(
+      specs, scene->frames_per_second(), scene->audio.flag & AUDIO_MUTE);
+#  else
   audio.sound_scene = AUD_Sequence(
       new aud::Sequence(specs, scene->frames_per_second(), scene->audio.flag & AUDIO_MUTE));
+#  endif
   audio.sound_scene->setSpeedOfSound(scene->audio.speed_of_sound);
   audio.sound_scene->setDopplerFactor(scene->audio.doppler_factor);
   audio.sound_scene->setDistanceModel(aud::DistanceModel(scene->audio.distance_model));
@@ -829,6 +838,9 @@ void BKE_sound_destroy_scene(Scene *scene)
     audio.sound_scene->remove(handle);
   }
   audio.speaker_handles.clear();
+#  ifdef WITH_ALLOY_STEAM_AUDIO
+  bke::alloy_audio_scene_shutdown(audio.sound_scene);
+#  endif
   audio.sound_scene.reset();
 }
 
@@ -1359,7 +1371,10 @@ void BKE_sound_read_waveform(Main *bmain, bSound *sound, bool *stop)
   }
 }
 
-static void sound_update_base(Scene *scene, Object *object, Set<AUD_SequenceEntry> &new_set)
+static void sound_update_base([[maybe_unused]] Depsgraph &depsgraph,
+                              Scene *scene,
+                              Object *object,
+                              Set<AUD_SequenceEntry> &new_set)
 {
   Speaker *speaker;
   float quat[4];
@@ -1406,17 +1421,32 @@ static void sound_update_base(Scene *scene, Object *object, Set<AUD_SequenceEntr
       if (strip_runtime.speaker_handle) {
         const bool mute = ((strip.flag & NLASTRIP_FLAG_MUTED) || (speaker->flag & SPK_MUTED));
         new_set.add(strip_runtime.speaker_handle);
-        strip_runtime.speaker_handle->setVolumeMaximum(speaker->volume_max);
-        strip_runtime.speaker_handle->setVolumeMinimum(speaker->volume_min);
+        AUD_Sound sound = speaker->sound->runtime->playback_handle;
+        bool spatial = false;
+#  ifdef WITH_ALLOY_STEAM_AUDIO
+        sound = bke::alloy_audio_speaker_sound(
+            depsgraph, *scene, *object, *speaker, sound, spatial);
+        strip_runtime.speaker_handle->setRelative(spatial);
+#  endif
+        strip_runtime.speaker_handle->setVolumeMaximum(spatial ? 1.0f : speaker->volume_max);
+        strip_runtime.speaker_handle->setVolumeMinimum(spatial ? 0.0f : speaker->volume_min);
         strip_runtime.speaker_handle->setDistanceMaximum(speaker->distance_max);
         strip_runtime.speaker_handle->setDistanceReference(speaker->distance_reference);
-        strip_runtime.speaker_handle->setAttenuation(speaker->attenuation);
-        strip_runtime.speaker_handle->setConeAngleOuter(speaker->cone_angle_outer);
-        strip_runtime.speaker_handle->setConeAngleInner(speaker->cone_angle_inner);
+        strip_runtime.speaker_handle->setAttenuation(spatial ? 0.0f : speaker->attenuation);
+        strip_runtime.speaker_handle->setConeAngleOuter(spatial ? 360.0f :
+                                                                  speaker->cone_angle_outer);
+        strip_runtime.speaker_handle->setConeAngleInner(spatial ? 360.0f :
+                                                                  speaker->cone_angle_inner);
         strip_runtime.speaker_handle->setConeVolumeOuter(speaker->cone_volume_outer);
 
-        mat4_to_quat(quat, object->object_to_world().ptr());
-        float3 location = object->object_to_world().location();
+        float3 location(0.0f);
+        if (spatial) {
+          unit_qt(quat);
+        }
+        else {
+          mat4_to_quat(quat, object->object_to_world().ptr());
+          location = object->object_to_world().location();
+        }
         set_audaspace_anim_property(
             strip_runtime.speaker_handle, aud::AP_LOCATION, scene->r.cfra, location, true);
         set_audaspace_anim_property(
@@ -1425,7 +1455,7 @@ static void sound_update_base(Scene *scene, Object *object, Set<AUD_SequenceEntr
             strip_runtime.speaker_handle, aud::AP_VOLUME, scene->r.cfra, &speaker->volume, true);
         set_audaspace_anim_property(
             strip_runtime.speaker_handle, aud::AP_PITCH, scene->r.cfra, &speaker->pitch, true);
-        strip_runtime.speaker_handle->setSound(speaker->sound->runtime->playback_handle);
+        strip_runtime.speaker_handle->setSound(sound);
         strip_runtime.speaker_handle->mute(mute);
       }
     }
@@ -1439,6 +1469,9 @@ void BKE_sound_update_scene(Depsgraph *depsgraph, Scene *scene)
   Set<AUD_SequenceEntry> new_set;
   float quat[4];
 
+#  ifdef WITH_ALLOY_STEAM_AUDIO
+  bke::alloy_audio_scene_begin(*scene);
+#  endif
   /* cheap test to skip looping over all objects (no speakers is a common case) */
   if (DEG_id_type_any_exists(depsgraph, ID_SPK)) {
     DEGObjectIterSettings deg_iter_settings = {nullptr};
@@ -1447,10 +1480,13 @@ void BKE_sound_update_scene(Depsgraph *depsgraph, Scene *scene)
                               DEG_ITER_OBJECT_FLAG_LINKED_INDIRECTLY |
                               DEG_ITER_OBJECT_FLAG_LINKED_VIA_SET;
     DEG_OBJECT_ITER_BEGIN (&deg_iter_settings, object) {
-      sound_update_base(scene, object, new_set);
+      sound_update_base(*depsgraph, scene, object, new_set);
     }
     DEG_OBJECT_ITER_END;
   }
+#  ifdef WITH_ALLOY_STEAM_AUDIO
+  bke::alloy_audio_scene_submit(*scene);
+#  endif
 
   bke::SceneAudioRuntime &audio = scene->runtime->audio;
   for (AUD_SequenceEntry handle : audio.speaker_handles) {

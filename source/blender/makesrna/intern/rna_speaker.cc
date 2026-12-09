@@ -11,20 +11,37 @@
 #include "RNA_define.hh"
 #include "RNA_enum_types.hh"
 
+#include "rna_alloy_audio.hh"
 #include "rna_internal.hh"
 
 #include "DNA_speaker_types.h"
 
 #include "BLT_translation.hh"
+#include "WM_types.hh"
 
 #ifdef RNA_RUNTIME
 
 #  include "MEM_guardedalloc.h"
 
+#  include "DNA_scene_types.h"
+
 #  include "BKE_main.hh"
 
+#  include "DEG_depsgraph.hh"
+
 #  include "WM_api.hh"
-#  include "WM_types.hh"
+
+namespace blender {
+
+static void rna_Speaker_alloy_audio_update(Main * /*bmain*/, Scene *scene, PointerRNA *ptr)
+{
+  DEG_id_tag_update(ptr->owner_id, ID_RECALC_AUDIO);
+  if (scene) {
+    DEG_id_tag_update(&scene->id, ID_RECALC_AUDIO);
+  }
+}
+
+}  // namespace blender
 
 #else
 
@@ -38,6 +55,17 @@ static void rna_def_speaker(BlenderRNA *brna)
   srna = RNA_def_struct(brna, "Speaker", "ID");
   RNA_def_struct_ui_text(srna, "Speaker", "Speaker data-block for 3D audio speaker objects");
   RNA_def_struct_ui_icon(srna, ICON_SPEAKER);
+
+  rna_def_alloy_audio_role(srna);
+
+  prop = RNA_def_property(srna, "use_alloy_spatial_audio", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_flag(prop, PROP_IDPROPERTY);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_override_flag(prop, PROPOVERRIDE_OVERRIDABLE_LIBRARY);
+  RNA_def_property_ui_text(prop,
+                           "Spatial Audio",
+                           "Use the optional Steam Audio runtime for this mono 48 kHz speaker");
+  RNA_def_property_update(prop, NC_OBJECT | ND_DRAW, "rna_Speaker_alloy_audio_update");
 
   prop = RNA_def_property(srna, "muted", PROP_BOOLEAN, PROP_NONE);
   RNA_def_property_boolean_sdna(prop, nullptr, "flag", SPK_MUTED);

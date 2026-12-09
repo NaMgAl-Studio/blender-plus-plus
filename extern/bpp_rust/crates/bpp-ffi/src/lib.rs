@@ -33,6 +33,7 @@
 #![warn(missing_debug_implementations)]
 
 pub mod abi;
+pub mod audio;
 pub mod depsgraph;
 pub mod font;
 pub mod handle;

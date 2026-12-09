@@ -10,6 +10,7 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+bpp-audio = { path = "../bpp-audio" }
 roxmltree = "0.21"
 serde.workspace = true
 

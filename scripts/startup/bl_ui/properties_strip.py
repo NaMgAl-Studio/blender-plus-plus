@@ -968,6 +968,11 @@ class STRIP_PT_adjust_sound(StripButtonsPanel, Panel):
             split.label(text="")
             split.prop(strip, "show_waveform")
 
+            layout.use_property_split = True
+            layout.prop(strip, "alloy_audio_role")
+            if strip.alloy_audio_role != 'UNASSIGNED':
+                layout.prop(strip, "alloy_audio_subrole")
+
 
 class STRIP_PT_adjust_comp(StripButtonsPanel, Panel):
     bl_label = "Compositing"

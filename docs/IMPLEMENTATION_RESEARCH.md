@@ -722,6 +722,25 @@ XML import, factory defaults and contrast at multiple DPIs without changing layo
 
 ### Spatialization and roles
 
+The opt-in direct-audio adapter builds with `WITH_ALLOY_STUDIO`, `WITH_AUDASPACE` and
+`ALLOY_STEAM_AUDIO_INCLUDE_DIR` pointing to the approved Steam Audio 4.8.1 headers.
+Set `ALLOY_STEAM_AUDIO_LIBRARY` to the absolute path to the trusted runtime before starting
+Blender. Enable **Spatial Audio** on a speaker with a mono 48 kHz source and use a scene
+camera as the listener. Mesh objects with `alloy_acoustic_occluder` enabled contribute to
+raycast occlusion. A scene without an eligible listener or SDK continues to use Audaspace.
+The optional SDK is not bundled; retain Valve's `LICENSE.md`, `TRADEMARK_RIGHTS.md`, and
+`core/THIRDPARTY.md` with any separately distributed SDK package.
+
+The sound reader consumes bounded stereo impulse responses prepared on the simulation
+worker, for up to eight speakers. It uses the native source while a new geometry or
+listener generation waits for its first response. Routing switches on the next depsgraph
+audio update after that response. Convolution adds no block buffering or SDK calls
+to the callback. Roles and subroles are stored on native speaker and sound-strip properties;
+FCPXML uses lowercase
+role IDs and a dot before an optional alphanumeric, underscore, or hyphen subrole. A role
+has no effect on playback or spatial opt-in. Reflection, bake, Embree, and live acoustic
+exchange with Dori are outside this direct path.
+
 Use [BKE_sound_update_scene / BKE_sound_update_scene_listener](../source/blender/blenkernel/intern/sound.cc)
 and [sequencer sound updates](../source/blender/sequencer/intern/sound.cc) as the bridge from
 evaluated Depsgraph transforms and `SoundStrip`/`Speaker` settings to Audaspace. Translate

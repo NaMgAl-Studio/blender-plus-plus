@@ -24,6 +24,8 @@ pub struct Clip {
     pub offset: Time,
     pub source: Time,
     pub duration: Time,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -230,6 +232,10 @@ impl Timeline {
                 || clip.offset < Time::ZERO
                 || clip.source < Time::ZERO
                 || clip.duration <= Time::ZERO
+                || clip
+                    .role
+                    .as_deref()
+                    .is_some_and(|role| clip.media != Media::Audio || !bpp_audio::valid_role(role))
             {
                 return Err(format(format!(
                     "invalid edit or local media URL for '{}'",
@@ -318,9 +324,18 @@ fn visit<'a>(
                     offset,
                     source,
                     duration: length,
+                    role: None,
                 });
             }
             if asset.audio && tag != "video" && matches!(selection, "all" | "audio") {
+                let role = node.attribute("audioRole").and_then(|role| {
+                    if bpp_audio::valid_role(role) {
+                        Some(role.to_owned())
+                    } else {
+                        graph.note(format!("Unsupported audio role on '{name}'"));
+                        None
+                    }
+                });
                 graph.clips.push(Clip {
                     name: name.into(),
                     url: asset.url.into(),
@@ -329,6 +344,7 @@ fn visit<'a>(
                     offset,
                     source,
                     duration: length,
+                    role,
                 });
             }
             if graph.clips.len() > MAX_CLIPS {
@@ -506,6 +522,9 @@ fn emit_clip(out: &mut String, i: usize, clip: &Clip, offset: Time, end: &str) {
         clip.source, clip.duration).unwrap();
     if clip.lane != 0 {
         write!(out, " lane=\"{}\"", clip.lane).unwrap();
+    }
+    if let Some(role) = &clip.role {
+        write!(out, " audioRole=\"{}\"", xml(role)).unwrap();
     }
     writeln!(out, "{end}").unwrap();
 }

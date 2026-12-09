@@ -36,7 +36,7 @@ class AlloyVseTest(unittest.TestCase):
             <media-rep kind="original-media" src="{asset.as_uri()}"/>
           </asset>
           </resources><project name="Field edit"><sequence format="r1" tcStart="3600s">
-          <spine><asset-clip ref="mic" lane="-1" offset="7201/2s" start="401/4s" duration="1s">
+          <spine><asset-clip ref="mic" lane="-1" offset="7201/2s" start="401/4s" duration="1s" audioRole="dialogue.Boom">
           <marker start="201/2s" value="Cut"/></asset-clip></spine>
           </sequence></project></fcpxml>""", encoding="utf-8")
         return path
@@ -54,6 +54,8 @@ class AlloyVseTest(unittest.TestCase):
         strip = created[0]
         self.assertEqual((strip.content_start, strip.frame_final_start, strip.frame_final_end), (16, 22, 46))
         self.assertEqual(strip.channel, 4)
+        self.assertEqual((strip.alloy_audio_role, strip.alloy_audio_subrole), ('DIALOGUE', "Boom"))
+        self.assertFalse(hasattr(strip.sound, "alloy_audio_role"))
         self.assertEqual(self.original.channel, 2)
         self.assertEqual(self.scene.timeline_markers["Cut"].frame, 28)
 
@@ -63,6 +65,7 @@ class AlloyVseTest(unittest.TestCase):
         plan = json.loads(_alloy.vse_fcpxml(0, output.read_bytes()))
         self.assertEqual(plan["clips"][0]["source"], {"num": 1, "den": 4})
         self.assertEqual(plan["clips"][0]["offset"], {"num": 1, "den": 2})
+        self.assertEqual(plan["clips"][0]["role"], "dialogue.Boom")
 
     def test_missing_media_causes_no_strip_or_marker_edit(self):
         with self.assertRaises(FileNotFoundError):

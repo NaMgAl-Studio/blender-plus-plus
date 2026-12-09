@@ -736,6 +736,41 @@ if(WITH_INPUT_IME)
   add_definitions(-DWITH_INPUT_IME)
 endif()
 
+set(ALLOY_STEAM_AUDIO_INCLUDE_DIR "" CACHE PATH "Approved Steam Audio 4.8.1 SDK include directory")
+if(ALLOY_STEAM_AUDIO_INCLUDE_DIR)
+  if(NOT WITH_ALLOY_STUDIO OR NOT WITH_AUDASPACE)
+    message(FATAL_ERROR "Steam Audio requires WITH_ALLOY_STUDIO and WITH_AUDASPACE")
+  endif()
+  if(NOT EXISTS "${ALLOY_STEAM_AUDIO_INCLUDE_DIR}/phonon.h")
+    message(FATAL_ERROR "Steam Audio SDK include directory is missing phonon.h")
+  endif()
+  if(NOT EXISTS "${ALLOY_STEAM_AUDIO_INCLUDE_DIR}/phonon_version.h")
+    if(NOT EXISTS "${ALLOY_STEAM_AUDIO_INCLUDE_DIR}/phonon_version.h.in")
+      message(FATAL_ERROR "Steam Audio SDK include directory is missing phonon_version.h")
+    endif()
+    function(alloy_configure_steam_audio_version)
+      set(PROJECT_VERSION_MAJOR 4)
+      set(PROJECT_VERSION_MINOR 8)
+      set(PROJECT_VERSION_PATCH 1)
+      configure_file(
+        "${ALLOY_STEAM_AUDIO_INCLUDE_DIR}/phonon_version.h.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/alloy_steam_audio/phonon_version.h"
+        @ONLY
+      )
+    endfunction()
+    alloy_configure_steam_audio_version()
+  endif()
+  list(APPEND SRC intern/alloy_audio.cc intern/alloy_audio.hh)
+  add_library(bpp_spatial_audio_link INTERFACE)
+  target_link_libraries(bpp_spatial_audio_link INTERFACE "$<LINK_ONLY:bpp_studio_ffi>")
+  list(APPEND LIB PRIVATE bpp_spatial_audio_link)
+  set_source_files_properties(intern/alloy_audio.cc PROPERTIES
+    INCLUDE_DIRECTORIES
+    "${ALLOY_STEAM_AUDIO_INCLUDE_DIR};${CMAKE_CURRENT_BINARY_DIR}/alloy_steam_audio;${CMAKE_SOURCE_DIR}/extern/bpp_rust/include"
+  )
+  set_source_files_properties(intern/sound.cc PROPERTIES COMPILE_DEFINITIONS WITH_ALLOY_STEAM_AUDIO)
+endif()
+
 # # Warnings as errors, this is too strict!
 # if(MSVC)
 #    string(APPEND CMAKE_C_FLAGS " /WX")

@@ -29,6 +29,12 @@
  */
 #define BPP_ABI_VERSION 1
 
+#define BPP_AUDIO_TAPS 512
+
+#define BPP_AUDIO_TRANSITION 128
+
+#define BPP_AUDIO_ERROR_BYTES 512
+
 #define BPP_FONT_ERROR_BYTES 512
 
 #define BPP_MATERIAL_ERROR_BYTES 512
@@ -56,6 +62,8 @@ typedef enum BppSyncStatus {
   BppSyncStatus_QueueFull,
   BppSyncStatus_Unsupported,
 } BppSyncStatus;
+
+typedef struct BppAudioSdk BppAudioSdk;
 
 typedef struct BppMaterialCooker BppMaterialCooker;
 
@@ -262,6 +270,43 @@ struct BppStats bpp_ffi_stats(void);
  * Return the crate version as a static NUL-terminated string.
  */
 const char *bpp_ffi_version(void);
+
+/**
+ * # Safety
+ * Path bytes must be readable and point to an explicitly trusted SDK installation.
+ * `error` is a writable buffer of BPP_AUDIO_ERROR_BYTES, disjoint from the input.
+ */
+struct BppAudioSdk *bpp_ffi_audio_sdk_open(struct BppBytes path, char *error);
+
+/**
+ * # Safety
+ * `sdk` is live and `name` is a readable NUL-terminated SDK symbol. Use the result
+ * with the SDK signature only while the library is open.
+ */
+void *bpp_ffi_audio_sdk_symbol(const struct BppAudioSdk *sdk, const char *name);
+
+/**
+ * # Safety
+ * Consumes a handle previously returned by `bpp_ffi_audio_sdk_open`. Release SDK objects first.
+ */
+void bpp_ffi_audio_sdk_close(struct BppAudioSdk *sdk);
+
+/**
+ * Fixed-size stereo convolution. No allocation, I/O, locks, or SDK calls.
+ *
+ * # Safety
+ * `history`, `old`, and `current` each reference 2 * BPP_AUDIO_TAPS floats. `input`
+ * references `frames` floats; `output` references `2 * frames` floats. `cursor` and
+ * `fade` point to initialized state. Writable buffers may not overlap other inputs.
+ */
+bool bpp_ffi_audio_convolve(float *history,
+                            size_t *cursor,
+                            const float *old,
+                            const float *current,
+                            size_t *fade,
+                            const float *input,
+                            float *output,
+                            size_t frames);
 
 /**
  * Resolve a local, single-face font. The caller owns the result until close.

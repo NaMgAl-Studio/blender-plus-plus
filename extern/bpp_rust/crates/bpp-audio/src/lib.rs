@@ -1,82 +1,63 @@
-//! Runtime boundary for Steam Audio (`libphonon.so`) and Audaspace hooks; there is no audited
-//! Rust crate or UI panel to port. Planned `Dialogue`, `Foley`, `SFX`, `Score`, and `Ambience`
-//! role/subrole tags annotate VSE strips and `Speaker` objects; listener/source transforms
-//! sync to Dōri's spatial mixer over the bridge. Keep Blender's native audio ownership,
-//! load the SDK optionally, and preserve Apache/third-party/trademark notices.
+//! Audio role interchange and fixed-storage DSP for Blender-owned sound readers.
 
-use bpp_ffi::SpeakerHandle;
-use libloading::Library;
-use std::fmt;
+mod sdk;
+pub use sdk::SteamAudioLibrary;
 
-pub const STEAM_AUDIO_LIBRARY_LINUX: &str = "libphonon.so";
-pub const STEAM_AUDIO_LIBRARY_WINDOWS: &str = "phonon.dll";
-pub const STEAM_AUDIO_LIBRARY_MACOS: &str = "libphonon.dylib";
+pub const TAPS: usize = 512;
+pub const IMPULSE_SIZE: usize = 2 * TAPS;
+pub const TRANSITION: usize = 128;
 
-#[derive(Debug)]
-pub enum AudioLoadError {
-    NoCandidates,
-    Unavailable(String),
+/// FCPXML role tokens are independent of display labels and the speaker's spatial mode.
+pub fn valid_role(label: &str) -> bool {
+    let (root, child) = label
+        .split_once('.')
+        .map_or((label, None), |(root, child)| (root, Some(child)));
+    matches!(root, "dialogue" | "foley" | "sfx" | "score" | "ambience")
+        && child.is_none_or(|child| {
+            !child.is_empty()
+                && child.len() <= 63
+                && child
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+        })
 }
 
-impl fmt::Display for AudioLoadError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NoCandidates => formatter.write_str("no Steam Audio library candidates provided"),
-            Self::Unavailable(details) => write!(formatter, "Steam Audio unavailable: {details}"),
+/// Apply a planar stereo impulse response to mono audio with causal, fixed-length history.
+/// `fade` is the number of samples left in a transition from `old` to `current`.
+pub fn convolve(
+    history: &mut [f32; IMPULSE_SIZE],
+    cursor: &mut usize,
+    old: &[f32; IMPULSE_SIZE],
+    current: &[f32; IMPULSE_SIZE],
+    fade: &mut usize,
+    input: &[f32],
+    interleaved: &mut [f32],
+) {
+    for (&sample, pair) in input.iter().zip(interleaved.as_chunks_mut::<2>().0) {
+        *cursor = cursor.wrapping_sub(1) & (TAPS - 1);
+        let sample = if sample.is_finite() { sample } else { 0.0 };
+        history[*cursor] = sample;
+        history[*cursor + TAPS] = sample;
+        let window = &history[*cursor..*cursor + TAPS];
+        let blend = *fade as f32 / TRANSITION as f32;
+        for (channel, dst) in pair.iter_mut().enumerate() {
+            let start = channel * TAPS;
+            let dot = |taps: &[f32; IMPULSE_SIZE]| {
+                window
+                    .iter()
+                    .zip(&taps[start..start + TAPS])
+                    .map(|(&s, &h)| s * h)
+                    .sum::<f32>()
+            };
+            let wet = dot(current);
+            *dst = if *fade == 0 {
+                wet
+            } else {
+                wet * (1.0 - blend) + dot(old) * blend
+            };
         }
+        *fade = fade.saturating_sub(1);
     }
-}
-
-impl std::error::Error for AudioLoadError {}
-
-pub struct SteamAudioRuntime {
-    library: Library,
-    loaded_name: String,
-}
-
-impl SteamAudioRuntime {
-    pub fn load_first(candidates: &[&str]) -> Result<Self, AudioLoadError> {
-        if candidates.is_empty() {
-            return Err(AudioLoadError::NoCandidates);
-        }
-        let mut errors = Vec::with_capacity(candidates.len());
-        for candidate in candidates {
-            // SAFETY: The host must supply a trusted Steam Audio binary matching the expected
-            // `libphonon` ABI; keeping the `Library` alive bounds any future symbol lifetime.
-            match unsafe { Library::new(*candidate) } {
-                Ok(library) => {
-                    return Ok(Self {
-                        library,
-                        loaded_name: (*candidate).to_owned(),
-                    });
-                }
-                Err(error) => errors.push(format!("{candidate}: {error}")),
-            }
-        }
-        Err(AudioLoadError::Unavailable(errors.join("; ")))
-    }
-
-    pub fn loaded_name(&self) -> &str {
-        &self.loaded_name
-    }
-
-    pub fn library(&self) -> &Library {
-        &self.library
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SpatialMode {
-    Hrtf,
-    Ambisonics,
-    EmbreeRayTracing,
-}
-
-/// Speaker datablock reference supplied to the future Audaspace DSP adapter.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SpatialSource {
-    pub speaker: SpeakerHandle,
-    pub mode: SpatialMode,
 }
 
 #[cfg(test)]
@@ -84,10 +65,79 @@ mod tests {
     use super::*;
 
     #[test]
-    fn no_library_candidates_do_not_succeed_silently() {
-        assert!(matches!(
-            SteamAudioRuntime::load_first(&[]),
-            Err(AudioLoadError::NoCandidates)
-        ));
+    fn stereo_delay_and_gain_survive_split_buffers_and_wrap() {
+        let mut taps = [0.0; IMPULSE_SIZE];
+        taps[0] = 0.75;
+        taps[TAPS + 2] = -0.5;
+        let mut state = [0.0; IMPULSE_SIZE];
+        let mut cursor = 1;
+        let mut output = [3.0; 8];
+        let mut fade = 0;
+        convolve(
+            &mut state,
+            &mut cursor,
+            &taps,
+            &taps,
+            &mut fade,
+            &[1.0],
+            &mut output[..2],
+        );
+        convolve(
+            &mut state,
+            &mut cursor,
+            &taps,
+            &taps,
+            &mut fade,
+            &[f32::NAN, 0.0, 0.0],
+            &mut output[2..],
+        );
+        assert_eq!(output, [0.75, 0.0, 0.0, 0.0, 0.0, -0.5, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn filter_transition_preserves_timeline_and_is_chunk_independent() {
+        let mut old = [0.0; IMPULSE_SIZE];
+        let mut current = [0.0; IMPULSE_SIZE];
+        old[0] = 1.0;
+        current[TAPS] = 1.0;
+        let mut fade = TRANSITION;
+        let mut output = [0.0; (TRANSITION + 1) * 2];
+        let mut cursor = 0;
+        let mut state = [0.0; IMPULSE_SIZE];
+        convolve(
+            &mut state,
+            &mut cursor,
+            &old,
+            &current,
+            &mut fade,
+            &[1.0; 64],
+            &mut output[..128],
+        );
+        convolve(
+            &mut state,
+            &mut cursor,
+            &old,
+            &current,
+            &mut fade,
+            &[1.0; 65],
+            &mut output[128..],
+        );
+        assert_eq!(&output[..2], &[1.0, 0.0]);
+        assert_eq!(&output[128..130], &[0.5, 0.5]);
+        assert_eq!(&output[TRANSITION * 2..], &[0.0, 1.0]);
+    }
+
+    #[test]
+    fn role_labels_are_bounded_stable_interchange_tokens() {
+        assert!(valid_role("dialogue.Boom_1"));
+        for invalid in [
+            "unassigned",
+            "dialogue.",
+            "score.cue.1",
+            "foley../file",
+            "ambience\n",
+        ] {
+            assert!(!valid_role(invalid), "{invalid}");
+        }
     }
 }

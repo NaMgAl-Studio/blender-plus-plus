@@ -23,6 +23,7 @@
 #include "RNA_define.hh"
 #include "RNA_enum_types.hh"
 #include "RNA_types.hh"
+#include "rna_alloy_audio.hh"
 #include "rna_internal.hh"
 
 #include "UI_resources.hh"
@@ -3683,6 +3684,8 @@ static void rna_def_sound(BlenderRNA *brna)
   RNA_def_struct_ui_text(
       srna, "Sound Strip", "Sequence strip defining a sound to be played over a period of time");
   RNA_def_struct_sdna(srna, "Strip");
+
+  rna_def_alloy_audio_role(srna);
 
   prop = RNA_def_property(srna, "sound", PROP_POINTER, PROP_NONE);
   RNA_def_property_flag(prop, PROP_EDITABLE);
