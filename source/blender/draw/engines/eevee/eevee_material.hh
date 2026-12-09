@@ -9,6 +9,7 @@
 #pragma once
 
 #include "DNA_material_types.h"
+#include "DNA_pointcloud_types.h"
 
 #include "DRW_render.hh"
 
@@ -40,7 +41,7 @@ class Instance;
 
 static inline bool geometry_type_has_surface(eMaterialGeometry geometry_type)
 {
-  return geometry_type < MAT_GEOM_VOLUME;
+  return geometry_type < MAT_GEOM_VOLUME || geometry_type == MAT_GEOM_GSPLAT;
 }
 
 enum eMaterialDisplacement {
@@ -102,6 +103,7 @@ static inline bool shader_uuid_is_hybrid_raster(uint64_t uuid)
 
 static_assert(MAT_PIPE_HYBRID_QUERY_SOURCE_LIT == 15);
 static_assert(MAT_GEOM_WORLD == 4);
+static_assert(MAT_GEOM_GSPLAT < (1 << 4));
 static inline bool shader_uuid_is_source_prepass(uint64_t uuid)
 {
   return (uuid & HYBRID_SOURCE_PREPASS_UUID_TAG) != 0;
@@ -244,6 +246,13 @@ static inline int to_gbuffer_bin_count(const eClosureBits closure_bits)
   return count_bits_i(closure_data_slots);
 };
 
+static inline eMaterialGeometry to_pointcloud_material_geometry(const Object *ob)
+{
+  BLI_assert(ob->type == OB_POINTCLOUD);
+  PointCloud &pointcloud = DRW_object_get_data_for_drawing<PointCloud>(*ob);
+  return pointcloud.type == PointCloudType::GSplat ? MAT_GEOM_GSPLAT : MAT_GEOM_POINTCLOUD;
+}
+
 static inline eMaterialGeometry to_material_geometry(const Object *ob)
 {
   switch (ob->type) {
@@ -252,7 +261,8 @@ static inline eMaterialGeometry to_material_geometry(const Object *ob)
     case OB_VOLUME:
       return MAT_GEOM_VOLUME;
     case OB_POINTCLOUD:
-      return MAT_GEOM_POINTCLOUD;
+      /* Special case: GSplats have their own shader under the same object type for now. */
+      return to_pointcloud_material_geometry(ob);
     default:
       return MAT_GEOM_MESH;
   }
