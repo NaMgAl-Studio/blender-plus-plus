@@ -1,6 +1,6 @@
 [package]
 name = "bpp-paint"
-description = "UDIM painting, PBR channel, projection, and baking data model"
+description = "Bounded UDIM brush rasterization and scene-linear PBR layer composition"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,10 +8,6 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 publish = false
-
-[dependencies]
-bpp-ffi.workspace = true
-wgpu.workspace = true
 
 [lints]
 workspace = true

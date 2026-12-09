@@ -29,6 +29,15 @@
  */
 #define BPP_ABI_VERSION 1
 
+typedef enum BppPaintStatus {
+  BppPaintStatus_Ok,
+  BppPaintStatus_NoChange,
+  BppPaintStatus_Geometry,
+  BppPaintStatus_Buffer,
+  BppPaintStatus_Value,
+  BppPaintStatus_Limit,
+} BppPaintStatus;
+
 typedef enum BppSyncStatus {
   BppSyncStatus_Idle,
   BppSyncStatus_ReadyReader,
@@ -82,6 +91,44 @@ typedef struct BppStats {
   uint32_t abi_version;
   uint32_t handle_size;
 } BppStats;
+
+typedef struct BppPaintLayer {
+  const float *image;
+  const float *mask;
+  float fill[4];
+  float opacity;
+  uint32_t blend;
+} BppPaintLayer;
+
+typedef struct BppPaintRect {
+  uint32_t x;
+  uint32_t y;
+  uint32_t width;
+  uint32_t height;
+} BppPaintRect;
+
+typedef struct BppPaintResult {
+  enum BppPaintStatus status;
+  struct BppPaintRect rect;
+} BppPaintResult;
+
+typedef struct BppBrushInput {
+  uint32_t tile;
+  uint32_t width;
+  uint32_t height;
+  uint32_t channel;
+  float radius;
+  float hardness;
+  float opacity;
+  float spacing;
+  float color[4];
+} BppBrushInput;
+
+typedef struct BppBrushPoint {
+  float u;
+  float v;
+  float pressure;
+} BppBrushPoint;
 
 typedef struct BppSyncOpen {
   struct BppSyncClient *client;
@@ -161,6 +208,33 @@ struct BppStats bpp_ffi_stats(void);
  * Return the crate version as a static NUL-terminated string.
  */
 const char *bpp_ffi_version(void);
+
+/**
+ * Composite straight RGBA. A null image selects the fill color; a null mask is fully opaque.
+ *
+ * # Safety
+ * `layers` contains `layer_count` aligned records. Non-null image/mask arrays contain
+ * `pixel_count` RGBA pixels. `output` is an exclusive, initialized RGBA array of the same
+ * length and cannot overlap any inputs. All buffers remain valid only for the call.
+ */
+enum BppPaintStatus bpp_ffi_paint_compose(uint32_t channel,
+                                          const struct BppPaintLayer *layers,
+                                          size_t layer_count,
+                                          float *output,
+                                          size_t pixel_count);
+
+/**
+ * Query brush damage with a null output or apply to a straight RGBA buffer for that rectangle.
+ *
+ * # Safety
+ * `points` is readable for `point_count` elements. Non-null `output` is an initialized,
+ * exclusive RGBA buffer containing `pixel_count` pixels and cannot overlap the points.
+ */
+struct BppPaintResult bpp_ffi_paint_stroke(struct BppBrushInput input,
+                                           const struct BppBrushPoint *points,
+                                           size_t point_count,
+                                           float *output,
+                                           size_t pixel_count);
 
 /**
  * Start a worker without performing I/O on the calling thread. An empty path uses Dori's socket.

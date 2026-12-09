@@ -525,6 +525,7 @@ name = "bpp-ffi"
 version = "0.1.0"
 dependencies = [
  "bpp-bridge",
+ "bpp-paint",
  "cxx",
  "cxx-build",
  "serde_json",
@@ -559,10 +560,6 @@ dependencies = [
 [[package]]
 name = "bpp-paint"
 version = "0.1.0"
-dependencies = [
- "bpp-ffi",
- "wgpu",
-]
 
 [[package]]
 name = "bpp-theme"

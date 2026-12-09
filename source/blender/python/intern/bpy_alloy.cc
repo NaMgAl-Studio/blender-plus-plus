@@ -76,7 +76,7 @@ static void invalidate_file(Main *, PointerRNA **, int, void *)
   }
 }
 
-static bool check_main()
+bool bpy_alloy_check_main()
 {
   if (!BLI_thread_is_main() || !G_MAIN) {
     PyErr_SetString(PyExc_RuntimeError, "Alloy datablock operations require Blender's main thread");
@@ -87,7 +87,7 @@ static bool check_main()
 
 static PyObject *snapshot(PyObject * /*self*/, PyObject *value)
 {
-  if (!check_main()) {
+  if (!bpy_alloy_check_main()) {
     return nullptr;
   }
   const PointerRNA *ptr = pyrna_struct_as_ptr(value, RNA_ID);
@@ -135,7 +135,7 @@ static bool as_uint32(PyObject *obj, uint32_t &result)
 
 static PyObject *validate_snapshot(PyObject * /*self*/, PyObject *args)
 {
-  if (!check_main()) {
+  if (!bpy_alloy_check_main()) {
     return nullptr;
   }
   BppHandle handle{};
@@ -222,7 +222,7 @@ static void sync_free(PyObject *capsule)
 
 static SyncHandle *sync_handle(PyObject *capsule)
 {
-  if (!check_main()) {
+  if (!bpy_alloy_check_main()) {
     return nullptr;
   }
   return static_cast<SyncHandle *>(PyCapsule_GetPointer(capsule, sync_capsule));
@@ -273,7 +273,7 @@ static PyObject *sync_error(BppSyncStatus status)
 
 static PyObject *sync_open(PyObject * /*self*/, PyObject *args)
 {
-  if (!check_main()) {
+  if (!bpy_alloy_check_main()) {
     return nullptr;
   }
   const char *project, *session, *path = "";
@@ -418,7 +418,7 @@ PyObject *BPyInit__alloy()
     return nullptr;
   }
   static bool callbacks_registered = false;
-  if (!callbacks_registered && check_main()) {
+  if (!callbacks_registered && bpy_alloy_check_main()) {
     static bCallbackFuncStore file_invalidator{};
     file_invalidator.func = invalidate_file;
     BKE_callback_add(&file_invalidator, BKE_CB_EVT_LOAD_PRE);
@@ -434,7 +434,11 @@ PyObject *BPyInit__alloy()
   static PyModuleDef module = {
       PyModuleDef_HEAD_INIT, "_alloy", "Internal Alloy studio ABI.", -1, alloy_methods,
   };
-  return PyModule_Create(&module);
+  PyObject *result = PyModule_Create(&module);
+  if (result && PyModule_AddFunctions(result, bpy_alloy_paint_methods()) < 0) {
+    Py_CLEAR(result);
+  }
+  return result;
 }
 
 }  // namespace blender

@@ -520,6 +520,10 @@ if(WITH_ALLOY_STUDIO)
     script_alloy_bridge
     --python ${CMAKE_CURRENT_LIST_DIR}/alloy_bridge.py
   )
+  add_blender_test(
+    script_alloy_paint
+    --python ${CMAKE_CURRENT_LIST_DIR}/alloy_paint.py
+  )
 endif()
 
 if(WITH_GPU_BACKEND_TESTS)
