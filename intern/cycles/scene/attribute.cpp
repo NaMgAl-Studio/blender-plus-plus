@@ -23,10 +23,10 @@ Attribute::Attribute(ustring name,
                      AttributePrimitive prim)
     : name(name), std(ATTR_STD_NONE), type(type), element(element), flags(0), modified(true)
 {
-  /* string and matrix not supported! */
+  /* String is not supported! */
   assert(type == TypeFloat || type == TypeColor || type == TypePoint || type == TypeVector ||
          type == TypeNormal || type == TypeMatrix || type == TypeFloat2 || type == TypeFloat4 ||
-         type == TypeRGBA);
+         type == TypeRGBA || type == TypeQuaternion || type == TypePackedSphericalHarmonicsRest);
 
   if (element & ATTR_ELEMENT_VOXEL) {
     auto *data = GuardedAllocator<ImageHandle>().allocate(1);
@@ -349,6 +349,12 @@ size_t Attribute::data_sizeof() const
   if (type == TypeRGBA) {
     return sizeof(float4);
   }
+  if (type == TypeQuaternion) {
+    return sizeof(Quaternion);
+  }
+  if (type == TypePackedSphericalHarmonicsRest) {
+    return sizeof(PackedSphericalHarmonicsRest);
+  }
   return sizeof(packed_float3);
 }
 
@@ -447,6 +453,11 @@ bool Attribute::same_storage(const TypeDesc a, const TypeDesc b)
 
 void Attribute::zero_data(void *dst)
 {
+  if (type == TypePackedSphericalHarmonicsRest) {
+    spherical_harmonics_rest_fill_zero(*static_cast<PackedSphericalHarmonicsRest *>(dst));
+    return;
+  }
+
   memset(dst, 0, data_sizeof());
 }
 
@@ -520,6 +531,16 @@ const char *Attribute::standard_name(AttributeStandard std)
       return "random_per_island";
     case ATTR_STD_SHADOW_TRANSPARENCY:
       return "shadow_transparency";
+    case ATTR_STD_GSPLAT_RADIANCE_BASE:
+      return "radiance:base";
+    case ATTR_STD_GSPLAT_RADIANCE_SPHERICAL_HARMONICS_REST:
+      return "radiance:sh";
+    case ATTR_STD_GSPLAT_RADIANCE:
+      return "radiance";
+    case ATTR_STD_GSPLAT_SCALE:
+      return "scale";
+    case ATTR_STD_GSPLAT_ROTATION:
+      return "rotation";
     case ATTR_STD_NOT_FOUND:
     case ATTR_STD_NONE:
     case ATTR_STD_NUM:
@@ -562,6 +583,14 @@ AttrKernelDataType Attribute::kernel_type(const Attribute &attr)
 
   if (attr.type == TypeFloat4 || attr.type == TypeRGBA || attr.type == TypeMatrix) {
     return AttrKernelDataType::FLOAT4;
+  }
+
+  if (attr.type == TypeQuaternion) {
+    return AttrKernelDataType::QUATERNION;
+  }
+
+  if (attr.type == TypePackedSphericalHarmonicsRest) {
+    return AttrKernelDataType::SPHERICAL_HARMONICS_REST;
   }
 
   return AttrKernelDataType::FLOAT3;
@@ -748,6 +777,16 @@ static TypeDesc find_type_from_geometry_std(Geometry *geometry, AttributeStandar
         return TypeFloat;
       case ATTR_STD_GENERATED_TRANSFORM:
         return TypeMatrix;
+      case ATTR_STD_GSPLAT_RADIANCE_BASE:
+        return TypeFloat4;
+      case ATTR_STD_GSPLAT_RADIANCE_SPHERICAL_HARMONICS_REST:
+        return TypePackedSphericalHarmonicsRest;
+      case ATTR_STD_GSPLAT_RADIANCE:
+        return TypeRGBA;
+      case ATTR_STD_GSPLAT_SCALE:
+        return TypeVector;
+      case ATTR_STD_GSPLAT_ROTATION:
+        return TypeQuaternion;
       default:
         assert(0);
         break;
@@ -867,6 +906,11 @@ static AttributeElement find_element_from_geometry_std(Geometry *geometry, Attri
       case ATTR_STD_GENERATED:
         return ATTR_ELEMENT_VERTEX;
       case ATTR_STD_POINT_RANDOM:
+      case ATTR_STD_GSPLAT_RADIANCE_BASE:
+      case ATTR_STD_GSPLAT_RADIANCE_SPHERICAL_HARMONICS_REST:
+      case ATTR_STD_GSPLAT_RADIANCE:
+      case ATTR_STD_GSPLAT_SCALE:
+      case ATTR_STD_GSPLAT_ROTATION:
         return ATTR_ELEMENT_VERTEX;
       case ATTR_STD_GENERATED_TRANSFORM:
         return ATTR_ELEMENT_MESH;
@@ -1037,10 +1081,12 @@ void AttributeSet::remove(AttributeStandard std)
 
 Attribute *AttributeSet::find(AttributeRequest &req)
 {
-  if (req.std == ATTR_STD_NONE) {
-    return find(req.name);
+  if (req.std != ATTR_STD_NONE) {
+    if (Attribute *attr = find(req.std)) {
+      return attr;
+    }
   }
-  return find(req.std);
+  return req.name.empty() ? nullptr : find(req.name);
 }
 
 void AttributeSet::remove(Attribute *attribute)
@@ -1126,12 +1172,12 @@ void AttributeSet::clear_modified()
 void AttributeSet::tag_modified(const Attribute &attr)
 {
   const AttrKernelDataType kernel_type = Attribute::kernel_type(attr);
-  modified_flag |= (1u << kernel_type);
+  modified_flag |= (1u << uint(kernel_type));
 }
 
-bool AttributeSet::modified(AttrKernelDataType kernel_type) const
+bool AttributeSet::modified(const AttrKernelDataType kernel_type) const
 {
-  return (modified_flag & (1u << kernel_type)) != 0;
+  return (modified_flag & (1u << uint(kernel_type))) != 0;
 }
 
 /* AttributeRequest */
@@ -1149,8 +1195,21 @@ AttributeRequest::AttributeRequest(ustring name_)
 
 AttributeRequest::AttributeRequest(AttributeStandard std_)
 {
-  name = ustring();
   std = std_;
+
+  /* Keep the original names available for custom attributes that share a splat standard name.
+   * In particular, a stored "radiance" must be packed before the kernel tries its fallback. */
+  switch (std) {
+    case ATTR_STD_GSPLAT_RADIANCE_BASE:
+    case ATTR_STD_GSPLAT_RADIANCE_SPHERICAL_HARMONICS_REST:
+    case ATTR_STD_GSPLAT_RADIANCE:
+    case ATTR_STD_GSPLAT_ROTATION:
+    case ATTR_STD_GSPLAT_SCALE:
+      name = ustring(Attribute::standard_name(std));
+      break;
+    default:
+      break;
+  }
 
   type = TypeFloat;
   desc.element = ATTR_ELEMENT_NONE;
@@ -1190,7 +1249,7 @@ bool AttributeRequestSet::modified(const AttributeRequestSet &other) const
 void AttributeRequestSet::add(ustring name)
 {
   for (const AttributeRequest &req : requests) {
-    if (req.name == name) {
+    if (req.std == ATTR_STD_NONE && req.name == name) {
       return;
     }
   }

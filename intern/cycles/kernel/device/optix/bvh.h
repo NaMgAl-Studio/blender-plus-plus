@@ -65,7 +65,7 @@ ccl_device_forceinline Intersection get_intersection()
     isect.type = kernel_data_fetch(objects, isect.object).primitive_type;
   }
 #ifdef __HAIR__
-  else if ((optixGetHitKind() & (~PRIMITIVE_MOTION)) != PRIMITIVE_POINT) {
+  else if (kernel_data_fetch(objects, isect.object).primitive_type & PRIMITIVE_CURVE) {
     /* Curve. */
     isect.u = __uint_as_float(optixGetAttribute_0());
     isect.v = __uint_as_float(optixGetAttribute_1());
@@ -76,7 +76,7 @@ ccl_device_forceinline Intersection get_intersection()
   }
 #endif
   else {
-    /* Point. */
+    /* Point or Gaussian splat. */
     isect.u = 0.0f;
     isect.v = 0.0f;
     isect.type = kernel_data_fetch(objects, isect.object).primitive_type;
@@ -239,7 +239,7 @@ extern "C" __global__ void __anyhit__kernel_optix_visibility_test()
     /* Triangle. */
   }
 #ifdef __HAIR__
-  else if ((optixGetHitKind() & (~PRIMITIVE_MOTION)) != PRIMITIVE_POINT) {
+  else if (kernel_data_fetch(objects, object).primitive_type & PRIMITIVE_CURVE) {
     /* Curve. */
     prim = kernel_data_fetch(curve_segments, prim).prim;
   }
@@ -284,7 +284,7 @@ extern "C" __global__ void __closesthit__kernel_optix_hit()
     optixSetPayload_3(prim);
     optixSetPayload_5(kernel_data_fetch(objects, object).primitive_type);
   }
-  else if ((optixGetHitKind() & (~PRIMITIVE_MOTION)) != PRIMITIVE_POINT) {
+  else if (kernel_data_fetch(objects, object).primitive_type & PRIMITIVE_CURVE) {
     const KernelCurveSegment segment = kernel_data_fetch(curve_segments, prim);
     optixSetPayload_1(optixGetAttribute_0()); /* Same as 'optixGetCurveParameter()' */
     optixSetPayload_2(optixGetAttribute_1());
@@ -328,9 +328,10 @@ ccl_device_inline void optix_intersection_curve(const int prim, const int type)
 
   if (curve_intersect(nullptr, &isect, ray_P, ray_D, ray_tmin, isect.t, object, prim, time, type))
   {
-    static_assert(PRIMITIVE_ALL < 128, "Values >= 128 are reserved for OptiX internal use");
+    constexpr unsigned int shape_mask = PRIMITIVE_ALL & ~PRIMITIVE_MOTION;
+    static_assert(shape_mask < 128, "Values >= 128 are reserved for OptiX internal use");
     optixReportIntersection(isect.t,
-                            type & PRIMITIVE_ALL,
+                            type & shape_mask,
                             __float_as_int(isect.u),  /* Attribute_0 */
                             __float_as_int(isect.v)); /* Attribute_1 */
   }
@@ -375,10 +376,12 @@ extern "C" __global__ void __intersection__point()
   Intersection isect;
   isect.t = optixGetRayTmax();
 
-  if (point_intersect(nullptr, &isect, ray_P, ray_D, ray_tmin, isect.t, object, prim, time, type))
+  if (point_or_gsplat_intersect(
+          nullptr, &isect, ray_P, ray_D, ray_tmin, isect.t, object, prim, time, type))
   {
-    static_assert(PRIMITIVE_ALL < 128, "Values >= 128 are reserved for OptiX internal use");
-    optixReportIntersection(isect.t, type & PRIMITIVE_ALL);
+    constexpr unsigned int shape_mask = PRIMITIVE_ALL & ~PRIMITIVE_MOTION;
+    static_assert(shape_mask < 128, "Values >= 128 are reserved for OptiX internal use");
+    optixReportIntersection(isect.t, type & shape_mask);
   }
 }
 #endif
