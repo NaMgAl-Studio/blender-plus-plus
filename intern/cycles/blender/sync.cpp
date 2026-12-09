@@ -42,6 +42,9 @@
 #include "util/hash.h"
 #include "util/log.h"
 
+#include <cstdlib>
+#include <string_view>
+
 CCL_NAMESPACE_BEGIN
 
 static const char *cryptomatte_prefix = "Crypto";
@@ -571,6 +574,18 @@ void BlenderSync::sync_integrator(blender::ViewLayer &b_view_layer,
   }
 
   integrator->set_use_denoise(denoise_params.use);
+
+#if defined(__linux__) && defined(WITH_HIP) && defined(WITH_OPENIMAGEDENOISE)
+  static const bool temporal_requested = [] {
+    const char *value = std::getenv("ALLOY_TEMPORAL_OIDN");
+    return value && std::string_view(value) == "1";
+  }();
+  constexpr DenoiserPassMask guides = DENOISER_PASS_ALBEDO | DENOISER_PASS_NORMAL;
+  integrator->set_denoiser_temporal_prefilter(
+      temporal_requested && !background && denoise_params.use && denoise_params.use_gpu &&
+      denoise_params.type == DENOISER_OPENIMAGEDENOISE &&
+      (denoise_params.passes & guides) == guides && scene->device->info.type == DEVICE_HIP);
+#endif
 
   /* Only update denoiser parameters if the denoiser is actually used. This allows to tweak
    * denoiser parameters before enabling it without render resetting on every change. The downside

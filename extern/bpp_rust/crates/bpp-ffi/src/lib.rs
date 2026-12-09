@@ -40,6 +40,7 @@ pub mod handle;
 pub mod material;
 pub mod paint;
 pub mod sync;
+pub mod upscale;
 pub mod vse;
 
 pub use abi::{

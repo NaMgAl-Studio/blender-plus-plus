@@ -556,6 +556,7 @@ endif()
 
 option(WITH_ALLOY_UPDATER "Build the Alloy release update helper" OFF)
 option(WITH_ALLOY_STUDIO "Link the Alloy Rust studio modules into Blender" OFF)
+set(ALLOY_FSR_API_DIR "" CACHE PATH "Pinned fsr4-vk third_party/fidelityfx-api directory")
 
 option(WITH_PYTHON_INSTALL "Copy system Python into the Blender install directory" ON)
 
@@ -950,6 +951,16 @@ if(NOT APPLE)
 else()
   option(WITH_VULKAN_BACKEND "Enable Vulkan as graphics backend (development option)" OFF)
   mark_as_advanced(WITH_VULKAN_BACKEND)
+endif()
+
+if(ALLOY_FSR_API_DIR)
+  if(NOT WITH_ALLOY_STUDIO OR NOT WITH_VULKAN_BACKEND)
+    message(FATAL_ERROR "ALLOY_FSR_API_DIR requires Alloy Studio and the Vulkan backend")
+  endif()
+  if(NOT EXISTS "${ALLOY_FSR_API_DIR}/api/include/ffx_api.h" OR
+     NOT EXISTS "${ALLOY_FSR_API_DIR}/upscalers/include/ffx_upscale.h")
+    message(FATAL_ERROR "ALLOY_FSR_API_DIR must point to the pinned FidelityFX API headers")
+  endif()
 endif()
 
 # Metal

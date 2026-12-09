@@ -412,6 +412,7 @@ void Scene::device_update(Device *device_, Progress &progress)
     camera->update_interactive_motion();
     object_manager->update_interactive_motion(this);
     geometry_manager->update_interactive_motion(this);
+    ++interactive_motion_epoch;
   }
 
   if (print_stats) {
@@ -432,8 +433,9 @@ Scene::MotionType Scene::need_motion() const
     return MOTION_BLUR;
   }
   const bool denoiser_motion = integrator->get_use_denoise() &&
-                               (integrator->get_denoiser_passes() &
-                                (DENOISER_PASS_MOTION | DENOISER_PASS_BACKWARD_MOTION)) != 0;
+                               (integrator->get_denoiser_temporal_prefilter() ||
+                                (integrator->get_denoiser_passes() &
+                                 (DENOISER_PASS_MOTION | DENOISER_PASS_BACKWARD_MOTION)));
   if (denoiser_motion || (Pass::contains(passes, PASS_MOTION) ||
                           Pass::contains(passes, PASS_DENOISING_BACKWARD_MOTION)))
   {

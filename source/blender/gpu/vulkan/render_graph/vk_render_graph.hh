@@ -76,6 +76,15 @@ class VKRenderGraph : public NonCopyable {
   /** Storage for large node datas to improve CPU cache pre-loading. */
   VKRenderGraphStorage storage_;
 
+ public:
+  struct ExternalWork {
+    std::shared_ptr<void> owner;
+    std::shared_ptr<std::atomic<uint64_t>> timeline;
+  };
+
+ private:
+  Vector<ExternalWork> external_work_;
+
   /**
    * Not owning pointer to device resources.
    *
@@ -198,6 +207,14 @@ class VKRenderGraph : public NonCopyable {
   ADD_NODE(VKUpdateMipmapsNode)
   ADD_NODE(VKSynchronizationNode)
 #undef ADD_NODE
+
+  NodeHandle add_node(const VKDispatchExternalCreateInfo &create_info);
+
+  Span<ExternalWork> external_work() const
+  {
+    return external_work_;
+  }
+  void clear_external_work();
 
   /**
    * Get the reference to the node data for a VKCopyBufferNode.

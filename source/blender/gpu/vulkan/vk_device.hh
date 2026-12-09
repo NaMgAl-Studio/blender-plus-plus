@@ -342,6 +342,11 @@ class VKDevice : public NonCopyable {
     return vk_queue_family_;
   }
 
+  std::mutex &queue_mutex_get() const
+  {
+    return *queue_mutex_;
+  }
+
   inline VmaAllocator mem_allocator_get() const
   {
     return mem_allocator_;

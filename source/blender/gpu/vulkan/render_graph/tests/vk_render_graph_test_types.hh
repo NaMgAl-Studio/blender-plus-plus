@@ -179,6 +179,14 @@ class CommandBufferLog : public VKCommandBufferInterface {
     log_.append(ss.str());
   }
 
+  void execute_secondary(VkCommandBuffer command_buffer) override
+  {
+    EXPECT_TRUE(is_recording_);
+    std::ostringstream entry;
+    entry << "execute_secondary(" << command_buffer << ")";
+    log_.append(entry.str());
+  }
+
   void update_buffer(VkBuffer dst_buffer,
                      VkDeviceSize dst_offset,
                      VkDeviceSize data_size,

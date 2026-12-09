@@ -153,6 +153,41 @@ bool HIPDeviceQueue::synchronize()
   return !(hip_device_->have_error());
 }
 
+#  ifdef __linux__
+bool HIPDeviceQueue::temporal_oidn_available() const
+{
+  return !temporal_oidn_disabled_ && hip_device_->kernels.temporal_oidn.function != nullptr;
+}
+
+bool HIPDeviceQueue::enqueue_temporal_oidn(const int work_size, const DeviceKernelArguments &args)
+{
+  if (hip_device_->have_error() || !temporal_oidn_available()) {
+    return false;
+  }
+  const HIPContextScope scope(hip_device_);
+  const HIPDeviceKernel &kernel = hip_device_->kernels.temporal_oidn;
+  const int threads = kernel.num_threads_per_block;
+  const hipError_t result = hipModuleLaunchKernel(kernel.function,
+                                                  divide_up(work_size, threads),
+                                                  1,
+                                                  1,
+                                                  threads,
+                                                  1,
+                                                  1,
+                                                  0,
+                                                  hip_stream_,
+                                                  const_cast<void **>(args.values),
+                                                  nullptr);
+  if (result != hipSuccess) {
+    temporal_oidn_disabled_ = true;
+    LOG_WARNING << "Temporal-OIDN HIP launch failed: " << hipGetErrorString(result)
+                << "; using native OIDN.";
+    return false;
+  }
+  return true;
+}
+#  endif
+
 void HIPDeviceQueue::zero_to_device(device_memory &mem)
 {
   assert(mem.type != MEM_IMAGE_TEXTURE);

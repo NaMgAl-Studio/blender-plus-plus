@@ -94,6 +94,11 @@ if(WITH_VULKAN_BACKEND)
   )
 
   add_definitions(-DWITH_VULKAN_BACKEND)
+  if(ALLOY_FSR_API_DIR)
+    set_source_files_properties(intern/GHOST_ContextVK.cc PROPERTIES
+      COMPILE_DEFINITIONS WITH_ALLOY_FSR4
+    )
+  endif()
 endif()
 
 if(WITH_GHOST_DEBUG)

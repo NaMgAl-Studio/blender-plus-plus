@@ -591,6 +591,10 @@ void Film::update_passes(Scene *scene)
     if (denoiser_passes & DENOISER_PASS_BACKWARD_MOTION) {
       add_auto_pass(scene, PASS_DENOISING_BACKWARD_MOTION);
     }
+    if (integrator->get_denoiser_temporal_prefilter()) {
+      add_auto_pass(scene, PASS_DEPTH);
+      add_auto_pass(scene, PASS_MOTION);
+    }
   }
 
   /* Create passes for shadow catcher. */

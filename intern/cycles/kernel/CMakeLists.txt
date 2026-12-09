@@ -178,6 +178,7 @@ set(SRC_KERNEL_FILM_HEADERS
   film/cryptomatte_passes.h
   film/light_passes.h
   film/read.h
+  film/temporal_oidn.h
   film/write.h
 )
 

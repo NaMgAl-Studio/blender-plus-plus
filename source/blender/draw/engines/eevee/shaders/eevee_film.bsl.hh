@@ -1147,6 +1147,54 @@ void accumulate_comp([[resource_table]] Film &film,
   film.process_render_sample(texel_film, out_color, out_depth);
 }
 
+struct FsrPrepare {
+  [[sampler(0)]] sampler2DDepth depth_tx;
+  [[sampler(1)]] sampler2D vector_tx;
+  [[sampler(2)]] sampler2D color_tx;
+  [[image(0, write, SFLOAT_32)]] image2D out_depth_img;
+  [[image(1, write, SFLOAT_16_16)]] image2D out_motion_img;
+  [[image(2, write, UNORM_8)]] image2D out_reactive_img;
+};
+
+[[compute, local_size(FILM_GROUP_SIZE, FILM_GROUP_SIZE)]]
+void fsr_prepare([[resource_table]] FsrPrepare &srt,
+                 [[resource_table]] const CameraVelocity &camera,
+                 [[resource_table]] const draw::View &views,
+                 [[global_invocation_id]] const uint3 global_id)
+{
+  int2 texel = int2(global_id.xy);
+  if (any(greaterThanEqual(texel, imageSize(srt.out_depth_img)))) {
+    return;
+  }
+  float depth = texelFetch(srt.depth_tx, texel, 0).x;
+  float2 uv = (float2(texel) + 0.5f) / float2(textureSize(srt.vector_tx, 0).xy);
+  float4 packed_motion = texelFetch(srt.vector_tx, texel, 0);
+  float2 motion = camera.resolve(views, packed_motion, uv, reverse_z::read(depth)).xy;
+  if (any(isnan(motion)) || any(isinf(motion))) {
+    motion = float2(0.0f);
+  }
+  float transmittance = saturate(texelFetch(srt.color_tx, texel, 0).a);
+  imageStoreFast(srt.out_depth_img, texel, float4(depth));
+  imageStoreFast(srt.out_motion_img, texel, float4(motion, 0.0f, 0.0f));
+  imageStoreFast(srt.out_reactive_img, texel, float4(transmittance));
+}
+
+struct FsrDisplay {
+  [[sampler(0)]] sampler2D output_tx;
+  [[sampler(1)]] sampler2D input_depth_tx;
+};
+
+[[fragment]]
+void fsr_display([[resource_table]] const FsrDisplay &srt,
+                 [[out]] FilmFragOut &frag_out,
+                 [[frag_coord]] const float4 frag_co,
+                 [[frag_depth(any)]] float out_depth)
+{
+  int2 texel = int2(frag_co.xy);
+  frag_out.color = float4(texelFetch(srt.output_tx, texel, 0).rgb, 1.0f);
+  out_depth = display_depth_amend(reverse_z::read(texelFetch(srt.input_depth_tx, texel / 2, 0).x));
+}
+
 /* The combined pass is stored into its own 2D texture with a format of
  * SFLOAT_16_16_16_16. */
 struct ConvertCombined {
@@ -1224,6 +1272,8 @@ template void pass_convert<ConvertCryptomatte, true>(ConvertCryptomatte &, const
 }  // namespace eevee::film
 
 PipelineCompute eevee_film_comp(eevee::film::accumulate_comp);
+PipelineCompute eevee_film_fsr_prepare(eevee::film::fsr_prepare);
+PipelineGraphic eevee_film_fsr_display(eevee::film::fullscreen_vert, eevee::film::fsr_display);
 PipelineGraphic eevee_film_frag(eevee::film::fullscreen_vert,
                                 eevee::film::accumulate_or_display_frag);
 PipelineGraphic eevee_film_copy_frag(eevee::film::fullscreen_vert, eevee::film::display_frag);

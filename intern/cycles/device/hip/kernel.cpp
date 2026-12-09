@@ -8,6 +8,11 @@
 #  include "device/hip/device_impl.h"
 #  include "device/hip/kernel.h"
 
+#  ifdef __linux__
+#    include <cstdlib>
+#    include <string_view>
+#  endif
+
 CCL_NAMESPACE_BEGIN
 
 bool HIPDeviceKernels::load_kernel(HIPDevice *device,
@@ -50,6 +55,25 @@ void HIPDeviceKernels::load_all(HIPDevice *device, hipModule_t hip_module)
   for (int i = 0; i < (int)DEVICE_KERNEL_NUM; i++) {
     load_kernel(device, hip_module, DeviceKernel(i));
   }
+#  ifdef __linux__
+  const char *temporal = std::getenv("ALLOY_TEMPORAL_OIDN");
+  if (temporal && std::string_view(temporal) == "1") {
+    temporal_oidn = {};
+    hipFunction_t function = nullptr;
+    if (hipModuleGetFunction(&function, hip_module, "kernel_gpu_filter_temporal_oidn") ==
+            hipSuccess &&
+        hipModuleOccupancyMaxPotentialBlockSize(
+            &temporal_oidn.min_blocks, &temporal_oidn.num_threads_per_block, function, 0, 0) ==
+            hipSuccess &&
+        temporal_oidn.num_threads_per_block > 0)
+    {
+      temporal_oidn.function = function;
+    }
+    else {
+      LOG_WARNING << "HIP kernel does not provide Temporal-OIDN; using native OIDN.";
+    }
+  }
+#  endif
 }
 
 void HIPDeviceKernels::load_raytrace(HIPDevice *device, hipModule_t hip_module)

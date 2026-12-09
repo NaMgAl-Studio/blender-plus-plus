@@ -565,6 +565,7 @@ void Instance::render_sample()
     DRW_submission_start();
 
     sampling.step();
+    film.begin_sample();
     film.update_sample_table();
     uniform_data.push_update();
 

@@ -336,7 +336,25 @@ RenderWork Session::run_update_for_next_iteration()
 
   /* Update denoiser settings. */
   {
-    const DenoiseParams denoise_params = scene->integrator->get_denoise_params();
+    DenoiseParams denoise_params = scene->integrator->get_denoise_params();
+    if (denoise_params.temporal_prefilter) {
+      denoise_params.temporal_prefilter = !params.background && denoise_device() == device.get() &&
+                                          scene->need_motion() == Scene::MOTION_PASS_INTERACTIVE &&
+                                          scene->camera->get_camera_type() == CAMERA_PERSPECTIVE &&
+                                          scene->camera->get_aperturesize() == 0.0f &&
+                                          !scene->has_volume();
+      if (!denoise_params.temporal_prefilter || reset_scene ||
+          (reset_buffers && !buffer_params_.temporal_navigation_reset))
+      {
+        ++temporal_history_epoch_;
+      }
+      if (reset_buffers || reset_scene) {
+        ++temporal_view_epoch_;
+      }
+      denoise_params.temporal_history_epoch = temporal_history_epoch_;
+      denoise_params.temporal_motion_epoch = scene->interactive_motion_epoch;
+      denoise_params.temporal_view_epoch = temporal_view_epoch_;
+    }
     path_trace_->set_denoiser_params(denoise_params);
   }
 

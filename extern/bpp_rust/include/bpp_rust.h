@@ -39,6 +39,16 @@
 
 #define BPP_MATERIAL_ERROR_BYTES 512
 
+#define BPP_FSR_ERROR_BYTES 512
+
+#define BPP_FSR_CREATE 0
+
+#define BPP_FSR_DESTROY 1
+
+#define BPP_FSR_QUERY 2
+
+#define BPP_FSR_DISPATCH 3
+
 #define BPP_VSE_ERROR_BYTES 512
 
 typedef enum BppPaintStatus {
@@ -64,6 +74,8 @@ typedef enum BppSyncStatus {
 } BppSyncStatus;
 
 typedef struct BppAudioSdk BppAudioSdk;
+
+typedef struct BppFsrProvider BppFsrProvider;
 
 typedef struct BppMaterialCooker BppMaterialCooker;
 
@@ -431,6 +443,27 @@ struct BppSyncEvent bpp_ffi_sync_poll(struct BppSyncClient *client);
  * readable for this call; the worker never borrows the caller's memory.
  */
 enum BppSyncStatus bpp_ffi_sync_send(struct BppSyncClient *client, struct BppBytes message);
+
+/**
+ * # Safety
+ * `path` names an explicitly trusted local provider, with `len` readable UTF-8 bytes.
+ * `error`, if non-null, is disjoint and writable for BPP_FSR_ERROR_BYTES.
+ */
+struct BppFsrProvider *bpp_ffi_fsr_open(struct BppBytes path, char *error);
+
+/**
+ * # Safety
+ * `provider`, if non-null, is a live provider handle. Use the address only with the
+ * corresponding FidelityFX signature and before closing the handle.
+ */
+const void *bpp_ffi_fsr_entry(const struct BppFsrProvider *provider, size_t entry);
+
+/**
+ * # Safety
+ * `provider` must have been returned from `bpp_ffi_fsr_open`, or be null.
+ * Release the provider's contexts before consuming the handle.
+ */
+void bpp_ffi_fsr_close(struct BppFsrProvider *provider);
 
 /**
  * Translate XML to a bounded native edit plan (mode 0) or turn an edit plan into XML (mode 1).

@@ -242,6 +242,8 @@ class Session {
 
   TileManager tile_manager_;
   BufferParams buffer_params_;
+  uint64_t temporal_history_epoch_ = 0;
+  uint64_t temporal_view_epoch_ = 0;
 
   /* Manages when image cache eviction happens. */
   CacheEvictionManager eviction_manager_;

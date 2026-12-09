@@ -19,6 +19,25 @@ namespace blender::gpu::render_graph {
 
 VKRenderGraph::VKRenderGraph(VKResourceStateTracker &resources) : resources_(resources) {}
 
+NodeHandle VKRenderGraph::add_node(const VKDispatchExternalCreateInfo &create_info)
+{
+  BLI_assert(create_info.owner && create_info.timeline);
+  /* Reserve the slot while the graph is open, before it has a submission value. */
+  create_info.timeline->store(UINT64_MAX);
+  external_work_.append({create_info.owner, create_info.timeline});
+  return add_node<VKDispatchExternalNode>(create_info);
+}
+
+void VKRenderGraph::clear_external_work()
+{
+  for (const ExternalWork &work : external_work_) {
+    if (work.timeline->load() == UINT64_MAX) {
+      work.timeline->store(0);
+    }
+  }
+  external_work_.clear();
+}
+
 void VKRenderGraph::reset()
 {
 #if 0
@@ -31,6 +50,7 @@ void VKRenderGraph::reset()
   }
   nodes_.clear();
   storage_.reset();
+  clear_external_work();
 
   debug_.node_group_map.clear();
   debug_.used_groups.clear();

@@ -91,6 +91,7 @@ struct VKRenderGraphNode {
     VKClearDepthStencilImageNode::Data clear_depth_stencil_image;
     VKCopyBufferNode::Data copy_buffer;
     VKDispatchNode::Data dispatch;
+    VKDispatchExternalNode::Data dispatch_external;
     VKDispatchIndirectNode::Data dispatch_indirect;
     VKEndQueryNode::Data end_query;
     VKEndRenderingNode::Data end_rendering;
@@ -187,6 +188,8 @@ struct VKRenderGraphNode {
         return VKBlitImageNode::pipeline_stage;
       case VKNodeType::DISPATCH:
         return VKDispatchNode::pipeline_stage;
+      case VKNodeType::DISPATCH_EXTERNAL:
+        return VKDispatchExternalNode::pipeline_stage;
       case VKNodeType::DISPATCH_INDIRECT:
         return VKDispatchIndirectNode::pipeline_stage;
       case VKNodeType::DRAW:
@@ -265,6 +268,7 @@ struct VKRenderGraphNode {
         BUILD_COMMANDS(VKNodeType::SYNCHRONIZATION, VKSynchronizationNode, synchronization)
         BUILD_COMMANDS(VKNodeType::UPDATE_MIPMAPS, VKUpdateMipmapsNode, update_mipmaps)
         BUILD_COMMANDS(VKNodeType::DISPATCH, VKDispatchNode, dispatch)
+        BUILD_COMMANDS(VKNodeType::DISPATCH_EXTERNAL, VKDispatchExternalNode, dispatch_external)
         BUILD_COMMANDS(VKNodeType::DISPATCH_INDIRECT, VKDispatchIndirectNode, dispatch_indirect)
         BUILD_COMMANDS_STORAGE(VKNodeType::DRAW, VKDrawNode, draw)
         BUILD_COMMANDS_STORAGE(VKNodeType::DRAW_INDEXED, VKDrawIndexedNode, draw_indexed)
@@ -311,6 +315,7 @@ struct VKRenderGraphNode {
       case VKNodeType::SYNCHRONIZATION:
       case VKNodeType::UPDATE_MIPMAPS:
       case VKNodeType::DISPATCH:
+      case VKNodeType::DISPATCH_EXTERNAL:
       case VKNodeType::DISPATCH_INDIRECT:
       case VKNodeType::DRAW:
       case VKNodeType::DRAW_INDEXED:

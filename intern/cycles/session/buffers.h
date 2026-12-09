@@ -99,6 +99,7 @@ class BufferParams : public Node {
   float exposure = 1.0f;
   bool use_approximate_shadow_catcher = false;
   bool use_transparent_background = false;
+  bool temporal_navigation_reset = false;
 
   BufferParams();
 
