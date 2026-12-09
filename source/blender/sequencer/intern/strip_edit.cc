@@ -424,6 +424,31 @@ static bool seq_edit_split_operation_permitted_check(const Scene *scene,
   return true;
 }
 
+static VectorSet<Strip *> split_strip_chain(ListBaseT<Strip> *seqbase,
+                                          Strip *strip,
+                                          const bool ignore_connections)
+{
+  VectorSet<Strip *> strips;
+  strips.add_new(strip);
+  iterator_set_expand(seqbase,
+                      strips,
+                      ignore_connections ? query_strip_effect_chain :
+                                           query_strip_connected_and_effect_chain);
+  return strips;
+}
+
+bool edit_strip_can_split(const Scene *scene,
+                          ListBaseT<Strip> *seqbase,
+                          Strip *strip,
+                          const int timeline_frame,
+                          const bool ignore_connections,
+                          const char **r_error)
+{
+  return edit_frame_splits_strip(scene, strip, timeline_frame) &&
+         seq_edit_split_operation_permitted_check(
+             scene, split_strip_chain(seqbase, strip, ignore_connections), timeline_frame, r_error);
+}
+
 Strip *edit_strip_split(Main *bmain,
                         Scene *scene,
                         ListBaseT<Strip> *seqbase,
@@ -438,12 +463,7 @@ Strip *edit_strip_split(Main *bmain,
   }
 
   /* Whole strip effect chain must be duplicated in order to preserve relationships. */
-  VectorSet<Strip *> strips;
-  strips.add(strip);
-  iterator_set_expand(seqbase,
-                      strips,
-                      ignore_connections ? query_strip_effect_chain :
-                                           query_strip_connected_and_effect_chain);
+  const VectorSet<Strip *> strips = split_strip_chain(seqbase, strip, ignore_connections);
 
   if (!seq_edit_split_operation_permitted_check(scene, strips, timeline_frame, r_error)) {
     return nullptr;

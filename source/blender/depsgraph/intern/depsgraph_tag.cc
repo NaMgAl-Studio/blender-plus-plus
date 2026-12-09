@@ -220,7 +220,12 @@ void depsgraph_tag_to_component_opcode(const ID *id,
       *operation_code = OperationCode::HIERARCHY;
       break;
 
-    case ID_RECALC_PROVISION_27:
+    case ID_RECALC_COMPOSITOR:
+      if (id_type == ID_SCE) {
+        *component_type = NodeType::COMPOSITOR;
+        *operation_code = OperationCode::COMPOSITOR_EVAL;
+      }
+      break;
     case ID_RECALC_PROVISION_28:
     case ID_RECALC_PROVISION_29:
     case ID_RECALC_PROVISION_30:
@@ -430,7 +435,7 @@ const char *update_source_as_string(eUpdateSource source)
 
 int deg_recalc_flags_for_legacy_zero()
 {
-  const uint ID_RECALC_PROVISION_ALL = (ID_RECALC_PROVISION_27 | ID_RECALC_PROVISION_28 |
+  const uint ID_RECALC_PROVISION_ALL = (ID_RECALC_COMPOSITOR | ID_RECALC_PROVISION_28 |
                                         ID_RECALC_PROVISION_29 | ID_RECALC_PROVISION_30 |
                                         ID_RECALC_PROVISION_31);
   return ID_RECALC_ALL & ~(ID_RECALC_PSYS_ALL | ID_RECALC_ANIMATION | ID_RECALC_FRAME_CHANGE |
@@ -824,7 +829,7 @@ const char *DEG_update_tag_as_string(IDRecalcFlag flag)
     case ID_RECALC_HIERARCHY:
       return "ID_RECALC_HIERARCHY";
 
-    case ID_RECALC_PROVISION_27:
+    case ID_RECALC_COMPOSITOR:
     case ID_RECALC_PROVISION_28:
     case ID_RECALC_PROVISION_29:
     case ID_RECALC_PROVISION_30:
@@ -973,6 +978,9 @@ void DEG_ids_clear_recalc(Depsgraph *depsgraph, const bool backup)
      * the recalc flag. */
     id_node->is_user_modified = false;
     id_node->is_cow_explicitly_tagged = false;
+    for (deg::ComponentNode *component_node : id_node->components.values()) {
+      component_node->is_user_modified = false;
+    }
     deg_graph_clear_id_recalc_flags(id_node->id_cow);
     if (deg_graph->is_active) {
       deg_graph_clear_id_recalc_flags(id_node->id_orig);

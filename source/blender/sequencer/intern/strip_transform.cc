@@ -57,6 +57,19 @@ bool transform_is_locked(const ListBaseT<SeqTimelineChannel> *channels, const St
           !flag_is_set(strip->runtime->flag, StripRuntimeFlag::IgnoreChannelLock));
 }
 
+bool transform_is_locked_with_effects(Editing *editing,
+                                     const ListBaseT<SeqTimelineChannel> *channels,
+                                     Strip *strip)
+{
+  if (transform_is_locked(channels, strip)) {
+    return true;
+  }
+  VectorSet<Strip *> effects;
+  query_strip_direct_effect_chain(strip, editing, effects);
+  return std::ranges::any_of(
+      effects, [&](const Strip *effect) { return transform_is_locked(channels, effect); });
+}
+
 bool transform_strip_can_be_translated(const Strip *strip)
 {
   return !strip->is_effect_with_inputs();
@@ -121,6 +134,13 @@ void transform_translate_strip(Scene *evil_scene, Strip *strip, int delta)
   time_update_meta_strip_range(evil_scene, lookup_meta_by_strip(evil_scene->ed, strip));
 }
 
+static void translate_strip_and_invalidate_cache(Scene *scene, Strip *strip, const int delta)
+{
+  relations_invalidate_cache(scene, strip);
+  transform_translate_strip(scene, strip, delta);
+  relations_invalidate_cache(scene, strip);
+}
+
 static bool strips_overlap_at_offset(const Scene *scene,
                                      const Strip *strip,
                                      const Strip *other,
@@ -135,7 +155,8 @@ static bool strips_overlap_at_offset(const Scene *scene,
 static int shuffle_frame_offset_get(const Scene *scene,
                                     Span<Strip *> strips_to_shuffle,
                                     ListBaseT<Strip> *seqbasep,
-                                    const Side side)
+                                    const Side side,
+                                    const Span<Strip *> ignored_strips)
 {
   BLI_assert(ELEM(side, Side::Left, Side::Right));
 
@@ -146,7 +167,8 @@ static int shuffle_frame_offset_get(const Scene *scene,
     offset_prev = offset;
     for (Strip *strip : strips_to_shuffle) {
       for (Strip &other : *seqbasep) {
-        if (strips_to_shuffle.contains(&other) || relation_is_effect_of_strip(&other, strip) ||
+        if (strips_to_shuffle.contains(&other) || ignored_strips.contains(&other) ||
+            relation_is_effect_of_strip(&other, strip) ||
             !strips_overlap_at_offset(scene, strip, &other, offset))
         {
           continue;
@@ -166,10 +188,13 @@ static void transform_shuffle_horizontal(Scene *scene,
                                          ListBaseT<Strip> *seqbasep,
                                          Span<Strip *> strips_to_shuffle,
                                          Span<Strip *> time_dependent_strips,
-                                         const bool use_sync_markers)
+                                         const bool use_sync_markers,
+                                         const Span<Strip *> ignored_strips = {})
 {
-  const int offset_l = shuffle_frame_offset_get(scene, strips_to_shuffle, seqbasep, Side::Left);
-  const int offset_r = shuffle_frame_offset_get(scene, strips_to_shuffle, seqbasep, Side::Right);
+  const int offset_l = shuffle_frame_offset_get(
+      scene, strips_to_shuffle, seqbasep, Side::Left, ignored_strips);
+  const int offset_r = shuffle_frame_offset_get(
+      scene, strips_to_shuffle, seqbasep, Side::Right, ignored_strips);
   const int offset = (-offset_l < offset_r) ? offset_l : offset_r;
 
   if (offset == 0) {
@@ -177,7 +202,7 @@ static void transform_shuffle_horizontal(Scene *scene,
   }
 
   for (Strip *strip : strips_to_shuffle) {
-    transform_translate_strip(scene, strip, offset);
+    translate_strip_and_invalidate_cache(scene, strip, offset);
   }
   for (Strip *strip : time_dependent_strips) {
     offset_animdata(scene, strip, offset);
@@ -315,12 +340,13 @@ bool transform_strip_is_on_rippled_channel(const RippleRange &range,
  */
 static bool should_ripple_insert(const Scene *scene,
                                  ListBaseT<Strip> *seqbasep,
+                                 const ListBaseT<SeqTimelineChannel> *channels,
                                  Span<Strip *> source_strips,
                                  const int insert_frame,
                                  const eSeqRippleFlag ripple_flag,
                                  std::optional<int> &r_shuffle_delta)
 {
-  bool do_insert = false;
+  bool can_insert = (ripple_flag & SEQ_RIPPLE_INSERT) != 0;
   int shuffle_delta = 0;
 
   for (Strip &target : *seqbasep) {
@@ -333,24 +359,18 @@ static bool should_ripple_insert(const Scene *scene,
     }
     for (Strip *source : source_strips) {
       if (target.channel == source->channel) {
-        if (!(ripple_flag & SEQ_RIPPLE_INSERT)) {
-          shuffle_delta = math::max(shuffle_delta, target.right_handle(scene) - insert_frame);
-        }
-        else {
-          do_insert = true;
-        }
+        can_insert &= !transform_is_locked_with_effects(editing_get(scene), channels, &target);
+        shuffle_delta = math::max(shuffle_delta, target.right_handle(scene) - insert_frame);
         break;
       }
     }
   }
 
-  BLI_assert(!(do_insert && (shuffle_delta > 0)));
-
-  if (shuffle_delta > 0) {
+  if (!can_insert && shuffle_delta > 0) {
     r_shuffle_delta = shuffle_delta;
   }
 
-  return do_insert;
+  return can_insert && shuffle_delta > 0;
 }
 
 static bool sources_overlap_target(const Scene *scene, Span<Strip *> source_strips, Strip *target)
@@ -378,6 +398,7 @@ static Vector<Strip *> range_sources_get(const Scene *scene,
 
 static void strip_transform_ripple_range(Scene *scene,
                                          ListBaseT<Strip> *seqbasep,
+                                         const ListBaseT<SeqTimelineChannel> *channels,
                                          Span<Strip *> source_strips,
                                          const RippleRange &range,
                                          const eSeqRippleFlag ripple_flag)
@@ -390,12 +411,12 @@ static void strip_transform_ripple_range(Scene *scene,
 
   std::optional<int> shuffle_delta;
   const bool do_insert = should_ripple_insert(
-      scene, seqbasep, range_sources, start_frame, ripple_flag, shuffle_delta);
+      scene, seqbasep, channels, range_sources, start_frame, ripple_flag, shuffle_delta);
 
   /* Source strips need to be shuffled out of the way before rippling anything else. */
   if (shuffle_delta.has_value()) {
     for (Strip *source : extract_standalone_strips(range_sources)) {
-      transform_translate_strip(scene, source, *shuffle_delta);
+      translate_strip_and_invalidate_cache(scene, source, *shuffle_delta);
     }
     start_frame += *shuffle_delta;
     end_frame += *shuffle_delta;
@@ -403,38 +424,19 @@ static void strip_transform_ripple_range(Scene *scene,
 
   int delta = 0;
   int ripple_frame = start_frame;
+  Editing *editing = editing_get(scene);
+  const auto can_ripple_target = [&](Strip &target) {
+    return !source_strips.contains(&target) &&
+           transform_strip_is_on_rippled_channel(range, &target, all_channels) &&
+           !transform_is_locked_with_effects(editing, channels, &target);
+  };
   if (do_insert) {
     delta = end_frame - start_frame;
-
-    /* Split across all channels at `start_frame`.
-     * Collect candidates beforehand to avoid changes mid-iteration. */
-    Vector<Strip *> strips_to_split;
-    for (Strip &target : *seqbasep) {
-      if (source_strips.contains(&target)) {
-        continue;
-      }
-      if (target.left_handle() >= start_frame || target.right_handle(scene) <= start_frame) {
-        continue;
-      }
-      if (!transform_strip_is_on_rippled_channel(range, &target, all_channels)) {
-        continue;
-      }
-      strips_to_split.append(&target);
-    }
-
-    /* Since this is a soft split with no data duplication, we can pass a nullptr `bmain`. */
-    Main *bmain = nullptr;
-    for (Strip *target : strips_to_split) {
-      const char *error_msg = nullptr;
-      edit_strip_split(bmain, scene, seqbasep, target, start_frame, SPLIT_SOFT, true, &error_msg);
-    }
   }
   else {
     /* Ripple just enough to resolve overlaps, keeping strip group directly adjacent. */
     for (Strip &target : *seqbasep) {
-      if (source_strips.contains(&target) ||
-          !sources_overlap_target(scene, range_sources, &target))
-      {
+      if (!can_ripple_target(target) || !sources_overlap_target(scene, range_sources, &target)) {
         continue;
       }
       delta = math::max(delta, end_frame - target.left_handle());
@@ -446,18 +448,60 @@ static void strip_transform_ripple_range(Scene *scene,
     return;
   }
 
+  Vector<const Strip *> locked_strips;
+  Vector<Strip *> strips_to_split;
+  for (Strip &target : *seqbasep) {
+    if (transform_is_locked_with_effects(editing, channels, &target)) {
+      locked_strips.append(&target);
+    }
+    else if (do_insert && can_ripple_target(target) && target.left_handle() < start_frame &&
+             target.right_handle(scene) > start_frame)
+    {
+      strips_to_split.append(&target);
+    }
+  }
+
+  /* If a ripple would cross a locked strip, leave the targets unchanged
+   * and let the normal overlap fallback place the source strips. */
+  if (!locked_strips.is_empty()) {
+    for (Strip &target : *seqbasep) {
+      if (!can_ripple_target(target) ||
+          (target.left_handle() < ripple_frame && !strips_to_split.contains(&target)))
+      {
+        continue;
+      }
+      const int left = math::max(target.left_handle(), ripple_frame);
+      const int right_after_move = target.right_handle(scene) + delta;
+      for (const Strip *locked : locked_strips) {
+        if (target.channel == locked->channel && left < locked->right_handle(scene) &&
+            right_after_move > locked->left_handle())
+        {
+          return;
+        }
+      }
+    }
+  }
+
+  /* Soft splits do not need to duplicate datablocks. */
+  for (Strip *target : strips_to_split) {
+    const char *error_msg = nullptr;
+    if (!edit_strip_can_split(scene, seqbasep, target, start_frame, true, &error_msg)) {
+      return;
+    }
+  }
+  for (Strip *target : strips_to_split) {
+    if (edit_frame_splits_strip(scene, target, start_frame)) {
+      const char *error_msg = nullptr;
+      edit_strip_split(nullptr, scene, seqbasep, target, start_frame, SPLIT_SOFT, true, &error_msg);
+    }
+  }
+
   /* Translate all strips by `delta`, including any right-half strips created from splits above. */
   for (Strip &target : *seqbasep) {
-    if (source_strips.contains(&target)) {
+    if (target.left_handle() < ripple_frame || !can_ripple_target(target)) {
       continue;
     }
-    if (target.left_handle() < ripple_frame) {
-      continue;
-    }
-    if (!transform_strip_is_on_rippled_channel(range, &target, all_channels)) {
-      continue;
-    }
-    transform_translate_strip(scene, &target, delta);
+    translate_strip_and_invalidate_cache(scene, &target, delta);
   }
 
   if ((ripple_flag & SEQ_RIPPLE_MARKERS) != 0 && !scene->toolsettings->lock_markers) {
@@ -474,8 +518,9 @@ static void strip_transform_handle_ripple(Scene *scene,
                                           Span<Strip *> source_strips,
                                           const eSeqRippleFlag ripple_flag)
 {
+  const ListBaseT<SeqTimelineChannel> *channels = channels_displayed_get(editing_get(scene));
   for (const RippleRange &range : transform_ripple_ranges_get(scene, source_strips)) {
-    strip_transform_ripple_range(scene, seqbasep, source_strips, range, ripple_flag);
+    strip_transform_ripple_range(scene, seqbasep, channels, source_strips, range, ripple_flag);
   }
 }
 
@@ -735,6 +780,39 @@ static void strip_transform_handle_shuffle(Scene *scene,
       scene, seqbasep, strips_to_shuffle, time_dependent_strips, use_sync_markers);
 }
 
+static void strip_transform_handle_expand(Scene *scene,
+                                          ListBaseT<Strip> *seqbase,
+                                          const Span<Strip *> source_strips,
+                                          const Span<Strip *> time_dependent_strips,
+                                          const bool use_sync_markers)
+{
+  if (source_strips.is_empty()) {
+    return;
+  }
+
+  int first_frame = source_strips.first()->left_handle();
+  for (const Strip *strip : source_strips) {
+    first_frame = std::min(first_frame, strip->left_handle());
+  }
+
+  VectorSet<Strip *> right_side;
+  Editing *editing = editing_get(scene);
+  const ListBaseT<SeqTimelineChannel> *channels = channels_displayed_get(editing);
+  for (Strip &strip : *seqbase) {
+    if (strip.left_handle() >= first_frame && !(strip.flag & SEQ_SELECT) &&
+        !source_strips.contains(&strip) && !time_dependent_strips.contains(&strip) &&
+        !transform_is_locked_with_effects(editing, channels, &strip))
+    {
+      right_side.add(&strip);
+    }
+  }
+
+  const VectorSet<Strip *> standalone_strips = extract_standalone_strips(source_strips);
+  transform_shuffle_horizontal(
+      scene, seqbase, standalone_strips, time_dependent_strips, use_sync_markers, right_side);
+  transform_shuffle_horizontal(scene, seqbase, right_side, {}, use_sync_markers);
+}
+
 void transform_handle_overlap(Scene *scene,
                               ListBaseT<Strip> *seqbasep,
                               Span<Strip *> source_strips,
@@ -759,6 +837,10 @@ void transform_handle_overlap(Scene *scene,
                               Span<Strip *> time_dependent_strips)
 {
   switch (overlap_mode) {
+    case SEQ_OVERLAP_EXPAND:
+      strip_transform_handle_expand(
+          scene, seqbasep, source_strips, time_dependent_strips, use_sync_markers);
+      break;
     case SEQ_OVERLAP_RIPPLE:
       strip_transform_handle_ripple(scene, seqbasep, source_strips, ripple_flag);
       break;

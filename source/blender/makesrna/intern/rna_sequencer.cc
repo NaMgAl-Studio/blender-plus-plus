@@ -118,6 +118,7 @@ const EnumPropertyItem rna_enum_strip_scale_method_items[] = {
 };
 
 const EnumPropertyItem rna_enum_strip_overlap_mode_items[] = {
+    {SEQ_OVERLAP_EXPAND, "EXPAND", 0, "Expand", "Move strips so transformed strips fit"},
     {SEQ_OVERLAP_RIPPLE,
      "RIPPLE",
      ICON_SEQ_OVERLAP_RIPPLE,

@@ -53,6 +53,9 @@ class Context {
   /* Get the compositing scene. */
   virtual const Scene &get_scene() const = 0;
 
+  /* Get the active node group context for viewer nodes. */
+  virtual const ComputeContextHash &get_active_compute_context_hash() const;
+
   /* Returns the domain that the inputs and outputs of the context will be in. */
   virtual Domain get_compositing_domain() const = 0;
 

@@ -29,6 +29,7 @@
 #include "BLI_threads.h"
 
 #include "BKE_brush.hh"
+#include "BKE_compositor.hh"
 #include "BKE_context.hh"
 #include "BKE_icons.hh"
 #include "BKE_main.hh"
@@ -38,6 +39,7 @@
 #include "BKE_node_tree_update.hh"
 #include "BKE_paint.hh"
 #include "BKE_scene.hh"
+#include "BKE_scene_runtime.hh"
 
 #include "RE_engine.h"
 #include "RE_pipeline.h"
@@ -108,15 +110,33 @@ void ED_render_view3d_update(Depsgraph *depsgraph,
 static void update_compositor(const DEGEditorUpdateContext *update_context)
 {
   const Scene *scene = DEG_get_evaluated(update_context->depsgraph, update_context->scene);
-  const bNodeTree *node_tree = scene->compositing_node_group;
-  if (!node_tree) {
+  bool compositor_changed = (scene->id.recalc & ID_RECALC_COMPOSITOR) != 0;
+  bool triggered_by_user = compositor_changed &&
+                           DEG_scene_component_is_user_modified(
+                               update_context->depsgraph, scene, DEG_SCENE_COMP_COMPOSITOR);
+  for (const SceneCompositorEffect &effect : scene->compositor_effects) {
+    if (!effect.node_group ||
+        !bke::compositor::is_effect_enabled(effect, bke::compositor::ExecutionMode::Preview) ||
+        !(effect.node_group->id.recalc & ID_RECALC_NTREE_OUTPUT))
+    {
+      continue;
+    }
+
+    compositor_changed = true;
+    triggered_by_user |= DEG_id_is_user_modified(update_context->depsgraph,
+                                                  &effect.node_group->id);
+  }
+
+  if (!compositor_changed) {
     return;
   }
 
-  if (node_tree->id.recalc & ID_RECALC_NTREE_OUTPUT) {
-    ED_node_compositor_job(
-        update_context->bmain, update_context->scene, update_context->view_layer);
+  if (triggered_by_user) {
+    update_context->scene->runtime->compositor.cache.clear_frames();
   }
+
+  ED_node_compositor_job(
+      update_context->bmain, update_context->scene, update_context->view_layer, triggered_by_user);
 }
 
 void ED_render_scene_update(const DEGEditorUpdateContext *update_ctx, const bool updated)

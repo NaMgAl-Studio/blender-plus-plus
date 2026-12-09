@@ -260,6 +260,44 @@ ccl_device_forceinline float3 microfacet_ggx_sample_vndf(const float3 wi,
   return normalize(make_float3(alpha_x * H_.x, alpha_y * H_.y, max(0.0f, H_.z)));
 }
 
+/* Calculate ior of potentially dispersive materials, using Cauchy empirical formula. Input ior is
+ * the ior at the Fraunhofer d spectral line, after applying backface flipping. */
+ccl_device_inline float bsdf_glass_ior(ccl_private ShaderData *sd, float ior, const float inv_abbe)
+{
+#ifdef __SPECTRAL__
+  if (!(sd->shader_flag & SD_REQUIRES_WAVELENGTH) || (inv_abbe == 0.0f)) {
+    return ior;
+  }
+
+  const bool backfacing = sd->flag & SD_BACKFACING;
+
+  sd->flag |= SD_BSDF_HAS_DISPERSION;
+  ior = backfacing ? 1.0f / ior : ior;
+
+  /* Wavelengths of the Fraunhofer spectral lines in um. */
+  constexpr float lambda_d = 0.5876f;
+  constexpr float lambda_C = 0.6563f;
+  constexpr float lambda_F = 0.4861f;
+
+  constexpr float fac = 1.0f / (1.0f / (lambda_F * lambda_F) - 1.0f / (lambda_C * lambda_C));
+  constexpr float inv_lambda_d_sq = 1.0f / (lambda_d * lambda_d);
+
+  /* OpenPBR Surface specification v1.1.1, Eq. (56). */
+  const float B = (ior - 1.0f) * inv_abbe * fac;
+  const float A = ior - B * inv_lambda_d_sq;
+
+  const float wavelength = sample_wavelength(sd->rand_wavelength);
+
+  /* OpenPBR Surface specification v1.1.1, Eq. (55). */
+  ior = A + B / sqr(wavelength);
+  return backfacing ? 1.0f / ior : ior;
+#else
+  (void)sd;
+  (void)inv_abbe;
+  return ior;
+#endif
+}
+
 /* Computes Fresnel reflectance and transmittance of the Generalized Schlick Model. */
 ccl_device_forceinline void generalized_schlick_fresnel(
     KernelGlobals kg,
@@ -741,15 +779,15 @@ ccl_device Spectrum bsdf_microfacet_eval(KernelGlobals kg,
   float lambdaI;
   float lambdaO;
 
-  /* NOTE: we could add support for anisotropic transmission, although it will make dispersion
-   * harder to compute. */
-  if (alpha_x == alpha_y || is_transmission) { /* Isotropic. */
+  if (alpha_x == alpha_y) {
+    /* Isotropic. */
     const float alpha2 = alpha_x * alpha_y;
     D = bsdf_D<m_type>(alpha2, cos_NH);
     lambdaI = bsdf_lambda<m_type>(alpha2, cos_NI);
     lambdaO = bsdf_lambda<m_type>(alpha2, cos_NO);
   }
-  else { /* Anisotropic. */
+  else {
+    /* Anisotropic. */
     float3 X;
     float3 Y;
     make_orthonormals_tangent(N, bsdf->T, &X, &Y);
@@ -807,12 +845,12 @@ ccl_device int bsdf_microfacet_sample(KernelGlobals kg,
   /* Needed for anisotropic microfacets later. */
   float3 local_H;
   float3 local_I;
+  float3 X;
+  float3 Y;
   if (m_singular) {
     H = N;
   }
   else {
-    float3 X;
-    float3 Y;
     if (alpha_x == alpha_y) {
       make_orthonormals(N, &X, &Y);
     }
@@ -886,8 +924,8 @@ ccl_device int bsdf_microfacet_sample(KernelGlobals kg,
     float lambdaI;
     float lambdaO;
 
-    /* TODO: add support for anisotropic transmission. */
-    if (alpha_x == alpha_y || do_refract) { /* Isotropic. */
+    if (alpha_x == alpha_y) {
+      /* Isotropic. */
       const float alpha2 = alpha_x * alpha_y;
       const float cos_NH = local_H.z;
       const float cos_NO = dot(N, *wo);
@@ -896,8 +934,10 @@ ccl_device int bsdf_microfacet_sample(KernelGlobals kg,
       lambdaO = bsdf_lambda<m_type>(alpha2, cos_NO);
       lambdaI = bsdf_lambda<m_type>(alpha2, cos_NI);
     }
-    else { /* Anisotropic. */
-      const float3 local_O = 2.0f * cos_HI * local_H - local_I;
+    else {
+      /* Anisotropic. */
+      const float3 local_O = do_refract ? make_float3(dot(X, *wo), dot(Y, *wo), cos_NO) :
+                                          2.0f * cos_HI * local_H - local_I;
 
       D = bsdf_aniso_D<m_type>(alpha_x, alpha_y, local_H);
 
@@ -1055,9 +1095,7 @@ ccl_device void bsdf_microfacet_setup_fresnel_dielectric(KernelGlobals kg,
  *
  * Understanding the Masking-Shadowing Function in Microfacet-Based BRDFs
  * E. Heitz, Research Report 2014
- *
- * Anisotropy is only supported for reflection currently, but adding it for
- * transmission is just a matter of copying code from reflection if needed. */
+ */
 
 ccl_device int bsdf_microfacet_ggx_setup(ccl_private MicrofacetBsdf *bsdf)
 {
@@ -1074,7 +1112,7 @@ ccl_device int bsdf_microfacet_ggx_setup(ccl_private MicrofacetBsdf *bsdf)
 ccl_device int bsdf_microfacet_ggx_refraction_setup(ccl_private MicrofacetBsdf *bsdf)
 {
   bsdf->alpha_x = saturatef(bsdf->alpha_x);
-  bsdf->alpha_y = bsdf->alpha_x;
+  bsdf->alpha_y = saturatef(bsdf->alpha_y);
 
   bsdf->fresnel_type = MicrofacetFresnel::NONE;
   bsdf->energy_scale = 1.0f;
@@ -1086,7 +1124,7 @@ ccl_device int bsdf_microfacet_ggx_refraction_setup(ccl_private MicrofacetBsdf *
 ccl_device int bsdf_microfacet_ggx_glass_setup(ccl_private MicrofacetBsdf *bsdf)
 {
   bsdf->alpha_x = saturatef(bsdf->alpha_x);
-  bsdf->alpha_y = bsdf->alpha_x;
+  bsdf->alpha_y = saturatef(bsdf->alpha_y);
 
   bsdf->fresnel_type = MicrofacetFresnel::DIELECTRIC;
   bsdf->energy_scale = 1.0f;
@@ -1149,7 +1187,7 @@ ccl_device int bsdf_microfacet_beckmann_setup(ccl_private MicrofacetBsdf *bsdf)
 ccl_device int bsdf_microfacet_beckmann_refraction_setup(ccl_private MicrofacetBsdf *bsdf)
 {
   bsdf->alpha_x = saturatef(bsdf->alpha_x);
-  bsdf->alpha_y = bsdf->alpha_x;
+  bsdf->alpha_y = saturatef(bsdf->alpha_y);
 
   bsdf->fresnel_type = MicrofacetFresnel::NONE;
   bsdf->type = CLOSURE_BSDF_MICROFACET_BECKMANN_REFRACTION_ID;
@@ -1160,7 +1198,7 @@ ccl_device int bsdf_microfacet_beckmann_refraction_setup(ccl_private MicrofacetB
 ccl_device int bsdf_microfacet_beckmann_glass_setup(ccl_private MicrofacetBsdf *bsdf)
 {
   bsdf->alpha_x = saturatef(bsdf->alpha_x);
-  bsdf->alpha_y = bsdf->alpha_x;
+  bsdf->alpha_y = saturatef(bsdf->alpha_y);
 
   bsdf->fresnel_type = MicrofacetFresnel::DIELECTRIC;
   bsdf->type = CLOSURE_BSDF_MICROFACET_BECKMANN_GLASS_ID;

@@ -126,4 +126,10 @@ const Strip *Context::get_strip() const
   return nullptr;
 }
 
+const ComputeContextHash &Context::get_active_compute_context_hash() const
+{
+  static const ComputeContextHash empty_hash{};
+  return empty_hash;
+}
+
 }  // namespace blender::compositor

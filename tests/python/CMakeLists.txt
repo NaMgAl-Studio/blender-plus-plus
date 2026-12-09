@@ -1386,6 +1386,11 @@ if(TEST_SRC_DIR_EXISTS)
     --outdir "${TEST_OUT_DIR}/compositor_cpu/file_output"
     --device "CPU"
   )
+
+  add_blender_test(
+    compositor_effect_users
+    --python ${CMAKE_CURRENT_LIST_DIR}/compositor_effect_users.py
+  )
 endif()
 
 if(WITH_GPU_COMPOSITOR_TESTS AND TEST_SRC_DIR_EXISTS)
@@ -1776,6 +1781,11 @@ if(TEST_SRC_DIR_EXISTS)
   add_blender_test(
     sequencer_strip_naming
     --python ${CMAKE_CURRENT_LIST_DIR}/sequencer_strip_naming.py
+  )
+
+  add_blender_test(
+    sequencer_overlap
+    --python ${CMAKE_CURRENT_LIST_DIR}/sequencer_overlap.py
   )
 
   add_blender_test(

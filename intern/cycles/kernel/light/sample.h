@@ -474,7 +474,7 @@ ccl_device_inline float light_sample_mis_weight_forward_surface(
     const ccl_private ShaderData *sd)
 {
   bool has_mis = !(path_flag & PATH_RAY_MIS_SKIP) &&
-                 (sd->flag & ((sd->flag & SD_BACKFACING) ? SD_MIS_BACK : SD_MIS_FRONT));
+                 (sd->shader_flag & ((sd->flag & SD_BACKFACING) ? SD_MIS_BACK : SD_MIS_FRONT));
 
 #ifdef __HAIR__
   has_mis &= (sd->type & PRIMITIVE_TRIANGLE);

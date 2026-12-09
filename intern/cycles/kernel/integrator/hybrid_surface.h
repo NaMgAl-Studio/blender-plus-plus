@@ -38,7 +38,7 @@ ccl_device void hybrid_surface_evaluate(KernelGlobals kg,
     output->status = HybridSurfaceStatus::ShaderMismatch;
     return;
   }
-  if (sd.flag & SD_HAS_VOLUME) {
+  if (sd.shader_flag & SD_HAS_VOLUME) {
     output->status = HybridSurfaceStatus::UnsupportedVolume;
     return;
   }

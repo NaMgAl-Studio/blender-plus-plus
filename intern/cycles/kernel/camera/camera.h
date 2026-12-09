@@ -325,6 +325,7 @@ ccl_device_inline Spectrum camera_sample_custom(KernelGlobals kg,
   sd->shader = SHADER_NONE;
   sd->type = PRIMITIVE_NONE;
   sd->flag = 0;
+  sd->shader_flag = 0;
 
   /* Execute OSL shader to sample position, direction and transmission. */
   packed_float3 P, dPdx, dPdy, D, dDdx, dDdy, throughput;

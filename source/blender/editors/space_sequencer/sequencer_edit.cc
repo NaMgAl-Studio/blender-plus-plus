@@ -6,12 +6,14 @@
  * \ingroup spseq
  */
 
+#include <algorithm>
+#include <ranges>
+#include <string>
+
 #include "BLI_fileops.h"
+#include "BLI_fileops.hh"
 #include "BLI_listbase.h"
 #include "BLI_math_vector.h"
-#include <ranges>
-
-#include "BLI_fileops.hh"
 #include "BLI_path_utils.hh"
 #include "BLI_string.h"
 #include "BLI_string_ref.hh"
@@ -2121,11 +2123,13 @@ static wmOperatorStatus sequencer_box_blade_exec(bContext *C, wmOperator *op)
   Scene *scene = CTX_data_sequencer_scene(C);
   Editing *ed = seq::editing_get(scene);
   ListBaseT<SeqTimelineChannel> *channels = seq::channels_displayed_get(ed);
-
-  ed->edit_point_set(scene, std::nullopt);
+  ListBaseT<Strip> *seqbase = ed->current_strips();
 
   View2D *v2d = ui::view2d_fromcontext(C);
   const rctf box_rect = box_blade_rect_get(op, v2d);
+  if (box_rect.ymin >= box_rect.ymax) {
+    return OPERATOR_CANCELLED;
+  }
 
   const bool remove_gaps = RNA_boolean_get(op->ptr, "remove_gaps");
   const bool only_selected = split_only_selected_get(op);
@@ -2133,12 +2137,8 @@ static wmOperatorStatus sequencer_box_blade_exec(bContext *C, wmOperator *op)
   const seq::eSplitMethod method = seq::eSplitMethod(RNA_enum_get(op->ptr, "type"));
   const int2 rect_frames = {round_fl_to_int(box_rect.xmin), round_fl_to_int(box_rect.xmax)};
 
-  int2 gap_removal_boundary = {INT_MAX, INT_MIN};
-  VectorSet<Strip *> to_remove;
-
-  Vector<Strip *> strips = only_selected ? selected_strips_from_context(C).extract_vector() :
-                                           all_strips_from_context(C).extract_vector();
-  strips.remove_if([&](Strip *strip) { return seq::transform_is_locked(channels, strip); });
+  const VectorSet<Strip *> strips = only_selected ? selected_strips_from_context(C) :
+                                                    all_strips_from_context(C);
 
   auto box_cuts_any = [&](const Span<Strip *> candidates) {
     for (const Strip *strip : candidates) {
@@ -2160,94 +2160,115 @@ static wmOperatorStatus sequencer_box_blade_exec(bContext *C, wmOperator *op)
 
   seq::prefetch_stop(scene);
 
-  /* Use `Vector` and iterate with `i` to access newly created strips from splits;
-   * note that this means strips.size() can increase during the loops.  */
-  for (int i = 0; i < strips.size(); i++) {
-    Strip *strip = strips[i];
-    rctf strip_rect = strip_bounds_get(scene, strip);
-    if (BLI_rctf_isect(&strip_rect, &box_rect, nullptr)) {
-      gap_removal_boundary[0] = math::min(gap_removal_boundary[0], strip->left_handle());
-      gap_removal_boundary[1] = math::max(gap_removal_boundary[1], strip->right_handle(scene));
+  const auto can_remove = [&](Strip *strip) {
+    if (seq::transform_is_locked_with_effects(ed, channels, strip)) {
+      return false;
+    }
+    if (!ignore_connections) {
+      for (Strip *connection : seq::connected_strips_get(strip)) {
+        if (seq::transform_is_locked_with_effects(ed, channels, connection)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
 
-      if (strip->left_handle() >= rect_frames[0] && strip->right_handle(scene) <= rect_frames[1]) {
-        /* The box rect completely covers the strip rect, so just delete it. */
-        to_remove.add(strip);
+  /* A split can replace other strips in its effect or connection chain. Resolve names again
+   * before using any candidate or queued removal. */
+  Vector<std::string> strip_names;
+  for (const Strip *strip : strips) {
+    strip_names.append(strip->name + 2);
+  }
+  VectorSet<std::string> to_remove;
+  bool changed = false;
+  for (const std::string &name : strip_names) {
+    Strip *strip = seq::lookup_strip_by_name(ed, name.c_str());
+    if (!strip || seq::transform_is_locked(channels, strip)) {
+      continue;
+    }
+    const rctf strip_rect = strip_bounds_get(scene, strip);
+    if (!BLI_rctf_isect(&strip_rect, &box_rect, nullptr)) {
+      continue;
+    }
+
+    const auto split = [&](const int frame) {
+      const char *error = nullptr;
+      Strip *right = seq::edit_strip_split(
+          bmain, scene, seqbase, strip, frame, method, ignore_connections, &error);
+      if (error) {
+        BKE_report(op->reports, RPT_WARNING, error);
+      }
+      changed |= right != nullptr;
+      return right;
+    };
+
+    if (rect_frames[0] == rect_frames[1]) {
+      split(rect_frames[0]);
+      continue;
+    }
+    if (strip->left_handle() >= rect_frames[0] && strip->right_handle(scene) <= rect_frames[1]) {
+      if (can_remove(strip)) {
+        to_remove.add(name);
+      }
+      else {
+        BKE_report(
+            op->reports, RPT_WARNING, "Cannot remove a strip with locked connections or effects");
+      }
+      continue;
+    }
+
+    const bool cut_left = seq::edit_frame_splits_strip(scene, strip, rect_frames[0]);
+    const bool cut_right = seq::edit_frame_splits_strip(scene, strip, rect_frames[1]);
+    if (!cut_left && !cut_right) {
+      continue;
+    }
+    /* Check both edges before changing a strip. Cutting the right edge first keeps the original
+     * (left) strip available for the second cut. */
+    if (cut_left && cut_right) {
+      const char *error = nullptr;
+      if (!seq::edit_strip_can_split(
+              scene, seqbase, strip, rect_frames[0], ignore_connections, &error))
+      {
+        if (error) {
+          BKE_report(op->reports, RPT_WARNING, error);
+        }
         continue;
       }
-
-      /* Whether there is a valid split for this strip at the left/right side of the box rect. */
-      const bool box_left_splits = (strip->left_handle() < rect_frames[0]) &&
-                                   (strip->right_handle(scene) > rect_frames[0]);
-
-      const bool box_right_splits = (strip->left_handle() < rect_frames[1]) &&
-                                    (strip->right_handle(scene) > rect_frames[1]);
-
-      const char *error_msg = nullptr;
-      if (box_left_splits) {
-        Strip *new_strip = seq::edit_strip_split(bmain,
-                                                 scene,
-                                                 ed->current_strips(),
-                                                 strip,
-                                                 rect_frames[0],
-                                                 method,
-                                                 ignore_connections,
-                                                 &error_msg);
-        if (new_strip == nullptr) {
-          continue;
-        }
-
-        if (!box_right_splits) {
-          /* The new strip can be deleted since there is no way it could be split further. */
-          to_remove.add(new_strip);
-        }
-        else {
-          /* In a future iteration of this `for` loop we will split the `new_strip` once more. */
-          strips.append(new_strip);
-        }
-      }
-      /* Note that after a left split, the original strip can no longer be split on the right,
-       * since a new strip occupies that position. */
-      else if (box_right_splits) {
-        seq::edit_strip_split(bmain,
-                              scene,
-                              ed->current_strips(),
-                              strip,
-                              rect_frames[1],
-                              method,
-                              ignore_connections,
-                              &error_msg);
-        /* If splitting on the right, we can always delete the old strip. */
-        to_remove.add(strip);
-      }
+    }
+    if (cut_right && !split(rect_frames[1])) {
+      continue;
+    }
+    if (Strip *inside = cut_left ? split(rect_frames[0]) : strip) {
+      to_remove.add(inside->name + 2);
     }
   }
 
-  /* Edge case early return where box rect is too thin to cut gaps.
-   * In this case, the operator should have only split strips with none marked for deletion. */
-  if (rect_frames[0] == rect_frames[1]) {
-    BLI_assert(to_remove.size() == 0);
-    return OPERATOR_FINISHED;
-  }
-
-  if (to_remove.size() == 0) {
-    return OPERATOR_CANCELLED;
-  }
-
-  for (Strip *strip : to_remove) {
+  int2 gap_removal_boundary = {INT_MAX, INT_MIN};
+  for (const std::string &name : to_remove) {
+    Strip *strip = seq::lookup_strip_by_name(ed, name.c_str());
+    if (!strip || !can_remove(strip)) {
+      continue;
+    }
+    gap_removal_boundary[0] = math::min(gap_removal_boundary[0], strip->left_handle());
+    gap_removal_boundary[1] = math::max(gap_removal_boundary[1], strip->right_handle(scene));
     seq::edit_flag_for_removal(scene, strip);
-    /* Propagate removal to connected strips. */
     if (!ignore_connections) {
-      VectorSet<Strip *> connections = seq::connected_strips_get(strip);
-      for (Strip *connection : connections) {
+      for (Strip *connection : seq::connected_strips_get(strip)) {
         seq::edit_flag_for_removal(scene, connection);
       }
     }
+    changed = true;
   }
 
-  seq::edit_remove_flagged_strips(scene, ed->current_strips());
+  if (!changed) {
+    return OPERATOR_CANCELLED;
+  }
+  ed->edit_point_set(scene, std::nullopt);
+  seq::edit_remove_flagged_strips(scene, seqbase);
 
   /* Close gaps, rippling strips. */
-  if (remove_gaps) {
+  if (remove_gaps && gap_removal_boundary[0] < gap_removal_boundary[1]) {
     gap_removal_boundary[0] = math::max(gap_removal_boundary[0], rect_frames[0]);
     gap_removal_boundary[1] = math::min(gap_removal_boundary[1], rect_frames[1]);
 
@@ -2267,13 +2288,20 @@ static wmOperatorStatus sequencer_box_blade_exec(bContext *C, wmOperator *op)
       /* Ripple strips for all channels that the blade box extends to, so that the user can
        * optionally affect other channels than those with strips to cut. */
       if (strip->channel < int(box_rect.ymax) && strip->channel >= int(box_rect.ymin) &&
-          (strip->left_handle() > rect_frames[0]))
+          (strip->left_handle() >= gap_removal_boundary[1]))
       {
+        VectorSet<Strip *> chain;
         if (ignore_connections) {
-          seq::query_strip_effect_chain(strip, &ed->seqbase, to_offset);
+          seq::query_strip_effect_chain(strip, seqbase, chain);
         }
         else {
-          seq::query_strip_connected_and_effect_chain(strip, &ed->seqbase, to_offset);
+          seq::query_strip_connected_and_effect_chain(strip, seqbase, chain);
+        }
+        if (std::ranges::none_of(chain, [&](const Strip *member) {
+              return seq::transform_is_locked(channels, member);
+            }))
+        {
+          to_offset.add_multiple(chain);
         }
       }
     }
@@ -2281,9 +2309,10 @@ static wmOperatorStatus sequencer_box_blade_exec(bContext *C, wmOperator *op)
     for (Strip *strip : to_offset) {
       seq::relations_invalidate_cache(scene, strip);
       seq::transform_translate_strip(scene, strip, offset);
+      seq::relations_invalidate_cache(scene, strip);
     }
 
-    seq::transform_handle_overlap(scene, ed->current_strips(), to_offset, false);
+    seq::transform_handle_overlap(scene, seqbase, to_offset, false);
   }
   WM_event_add_notifier(C, NC_SCENE | ND_SEQUENCER, scene);
   return OPERATOR_FINISHED;
@@ -2753,7 +2782,9 @@ static void ripple_range_clear(Scene *scene,
 {
   Vector<Strip *> to_edit;
   for (Strip &strip : *seqbasep) {
-    if (seq::transform_is_locked(channels, &strip) || strip.is_effect_with_inputs()) {
+    if (strip.is_effect_with_inputs() ||
+        seq::transform_is_locked_with_effects(scene->ed, channels, &strip))
+    {
       continue;
     }
     if (strip.left_handle() >= range.end || strip.right_handle(scene) <= range.start) {
@@ -2803,12 +2834,13 @@ static void ripple_range_clear(Scene *scene,
   seq::edit_remove_flagged_strips(scene, seqbasep);
 }
 
-static bool should_ripple_strip(const ListBaseT<SeqTimelineChannel> *channels,
+static bool should_ripple_strip(Editing *ed,
+                                const ListBaseT<SeqTimelineChannel> *channels,
                                 const seq::RippleRange &range,
-                                const Strip *strip,
+                                Strip *strip,
                                 const bool all_channels)
 {
-  return !seq::transform_is_locked(channels, strip) &&
+  return !seq::transform_is_locked_with_effects(ed, channels, strip) &&
          seq::transform_strip_is_on_rippled_channel(range, strip, all_channels);
 }
 
@@ -2829,9 +2861,9 @@ static Vector<Bounds<int>> ripple_gaps_get(const Scene *scene,
       continue;
     }
     /* A strip-level lock keeps this content in place, so it blocks ripple gaps through it. */
-    const int start = seq::transform_is_locked(channels, &strip) ? range.start :
-                                                                   math::max(strip.left_handle(),
-                                                                             range.start);
+    const int start = seq::transform_is_locked_with_effects(scene->ed, channels, &strip) ?
+                          range.start :
+                          math::max(strip.left_handle(), range.start);
     const int end = math::min(strip.right_handle(scene), range.end);
     if (start < end) {
       occupied_ranges.append({start, end});
@@ -2877,8 +2909,9 @@ static void ripple_delete_range(Scene *scene,
 
     for (Strip &strip : *seqbasep) {
       if (strip.left_handle() >= gap.max &&
-          should_ripple_strip(channels, range, &strip, all_channels))
+          should_ripple_strip(scene->ed, channels, range, &strip, all_channels))
       {
+        seq::relations_invalidate_cache(scene, &strip);
         seq::transform_translate_strip(scene, &strip, -offset);
         seq::relations_invalidate_cache(scene, &strip);
       }
@@ -2919,7 +2952,8 @@ static wmOperatorStatus sequencer_ripple_delete_exec(bContext *C, wmOperator *op
   }
 
   VectorSet<Strip *> selected = selected_strips_from_context(C);
-  selected.remove_if([&](Strip *strip) { return seq::transform_is_locked(channels, strip); });
+  selected.remove_if(
+      [&](Strip *strip) { return seq::transform_is_locked_with_effects(ed, channels, strip); });
   if (selected.is_empty()) {
     return OPERATOR_CANCELLED;
   }
