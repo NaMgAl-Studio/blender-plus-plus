@@ -42,7 +42,14 @@ CLG_LogRef LOG = {"gpu.alloy_fsr"};
 #ifdef WITH_ALLOY_FSR4
 namespace {
 
-constexpr uint64_t int8_version = (uint64_t(0xf5a5ca1e) << 32) | (4u << 22) | (1u << 12) | 1u;
+/* The pinned fsr4-vk provider uses separate IDs for INT8 and FP8. */
+constexpr uint64_t int8_version = (uint64_t(0xf5a5ca1f) << 32) | (4u << 22) | (1u << 12) | 1u;
+constexpr std::string_view int8_model = "4.1.1 Vulkan INT8";
+
+bool is_int8_model(const uint64_t id, const char *name)
+{
+  return id == int8_version && name && name == int8_model;
+}
 
 /* Vulkan backend descriptor from the pinned fsr4-vk provider ABI. */
 struct BackendDesc {
@@ -180,12 +187,21 @@ struct FsrViewport::Impl {
     {
       return reject("FSR provider version enumeration failed");
     }
+    std::array<const char *, 16> version_names{};
     versions.versionIds = version_ids.data();
+    versions.versionNames = version_names.data();
     if (query(nullptr, &versions.header) != FFX_API_RETURN_OK ||
-        version_count > version_ids.size() ||
-        std::find(version_ids.begin(), version_ids.begin() + version_count, int8_version) ==
-            version_ids.begin() + version_count)
-    {
+        version_count > version_ids.size()) {
+      return reject("FSR provider version enumeration failed");
+    }
+    bool has_int8 = false;
+    for (uint64_t i = 0; i < version_count; i++) {
+      if (is_int8_model(version_ids[i], version_names[i])) {
+        has_int8 = true;
+        break;
+      }
+    }
+    if (!has_int8) {
       return reject("FSR provider does not offer the pinned 4.1.1 INT8 model");
     }
 
@@ -240,7 +256,7 @@ struct FsrViewport::Impl {
                                    FFX_API_QUERY_RESOURCE_INPUT_REACTIVEMASK |
                                    FFX_API_QUERY_RESOURCE_INPUT_TRANSPARENCYCOMPOSITION;
     if (query(&context, &selected.header) != FFX_API_RETURN_OK ||
-        selected.versionId != int8_version ||
+        !is_int8_model(selected.versionId, selected.versionName) ||
         query(&context, &requirements.header) != FFX_API_RETURN_OK ||
         (requirements.required_resources & ~available) != 0)
     {
