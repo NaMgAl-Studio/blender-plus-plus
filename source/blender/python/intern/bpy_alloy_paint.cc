@@ -284,6 +284,31 @@ bool append_edit(Edits &edits, std::unique_ptr<TileEdit> edit)
   return true;
 }
 
+void write_edit(TileEdit &edit)
+{
+  ImageTileView &view = edit.view;
+  const BppPaintRect rect = edit.rect;
+  float *destination = view.buffer->float_data_for_write() +
+                       (size_t(rect.y) * view.buffer->x + rect.x) * 4;
+  const float *source = edit.pixels.data();
+  for (uint32_t y = 0; y < rect.height; y++) {
+    for (uint32_t x = 0; x < rect.width; x++, source += 4) {
+      float *pixel = destination + (size_t(y) * view.buffer->x + x) * 4;
+      const float alpha = view.data ? 1.0f : source[3];
+      for (int c = 0; c < 3; c++) {
+        pixel[c] = source[c] * alpha;
+      }
+      pixel[3] = source[3];
+    }
+  }
+  view.buffer->userflags |= IB_RECT_INVALID | IB_DISPLAY_BUFFER_INVALID;
+  BKE_image_mark_dirty(view.image, view.buffer);
+  BKE_image_update_gputexture_delayed(
+      view.image, view.tile, view.buffer, int(rect.x), int(rect.y), int(rect.width), int(rect.height));
+  DEG_id_tag_update(&view.image->id, ID_RECALC_EDITORS | ID_RECALC_SOURCE);
+  WM_main_add_notifier(NC_IMAGE | NA_EDITED, view.image);
+}
+
 PyObject *commit_edits(Edits &edits, const char *name)
 {
   if (edits.empty()) {
@@ -311,25 +336,7 @@ PyObject *commit_edits(Edits &edits, const char *name)
             undo, view.image, view.buffer, &view.user, int(x), int(y), nullptr, nullptr, false, false);
       }
     }
-    float *destination = view.buffer->float_data_for_write() +
-                         (size_t(rect.y) * view.buffer->x + rect.x) * 4;
-    const float *source = edit->pixels.data();
-    for (uint32_t y = 0; y < rect.height; y++) {
-      for (uint32_t x = 0; x < rect.width; x++, source += 4) {
-        float *pixel = destination + (size_t(y) * view.buffer->x + x) * 4;
-        const float alpha = view.data ? 1.0f : source[3];
-        for (int c = 0; c < 3; c++) {
-          pixel[c] = source[c] * alpha;
-        }
-        pixel[3] = source[3];
-      }
-    }
-    view.buffer->userflags |= IB_RECT_INVALID | IB_DISPLAY_BUFFER_INVALID;
-    BKE_image_mark_dirty(view.image, view.buffer);
-    BKE_image_update_gputexture_delayed(
-        view.image, view.tile, view.buffer, int(rect.x), int(rect.y), int(rect.width), int(rect.height));
-    DEG_id_tag_update(&view.image->id, ID_RECALC_EDITORS | ID_RECALC_SOURCE);
-    WM_main_add_notifier(NC_IMAGE | NA_EDITED, view.image);
+    write_edit(*edit);
   }
   ED_image_undo_push_end();
   return PyLong_FromSize_t(edits.size());
@@ -526,6 +533,62 @@ PyObject *paint_pixels(PyObject *, PyObject *args)
                                    Py_ssize_t(pixels.size() * sizeof(float)));
 }
 
+PyObject *paint_tile_info(PyObject *, PyObject *args)
+{
+  PyObject *image, *number_value;
+  uint32_t number;
+  ImageTileView view;
+  if (!bpy_alloy_check_main() || !PyArg_ParseTuple(args, "OO:paint_tile_info", &image, &number_value) ||
+      !parse_index(number_value, IMA_UDIM_MAX, number) || !view.acquire(image, number, false))
+  {
+    return nullptr;
+  }
+  return Py_BuildValue("(iiO)", view.buffer->x, view.buffer->y, view.data ? Py_True : Py_False);
+}
+
+PyObject *paint_stage_tile(PyObject *, PyObject *args)
+{
+  PyObject *image, *number_value;
+  const char *pixels;
+  Py_ssize_t bytes;
+  uint32_t number;
+  TileEdit edit;
+  if (!bpy_alloy_check_main() ||
+      !PyArg_ParseTuple(args, "OOy#:paint_stage_tile", &image, &number_value, &pixels, &bytes) ||
+      !parse_index(number_value, IMA_UDIM_MAX, number) || !edit.view.acquire(image, number, true))
+  {
+    return nullptr;
+  }
+  if (ID_REAL_USERS(&edit.view.image->id) != 0 || edit.view.image->id.us != 0 ||
+      !(edit.view.tile->gen_flag & IMA_GEN_TILE) || !edit.view.image->packedfiles.is_empty())
+  {
+    PyErr_SetString(PyExc_ValueError, "Cooked pixels can only stage an unused generated tile");
+    return nullptr;
+  }
+  edit.rect = {0, 0, uint32_t(edit.view.buffer->x), uint32_t(edit.view.buffer->y)};
+  if (!edit.view.check_rect(edit.rect)) {
+    return nullptr;
+  }
+  const size_t count = size_t(edit.rect.width) * edit.rect.height * 4;
+  if (size_t(bytes) != count * sizeof(float)) {
+    PyErr_SetString(PyExc_ValueError, "Cooked material pixels do not match the UDIM dimensions");
+    return nullptr;
+  }
+  edit.pixels.resize(count);
+  std::memcpy(edit.pixels.data(), pixels, count * sizeof(float));
+  for (size_t i = 0; i < count; i++) {
+    const float value = edit.pixels[i];
+    if (!std::isfinite(value) || std::abs(value) > 65504.0f ||
+        (i % 4 == 3 && (value < 0.0f || value > 1.0f)))
+    {
+      PyErr_SetString(PyExc_ValueError, "Cooked material pixels are out of range");
+      return nullptr;
+    }
+  }
+  write_edit(edit);
+  Py_RETURN_NONE;
+}
+
 PyObject *paint_add_tile(PyObject *, PyObject *args)
 {
   if (!bpy_alloy_check_main()) {
@@ -577,6 +640,8 @@ PyMethodDef *bpy_alloy_paint_methods()
       {"paint_stroke", paint_stroke, METH_VARARGS, "Paint one UV stroke into a batch of UDIM layers."},
       {"paint_compose", paint_compose, METH_O, "Compose a batch of PBR texture rectangles."},
       {"paint_pixels", paint_pixels, METH_VARARGS, "Copy a UDIM rectangle as straight float RGBA."},
+      {"paint_tile_info", paint_tile_info, METH_VARARGS, "Read a resident float UDIM's dimensions and color role."},
+      {"paint_stage_tile", paint_stage_tile, METH_VARARGS, "Stage cooked pixels in a new unused UDIM."},
       {"paint_add_tile", paint_add_tile, METH_VARARGS, "Add a transparent float UDIM to an image."},
       {nullptr, nullptr, 0, nullptr},
   };

@@ -29,6 +29,8 @@
  */
 #define BPP_ABI_VERSION 1
 
+#define BPP_MATERIAL_ERROR_BYTES 512
+
 typedef enum BppPaintStatus {
   BppPaintStatus_Ok,
   BppPaintStatus_NoChange,
@@ -50,6 +52,8 @@ typedef enum BppSyncStatus {
   BppSyncStatus_QueueFull,
   BppSyncStatus_Unsupported,
 } BppSyncStatus;
+
+typedef struct BppMaterialCooker BppMaterialCooker;
 
 typedef struct BppSyncClient BppSyncClient;
 
@@ -91,6 +95,29 @@ typedef struct BppStats {
   uint32_t abi_version;
   uint32_t handle_size;
 } BppStats;
+
+typedef struct BppBytes {
+  const uint8_t *data;
+  size_t len;
+} BppBytes;
+
+typedef struct BppMaterialRequest {
+  struct BppBytes output;
+  struct BppBytes parameters_json;
+  uint32_t width;
+  uint32_t height;
+  uint32_t tile;
+  int32_t frame;
+  bool non_color;
+} BppMaterialRequest;
+
+typedef struct BppMaterialImage {
+  struct BppBytes name;
+  struct BppBytes native_f32_rgba;
+  uint32_t width;
+  uint32_t height;
+  bool non_color;
+} BppMaterialImage;
 
 typedef struct BppPaintLayer {
   const float *image;
@@ -134,11 +161,6 @@ typedef struct BppSyncOpen {
   struct BppSyncClient *client;
   enum BppSyncStatus status;
 } BppSyncOpen;
-
-typedef struct BppBytes {
-  const uint8_t *data;
-  size_t len;
-} BppBytes;
 
 typedef struct BppSyncSettings {
   uint32_t sample_rate;
@@ -208,6 +230,45 @@ struct BppStats bpp_ffi_stats(void);
  * Return the crate version as a static NUL-terminated string.
  */
 const char *bpp_ffi_version(void);
+
+/**
+ * Open an Alloy JSON (0), SBS (1), or MCMAT (2) package without accessing the filesystem.
+ *
+ * # Safety
+ * Readable input stays live for the call; optional error points to BPP_MATERIAL_ERROR_BYTES
+ * writable bytes. The caller owns the returned value and closes it exactly once.
+ */
+struct BppMaterialCooker *bpp_ffi_material_open(uint32_t format,
+                                                struct BppBytes input,
+                                                uint8_t *error);
+
+/**
+ * # Safety
+ * A non-null pointer is owned by the caller, was returned by material_open, and is not in use.
+ */
+void bpp_ffi_material_close(struct BppMaterialCooker *cooker);
+
+/**
+ * JSON array of output identifiers; view remains readable until the cooker closes.
+ *
+ * # Safety
+ * A non-null cooker is live and no mutating call may run concurrently.
+ */
+struct BppBytes bpp_ffi_material_outputs(const struct BppMaterialCooker *cooker);
+
+/**
+ * Cook one full tile; the byte view contains native-endian float RGBA until the next cook/close.
+ *
+ * # Safety
+ * The caller exclusively borrows a live cooker and keeps all inputs readable for the call.
+ * `images` has `image_count` aligned records. Optional `error` points to
+ * BPP_MATERIAL_ERROR_BYTES writable bytes and does not alias the inputs.
+ */
+struct BppBytes bpp_ffi_material_cook(struct BppMaterialCooker *cooker,
+                                      struct BppMaterialRequest request,
+                                      const struct BppMaterialImage *images,
+                                      size_t image_count,
+                                      uint8_t *error);
 
 /**
  * Composite straight RGBA. A null image selects the fill color; a null mask is fully opaque.

@@ -113,3 +113,16 @@ def compose_region(material, tile, rect):
         if stack:
             targets.append((image, tile, CHANNELS.index(channel), rect, stack))
     return _alloy.paint_compose(targets)
+
+
+def bind_outputs(material, *, node_name=""):
+    """Bind the saved paint outputs using the same undoable shader edit as a cooked material."""
+    from .alloy_material import bind
+
+    texture_set = material.get(_KEY)
+    if not texture_set or texture_set.get("mesh") is None:
+        raise ValueError("The active material has no Alloy paint texture set")
+    return bind(
+        material, texture_set["mesh"], texture_set["uv_map"],
+        texture_set["outputs"], node_name=node_name,
+    )

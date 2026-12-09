@@ -12,6 +12,7 @@ if "bpy" in locals():
 
 _modules = [
     "add_mesh_torus",
+    "alloy_material",
     "alloy_update",
     "anim",
     "assets",

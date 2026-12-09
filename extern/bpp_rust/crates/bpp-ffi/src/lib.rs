@@ -35,6 +35,7 @@
 pub mod abi;
 pub mod depsgraph;
 pub mod handle;
+pub mod material;
 pub mod paint;
 pub mod sync;
 
