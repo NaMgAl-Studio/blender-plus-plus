@@ -76,6 +76,9 @@ BLOCKLIST = [
     "image_mipmap_working_space.blend",
     "image_mipmap_world.blend",
     "image_mipmap_world_sun.blend",
+
+    ### Cycles only tests go here ###
+    "gsplat.*.blend",
 ]
 
 BLOCKLIST_METAL = [
