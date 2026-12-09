@@ -1,0 +1,440 @@
+/* SPDX-FileCopyrightText: 2026 NaMgAl-Studio contributors
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+
+/** \file
+ * \ingroup pythonintern
+ */
+
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+#include <array>
+#include <cstdint>
+#include <limits>
+
+#include "BKE_callbacks.hh"
+#include "BKE_global.hh"
+#include "BKE_lib_id.hh"
+#include "BLI_threads.h"
+#include "DNA_ID.h"
+#include "MEM_guardedalloc.h"
+#include "RNA_access.hh"
+#include "RNA_prototypes.hh"
+
+#include "bpp_rust.h"
+#include "bpy_alloy.hh"
+#include "bpy_rna.hh"
+
+namespace blender {
+
+enum class AlloyHandleKind : uint32_t {
+  Scene = 1,
+  Object = 2,
+  Material = 3,
+  Image = 4,
+  Speaker = 6,
+};
+
+static short handle_id_type(const uint32_t kind)
+{
+  switch (AlloyHandleKind(kind)) {
+    case AlloyHandleKind::Scene:
+      return ID_SCE;
+    case AlloyHandleKind::Object:
+      return ID_OB;
+    case AlloyHandleKind::Material:
+      return ID_MA;
+    case AlloyHandleKind::Image:
+      return ID_IM;
+    case AlloyHandleKind::Speaker:
+      return ID_SPK;
+  }
+  return 0;
+}
+
+static constexpr std::array invalidation_events = {
+    BKE_CB_EVT_LOAD_PRE,
+    BKE_CB_EVT_UNDO_PRE,
+    BKE_CB_EVT_REDO_PRE,
+    BKE_CB_EVT_DEPSGRAPH_UPDATE_POST,
+};
+static std::array<bCallbackFuncStore, invalidation_events.size()> invalidators{};
+static uint64_t generation = 1;
+static uint64_t file_generation = 1;
+
+static void invalidate(Main * /*bmain*/, PointerRNA ** /*pointers*/, int /*count*/, void * /*arg*/)
+{
+  if (BLI_thread_is_main() && generation <= std::numeric_limits<uint32_t>::max()) {
+    generation++;
+  }
+}
+
+static void invalidate_file(Main *, PointerRNA **, int, void *)
+{
+  if (BLI_thread_is_main()) {
+    file_generation++;
+  }
+}
+
+static bool check_main()
+{
+  if (!BLI_thread_is_main() || !G_MAIN) {
+    PyErr_SetString(PyExc_RuntimeError, "Alloy datablock operations require Blender's main thread");
+    return false;
+  }
+  return true;
+}
+
+static PyObject *snapshot(PyObject * /*self*/, PyObject *value)
+{
+  if (!check_main()) {
+    return nullptr;
+  }
+  const PointerRNA *ptr = pyrna_struct_as_ptr(value, RNA_ID);
+  if (!ptr) {
+    return nullptr;
+  }
+  const ID *id = static_cast<const ID *>(ptr->data);
+  const short type = GS(id->name);
+  uint32_t kind = 0;
+  for (const AlloyHandleKind candidate : {AlloyHandleKind::Scene,
+                                         AlloyHandleKind::Object,
+                                         AlloyHandleKind::Material,
+                                         AlloyHandleKind::Image,
+                                         AlloyHandleKind::Speaker})
+  {
+    if (handle_id_type(uint32_t(candidate)) == type) {
+      kind = uint32_t(candidate);
+      break;
+    }
+  }
+  if (kind == 0 || BKE_libblock_find_session_uid(G_MAIN, type, id->session_uid) != id) {
+    PyErr_SetString(PyExc_ValueError, "Expected a supported original Blender datablock");
+    return nullptr;
+  }
+  if (generation > std::numeric_limits<uint32_t>::max()) {
+    PyErr_SetString(PyExc_OverflowError, "Alloy snapshot generation exhausted");
+    return nullptr;
+  }
+  return Py_BuildValue("(III)", id->session_uid, kind, uint32_t(generation));
+}
+
+static bool as_uint32(PyObject *obj, uint32_t &result)
+{
+  const unsigned long number = PyLong_AsUnsignedLong(obj);
+  if (PyErr_Occurred()) {
+    return false;
+  }
+  if (number > std::numeric_limits<uint32_t>::max()) {
+    PyErr_SetString(PyExc_OverflowError, "Integer out of range for Alloy ABI");
+    return false;
+  }
+  result = uint32_t(number);
+  return true;
+}
+
+static PyObject *validate_snapshot(PyObject * /*self*/, PyObject *args)
+{
+  if (!check_main()) {
+    return nullptr;
+  }
+  BppHandle handle{};
+  PyObject *id_value, *kind_value, *generation_value;
+  int for_edit = 0;
+  if (!PyArg_ParseTuple(
+          args, "(OOO)|p:validate_snapshot", &id_value, &kind_value, &generation_value, &for_edit) ||
+      !as_uint32(id_value, handle.id) || !as_uint32(kind_value, handle.kind) ||
+      !as_uint32(generation_value, handle.generation))
+  {
+    return nullptr;
+  }
+  const short type = handle_id_type(handle.kind);
+  if (!type || !bpp_ffi_handle_is_valid(handle) || handle.generation != generation) {
+    PyErr_SetString(PyExc_ReferenceError, "Invalid or stale Alloy datablock snapshot");
+    return nullptr;
+  }
+  const ID *id = BKE_libblock_find_session_uid(G_MAIN, type, handle.id);
+  if (!id) {
+    PyErr_SetString(PyExc_ReferenceError, "The Alloy snapshot datablock no longer exists");
+    return nullptr;
+  }
+  if (for_edit && (ID_IS_LINKED(id) || ID_IS_OVERRIDE_LIBRARY(id))) {
+    PyErr_SetString(PyExc_PermissionError, "Alloy requires an editable local datablock");
+    return nullptr;
+  }
+  Py_RETURN_NONE;
+}
+
+static PyObject *place_stem(PyObject * /*self*/, PyObject *args)
+{
+  PyObject *reference_value, *origin_value, *start_value, *rate_value, *num_value, *den_value;
+  if (!PyArg_ParseTuple(args,
+                        "OOOOOO:place_stem",
+                        &reference_value,
+                        &origin_value,
+                        &start_value,
+                        &rate_value,
+                        &num_value,
+                        &den_value))
+  {
+    return nullptr;
+  }
+  const auto time_reference = PyLong_AsUnsignedLongLong(reference_value);
+  if (PyErr_Occurred()) {
+    return nullptr;
+  }
+  const auto origin_samples = PyLong_AsUnsignedLongLong(origin_value);
+  if (PyErr_Occurred()) {
+    return nullptr;
+  }
+  const auto start_frame = PyLong_AsLongLong(start_value);
+  uint32_t sample_rate, fps_num, fps_den;
+  if (PyErr_Occurred() || !as_uint32(rate_value, sample_rate) || !as_uint32(num_value, fps_num) ||
+      !as_uint32(den_value, fps_den))
+  {
+    return nullptr;
+  }
+  const BppStemPlacement result = bpp_ffi_place_stem(
+      time_reference, origin_samples, start_frame, sample_rate, fps_num, fps_den);
+  if (result.status) {
+    PyErr_SetString(PyExc_ValueError, "Invalid stem rate or resulting frame");
+    return nullptr;
+  }
+  return Py_BuildValue("(Ld)", static_cast<long long>(result.frame), result.delay_seconds);
+}
+
+struct SyncHandle {
+  BppSyncClient *client;
+  uint64_t file;
+
+  ~SyncHandle()
+  {
+    bpp_ffi_sync_close(client);
+  }
+};
+
+static constexpr const char *sync_capsule = "_alloy.sync_client";
+
+static void sync_free(PyObject *capsule)
+{
+  MEM_delete(static_cast<SyncHandle *>(PyCapsule_GetPointer(capsule, sync_capsule)));
+}
+
+static SyncHandle *sync_handle(PyObject *capsule)
+{
+  if (!check_main()) {
+    return nullptr;
+  }
+  return static_cast<SyncHandle *>(PyCapsule_GetPointer(capsule, sync_capsule));
+}
+
+static bool sync_is_current(SyncHandle &handle)
+{
+  if (handle.file != file_generation && handle.client) {
+    bpp_ffi_sync_close(handle.client);
+    handle.client = nullptr;
+  }
+  if (!handle.client) {
+    PyErr_SetString(PyExc_ReferenceError, "Alloy Sync connection has closed");
+    return false;
+  }
+  return true;
+}
+
+static BppBytes byte_view(const char *bytes, const Py_ssize_t size)
+{
+  return {reinterpret_cast<const uint8_t *>(bytes), size_t(size)};
+}
+
+static PyObject *sync_error(BppSyncStatus status)
+{
+  switch (status) {
+    case BppSyncStatus_Unsupported:
+      PyErr_SetString(PyExc_NotImplementedError, "Local Alloy Sync requires Linux");
+      break;
+    case BppSyncStatus_NotWriter:
+      PyErr_SetString(PyExc_PermissionError, "The Alloy Sync peer owns transport");
+      break;
+    case BppSyncStatus_NotReady:
+    case BppSyncStatus_QueueFull:
+      PyErr_SetString(PyExc_BlockingIOError,
+                      status == BppSyncStatus_NotReady ? "Alloy Sync handshake is incomplete" :
+                                                        "Alloy Sync command queue is full");
+      break;
+    case BppSyncStatus_Disconnected:
+      PyErr_SetString(PyExc_ConnectionError, "The Alloy Sync connection is unavailable");
+      break;
+    default:
+      PyErr_SetString(PyExc_ValueError, "Invalid Alloy Sync message or configuration");
+      break;
+  }
+  return nullptr;
+}
+
+static PyObject *sync_open(PyObject * /*self*/, PyObject *args)
+{
+  if (!check_main()) {
+    return nullptr;
+  }
+  const char *project, *session, *path = "";
+  Py_ssize_t project_len, session_len, path_len = 0;
+  PyObject *num, *den, *rate, *buffer;
+  int hour, minute, second, frame, drop = 0, writer = 0;
+  if (!PyArg_ParseTuple(args,
+                        "s#s#OOOO(iiii)|pps#:sync_open",
+                        &project,
+                        &project_len,
+                        &session,
+                        &session_len,
+                        &num,
+                        &den,
+                        &rate,
+                        &buffer,
+                        &hour,
+                        &minute,
+                        &second,
+                        &frame,
+                        &drop,
+                        &writer,
+                        &path,
+                        &path_len))
+  {
+    return nullptr;
+  }
+  BppSyncSettings settings{};
+  if (!as_uint32(num, settings.fps_num) || !as_uint32(den, settings.fps_den) ||
+      !as_uint32(rate, settings.sample_rate) || !as_uint32(buffer, settings.buffer_size))
+  {
+    return nullptr;
+  }
+  if (hour < 0 || hour >= 24 || minute < 0 || minute >= 60 || second < 0 || second >= 60 ||
+      frame < 0 || frame >= 30)
+  {
+    PyErr_SetString(PyExc_ValueError, "Invalid Alloy Sync timecode origin");
+    return nullptr;
+  }
+  settings.timecode_origin[0] = uint8_t(hour);
+  settings.timecode_origin[1] = uint8_t(minute);
+  settings.timecode_origin[2] = uint8_t(second);
+  settings.timecode_origin[3] = uint8_t(frame);
+  settings.drop_frame = drop;
+  settings.can_write = writer;
+  const BppSyncOpen result = bpp_ffi_sync_open(byte_view(project, project_len),
+                                              byte_view(session, session_len),
+                                              byte_view(path, path_len),
+                                              settings);
+  if (!result.client) {
+    return sync_error(result.status);
+  }
+  SyncHandle *handle = MEM_new<SyncHandle>(__func__, result.client, file_generation);
+  PyObject *capsule = PyCapsule_New(handle, sync_capsule, sync_free);
+  if (!capsule) {
+    MEM_delete(handle);
+  }
+  return capsule;
+}
+
+static PyObject *sync_close(PyObject * /*self*/, PyObject *capsule)
+{
+  SyncHandle *handle = sync_handle(capsule);
+  if (!handle) {
+    return nullptr;
+  }
+  bpp_ffi_sync_close(handle->client);
+  handle->client = nullptr;
+  Py_RETURN_NONE;
+}
+
+static PyObject *sync_poll(PyObject * /*self*/, PyObject *capsule)
+{
+  SyncHandle *handle = sync_handle(capsule);
+  if (!handle || !sync_is_current(*handle)) {
+    return nullptr;
+  }
+  const BppSyncEvent event = bpp_ffi_sync_poll(handle->client);
+  const char *kind;
+  switch (event.status) {
+    case BppSyncStatus_Idle:
+      Py_RETURN_NONE;
+    case BppSyncStatus_ReadyReader:
+      kind = "reader";
+      break;
+    case BppSyncStatus_ReadyWriter:
+      kind = "writer";
+      break;
+    case BppSyncStatus_Message:
+      kind = "message";
+      break;
+    case BppSyncStatus_Disconnected:
+      kind = "disconnected";
+      break;
+    default:
+      return sync_error(event.status);
+  }
+  PyObject *result = Py_BuildValue(
+      "(sy#)", kind, reinterpret_cast<const char *>(event.bytes.data), Py_ssize_t(event.bytes.len));
+  if (event.status == BppSyncStatus_Disconnected) {
+    bpp_ffi_sync_close(handle->client);
+    handle->client = nullptr;
+  }
+  return result;
+}
+
+static PyObject *sync_send(PyObject * /*self*/, PyObject *args)
+{
+  PyObject *capsule;
+  const char *message;
+  Py_ssize_t size;
+  if (!PyArg_ParseTuple(args, "Oy#:sync_send", &capsule, &message, &size)) {
+    return nullptr;
+  }
+  SyncHandle *handle = sync_handle(capsule);
+  if (!handle || !sync_is_current(*handle)) {
+    return nullptr;
+  }
+  const BppSyncStatus status = bpp_ffi_sync_send(handle->client, byte_view(message, size));
+  if (status != BppSyncStatus_Idle) {
+    return sync_error(status);
+  }
+  Py_RETURN_NONE;
+}
+
+static PyMethodDef alloy_methods[] = {
+    {"snapshot", snapshot, METH_O, "Capture a generation-checked original datablock."},
+    {"validate_snapshot", validate_snapshot, METH_VARARGS, "Reject stale or noneditable snapshots."},
+    {"place_stem", place_stem, METH_VARARGS, "Resolve a BWF timestamp into a scene frame and delay."},
+    {"sync_open", sync_open, METH_VARARGS, "Start a local Alloy Sync worker for the current file."},
+    {"sync_close", sync_close, METH_O, "Close an Alloy Sync connection."},
+    {"sync_poll", sync_poll, METH_O, "Read a single validated Alloy Sync event without waiting."},
+    {"sync_send", sync_send, METH_VARARGS, "Queue a JSON Alloy Sync message without waiting."},
+    {nullptr, nullptr, 0, nullptr},
+};
+
+PyObject *BPyInit__alloy()
+{
+  const BppStats stats = bpp_ffi_stats();
+  if (stats.abi_version != BPP_ABI_VERSION || stats.handle_size != sizeof(BppHandle)) {
+    PyErr_SetString(PyExc_ImportError, "Incompatible Alloy studio ABI");
+    return nullptr;
+  }
+  static bool callbacks_registered = false;
+  if (!callbacks_registered && check_main()) {
+    static bCallbackFuncStore file_invalidator{};
+    file_invalidator.func = invalidate_file;
+    BKE_callback_add(&file_invalidator, BKE_CB_EVT_LOAD_PRE);
+    for (size_t i = 0; i < invalidation_events.size(); i++) {
+      invalidators[i].func = invalidate;
+      BKE_callback_add(&invalidators[i], invalidation_events[i]);
+    }
+    callbacks_registered = true;
+  }
+  if (!callbacks_registered) {
+    return nullptr;
+  }
+  static PyModuleDef module = {
+      PyModuleDef_HEAD_INIT, "_alloy", "Internal Alloy studio ABI.", -1, alloy_methods,
+  };
+  return PyModule_Create(&module);
+}
+
+}  // namespace blender

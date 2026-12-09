@@ -147,6 +147,12 @@ set(LIB
   PRIVATE bf::dependencies::optional::sdl
 )
 
+if(WITH_ALLOY_STUDIO)
+  list(APPEND SRC bpy_alloy.cc bpy_alloy.hh)
+  list(APPEND LIB PRIVATE bpp_studio_ffi)
+  add_definitions(-DWITH_ALLOY_STUDIO)
+endif()
+
 # Only to check if `buildinfo` is available.
 if(WITH_BUILDINFO)
   add_definitions(-DBUILD_DATE)

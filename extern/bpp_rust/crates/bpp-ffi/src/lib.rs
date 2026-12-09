@@ -35,6 +35,7 @@
 pub mod abi;
 pub mod depsgraph;
 pub mod handle;
+pub mod sync;
 
 pub use abi::{
     BPP_ABI_VERSION, BppDirtyMask, BppStats, bpp_ffi_abi_version, bpp_ffi_dirty_flag_name,

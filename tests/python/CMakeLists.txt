@@ -515,6 +515,13 @@ if(WITH_ALLOY_UPDATER)
   )
 endif()
 
+if(WITH_ALLOY_STUDIO)
+  add_blender_test(
+    script_alloy_bridge
+    --python ${CMAKE_CURRENT_LIST_DIR}/alloy_bridge.py
+  )
+endif()
+
 if(WITH_GPU_BACKEND_TESTS)
   if(WITH_OPENGL_BACKEND)
     add_blender_test(

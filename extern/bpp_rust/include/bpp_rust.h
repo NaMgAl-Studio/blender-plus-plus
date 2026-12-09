@@ -7,8 +7,9 @@
 /*
  * C ABI between the Alloy C++ core and the Rust studio layer (`extern/bpp_rust`).
  *
- * Every function in this header is `extern "C"`, does not throw, and never allocates on
- * behalf of the caller. Handles are plain values: no pointer is ever owned by Rust.
+ * Every function in this header is `extern "C"` and does not throw. Blender datablocks
+ * are referenced by plain value handles. Rust-owned clients use an explicit close call;
+ * returned byte views are borrowed for the documented lifetime.
  */
 
 
@@ -27,6 +28,27 @@
  * Version of the C ABI contract, independent of crate semver.
  */
 #define BPP_ABI_VERSION 1
+
+typedef enum BppSyncStatus {
+  BppSyncStatus_Idle,
+  BppSyncStatus_ReadyReader,
+  BppSyncStatus_ReadyWriter,
+  BppSyncStatus_Message,
+  BppSyncStatus_Disconnected,
+  BppSyncStatus_Invalid,
+  BppSyncStatus_NotReady,
+  BppSyncStatus_NotWriter,
+  BppSyncStatus_QueueFull,
+  BppSyncStatus_Unsupported,
+} BppSyncStatus;
+
+typedef struct BppSyncClient BppSyncClient;
+
+typedef struct BppStemPlacement {
+  int64_t frame;
+  double delay_seconds;
+  int32_t status;
+} BppStemPlacement;
 
 /**
  * Opaque reference to one datablock living in the C++ core.
@@ -61,6 +83,31 @@ typedef struct BppStats {
   uint32_t handle_size;
 } BppStats;
 
+typedef struct BppSyncOpen {
+  struct BppSyncClient *client;
+  enum BppSyncStatus status;
+} BppSyncOpen;
+
+typedef struct BppBytes {
+  const uint8_t *data;
+  size_t len;
+} BppBytes;
+
+typedef struct BppSyncSettings {
+  uint32_t sample_rate;
+  uint32_t buffer_size;
+  uint32_t fps_num;
+  uint32_t fps_den;
+  uint8_t timecode_origin[4];
+  bool drop_frame;
+  bool can_write;
+} BppSyncSettings;
+
+typedef struct BppSyncEvent {
+  enum BppSyncStatus status;
+  struct BppBytes bytes;
+} BppSyncEvent;
+
 /**
  * C-compatible mirror of the Depsgraph recalc bitmask.
  */
@@ -69,6 +116,16 @@ typedef uint32_t BppDirtyMask;
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
+
+/**
+ * Convert the absolute BWF sample timestamp to the previous scene frame and exact residual.
+ */
+struct BppStemPlacement bpp_ffi_place_stem(uint64_t time_reference,
+                                           uint64_t origin_samples,
+                                           int64_t start_frame,
+                                           uint32_t sample_rate,
+                                           uint32_t fps_num,
+                                           uint32_t fps_den);
 
 /**
  * Return the ABI version expected by this Rust library.
@@ -104,6 +161,43 @@ struct BppStats bpp_ffi_stats(void);
  * Return the crate version as a static NUL-terminated string.
  */
 const char *bpp_ffi_version(void);
+
+/**
+ * Start a worker without performing I/O on the calling thread. An empty path uses Dori's socket.
+ *
+ * # Safety
+ * Nonempty input buffers must be readable and stable for this call. The returned client belongs
+ * to the caller, and must be closed once. All operations on it must use the same host thread.
+ */
+struct BppSyncOpen bpp_ffi_sync_open(struct BppBytes project,
+                                     struct BppBytes session,
+                                     struct BppBytes path,
+                                     struct BppSyncSettings settings);
+
+/**
+ * Drop an Alloy-owned client without waiting for worker I/O.
+ *
+ * # Safety
+ * `client` must be null or a live pointer returned by `bpp_ffi_sync_open`.
+ */
+void bpp_ffi_sync_close(struct BppSyncClient *client);
+
+/**
+ * Pop a worker event. The view expires at the next poll or when the client is closed.
+ *
+ * # Safety
+ * `client` must be null or a live pointer owned by the calling thread.
+ */
+struct BppSyncEvent bpp_ffi_sync_poll(struct BppSyncClient *client);
+
+/**
+ * Queue a complete JSON `BridgeMessage` without waiting for the peer.
+ *
+ * # Safety
+ * `client` must be null or a live pointer owned by the calling thread. `message` must remain
+ * readable for this call; the worker never borrows the caller's memory.
+ */
+enum BppSyncStatus bpp_ffi_sync_send(struct BppSyncClient *client, struct BppBytes message);
 
 #ifdef __cplusplus
 }  // extern "C"
