@@ -6,9 +6,22 @@
 
 #include <cstdint>
 
+#include "session/buffers.h"
 #include "util/defines.h"
 
 CCL_NAMESPACE_BEGIN
+
+inline bool temporal_oidn_supports_buffer(const BufferParams &buffer)
+{
+  /* The viewport enables approximation even when there is no shadow catcher pass. */
+  return buffer.width == buffer.full_width && buffer.height == buffer.full_height &&
+         buffer.full_x == 0 && buffer.full_y == 0 && buffer.window_x == 0 && buffer.window_y == 0 &&
+         buffer.window_width == buffer.width && buffer.window_height == buffer.height &&
+         buffer.width > 0 && buffer.height > 0 &&
+         int64_t(buffer.width) * buffer.height <= 1920 * 1080 &&
+         !buffer.use_transparent_background &&
+         buffer.get_pass_offset(PASS_SHADOW_CATCHER_MATTE) == PASS_UNUSED;
+}
 
 /* Progressive samples of a view always use the same immutable preceding view. */
 class TemporalOIDNHistory {

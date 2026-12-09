@@ -21,3 +21,8 @@ set(LIB
 )
 
 blender_add_lib(extern_hipew "${SRC}" "${INC}" "${INC_SYS}" "${LIB}")
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # Do not let Hipew's function pointers replace HIP functions in loaded libraries.
+  set_target_properties(extern_hipew PROPERTIES C_VISIBILITY_PRESET hidden)
+endif()

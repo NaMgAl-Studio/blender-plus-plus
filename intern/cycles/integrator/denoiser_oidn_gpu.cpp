@@ -348,16 +348,9 @@ bool OIDNDenoiserGPU::denoise_run(const DenoiseContext &context, const DenoisePa
     const int normal = context.pass_denoising_normal;
     const bool eligible = hip_queue.temporal_oidn_available() &&
                           context.render_buffers->buffer.device == denoiser_device_ &&
-                          params_.upscale_factor == 1.0f && buffer.width == buffer.full_width &&
-                          buffer.height == buffer.full_height && buffer.full_x == 0 &&
-                          buffer.full_y == 0 && buffer.window_x == 0 && buffer.window_y == 0 &&
-                          buffer.window_width == buffer.width &&
-                          buffer.window_height == buffer.height && buffer.width > 0 &&
-                          buffer.height > 0 &&
-                          int64_t(buffer.width) * buffer.height <= 1920 * 1080 &&
+                          params_.upscale_factor == 1.0f && temporal_oidn_supports_buffer(buffer) &&
                           depth != PASS_UNUSED && motion != PASS_UNUSED && weight != PASS_UNUSED &&
-                          normal != PASS_UNUSED && !buffer.use_transparent_background &&
-                          !buffer.use_approximate_shadow_catcher && context.num_samples > 0;
+                          normal != PASS_UNUSED && context.num_samples > 0;
     if (eligible) {
       if (!temporal_buffers_) {
         temporal_buffers_ = make_unique<TemporalBuffers>(
