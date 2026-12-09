@@ -29,6 +29,8 @@
  */
 #define BPP_ABI_VERSION 1
 
+#define BPP_FONT_ERROR_BYTES 512
+
 #define BPP_MATERIAL_ERROR_BYTES 512
 
 typedef enum BppPaintStatus {
@@ -56,6 +58,8 @@ typedef enum BppSyncStatus {
 typedef struct BppMaterialCooker BppMaterialCooker;
 
 typedef struct BppSyncClient BppSyncClient;
+
+typedef struct BppVerifiedFont BppVerifiedFont;
 
 typedef struct BppStemPlacement {
   int64_t frame;
@@ -100,6 +104,20 @@ typedef struct BppBytes {
   const uint8_t *data;
   size_t len;
 } BppBytes;
+
+typedef struct BppFontRequest {
+  struct BppBytes manifest;
+  struct BppBytes root;
+  struct BppBytes family;
+  struct BppBytes style;
+  struct BppBytes text;
+} BppFontRequest;
+
+typedef struct BppFontView {
+  struct BppBytes bytes;
+  struct BppBytes path;
+  struct BppBytes info;
+} BppFontView;
 
 typedef struct BppMaterialRequest {
   struct BppBytes output;
@@ -230,6 +248,27 @@ struct BppStats bpp_ffi_stats(void);
  * Return the crate version as a static NUL-terminated string.
  */
 const char *bpp_ffi_version(void);
+
+/**
+ * Resolve a local, single-face font. The caller owns the result until close.
+ *
+ * # Safety
+ * All byte views remain readable for the call. If non-null, `error` is a distinct
+ * writable BPP_FONT_ERROR_BYTES-byte array.
+ */
+struct BppVerifiedFont *bpp_ffi_font_resolve(struct BppFontRequest request, uint8_t *error);
+
+/**
+ * # Safety
+ * If non-null, `font` is a live font returned by resolve. Borrowed views expire on close.
+ */
+struct BppFontView bpp_ffi_font_view(const struct BppVerifiedFont *font);
+
+/**
+ * # Safety
+ * The caller consumes a live, non-null resolve result exactly once after use.
+ */
+void bpp_ffi_font_close(struct BppVerifiedFont *font);
 
 /**
  * Open an Alloy JSON (0), SBS (1), or MCMAT (2) package without accessing the filesystem.

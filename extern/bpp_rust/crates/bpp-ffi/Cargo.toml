@@ -14,6 +14,7 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 bpp-bridge = { path = "../bpp-bridge" }
+bpp-fonts = { path = "../bpp-fonts" }
 bpp-matgraph = { path = "../bpp-matgraph" }
 bpp-paint = { path = "../bpp-paint" }
 serde_json.workspace = true

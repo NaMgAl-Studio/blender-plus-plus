@@ -435,7 +435,8 @@ PyObject *BPyInit__alloy()
       PyModuleDef_HEAD_INIT, "_alloy", "Internal Alloy studio ABI.", -1, alloy_methods,
   };
   PyObject *result = PyModule_Create(&module);
-  if (result && (PyModule_AddFunctions(result, bpy_alloy_paint_methods()) < 0 ||
+  if (result && (PyModule_AddFunctions(result, bpy_alloy_font_methods()) < 0 ||
+                 PyModule_AddFunctions(result, bpy_alloy_paint_methods()) < 0 ||
                  PyModule_AddFunctions(result, bpy_alloy_material_methods()) < 0))
   {
     Py_CLEAR(result);

@@ -525,6 +525,7 @@ name = "bpp-ffi"
 version = "0.1.0"
 dependencies = [
  "bpp-bridge",
+ "bpp-fonts",
  "bpp-matgraph",
  "bpp-paint",
  "cxx",
@@ -536,7 +537,13 @@ dependencies = [
 name = "bpp-fonts"
 version = "0.1.0"
 dependencies = [
+ "hex",
+ "ring",
+ "rustix 1.1.6",
  "serde",
+ "tempfile",
+ "ttf-parser",
+ "unicode-script",
 ]
 
 [[package]]

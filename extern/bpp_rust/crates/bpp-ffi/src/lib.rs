@@ -34,6 +34,7 @@
 
 pub mod abi;
 pub mod depsgraph;
+pub mod font;
 pub mod handle;
 pub mod material;
 pub mod paint;
