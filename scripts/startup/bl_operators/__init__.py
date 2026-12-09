@@ -12,6 +12,7 @@ if "bpy" in locals():
 
 _modules = [
     "add_mesh_torus",
+    "alloy_update",
     "anim",
     "assets",
     "bone_selection_sets",
@@ -61,6 +62,7 @@ del _namespace
 def register():
     from bpy.utils import register_class
     from . import (
+        alloy_update,
         bone_selection_sets,
         copy_global_transform,
     )
@@ -69,6 +71,7 @@ def register():
         for cls in mod.classes:
             register_class(cls)
 
+    alloy_update.register()
     bone_selection_sets.register()
     copy_global_transform.register()
 
@@ -76,10 +79,12 @@ def register():
 def unregister():
     from bpy.utils import unregister_class
     from . import (
+        alloy_update,
         bone_selection_sets,
         copy_global_transform,
     )
 
+    alloy_update.unregister()
     bone_selection_sets.unregister()
     copy_global_transform.unregister()
 

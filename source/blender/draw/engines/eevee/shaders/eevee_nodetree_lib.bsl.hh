@@ -7,6 +7,7 @@
 #include "infos/eevee_common_infos.hh"
 #include "infos/eevee_geom_infos.hh"
 
+#include "draw_gsplat_lib.bsl.hh"
 #include "draw_intersect_lib.glsl"
 #include "draw_model.bsl.hh"
 #include "draw_view.bsl.hh"
@@ -919,9 +920,10 @@ float derivative_scale_get()
  *
  * \{ */
 
-/* Point clouds and curves are not compatible with volume grids.
+/* Point clouds and curves and splats are not compatible with volume grids.
  * They will fall back to their own attributes loading. */
-#if defined(MAT_VOLUME) && !defined(MAT_GEOM_CURVES) && !defined(MAT_GEOM_POINTCLOUD)
+#if defined(MAT_VOLUME) && !defined(MAT_GEOM_CURVES) && !defined(MAT_GEOM_POINTCLOUD) && \
+    !defined(MAT_GEOM_GSPLAT)
 #  if defined(VOLUME_INFO_LIB) && !defined(MAT_GEOM_WORLD)
 /* We could just check for GRID_ATTRIBUTES but this avoids for header dependency. */
 #    define GRID_ATTRIBUTES_LOAD_POST
@@ -952,6 +954,16 @@ float4 attr_load_color_post(float4 attr)
 /** \} */
 
 /* -------------------------------------------------------------------- */
+void gsplat_transmittance()
+{
+#ifdef MAT_GEOM_GSPLAT
+  float alpha = draw::gsplat::evaluate_gaussian(gsplat_interp.billboard_co,
+                                                gsplat_interp_flat.opacity);
+  alpha = saturate(alpha * (256.0f / 255.0f));
+  g_transmittance = float3(1.0f) - alpha * saturate(float3(1.0f) - g_transmittance);
+#endif
+}
+
 /** \name Uniform Attributes
  *
  * TODO(@fclem): These implementation details should concern the DRWContext and not be a fix on

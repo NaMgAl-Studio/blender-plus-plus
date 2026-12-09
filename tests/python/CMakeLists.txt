@@ -507,6 +507,14 @@ add_blender_test(
   --python ${CMAKE_CURRENT_LIST_DIR}/bl_pyapi_bpy_app.py
 )
 
+if(WITH_ALLOY_UPDATER)
+  add_blender_test_allow_error(
+    script_alloy_updater
+    --offline-mode
+    --python ${CMAKE_CURRENT_LIST_DIR}/alloy_updater.py
+  )
+endif()
+
 if(WITH_GPU_BACKEND_TESTS)
   if(WITH_OPENGL_BACKEND)
     add_blender_test(
@@ -1130,6 +1138,7 @@ if((WITH_CYCLES OR WITH_GPU_RENDER_TESTS) AND TEST_SRC_DIR_EXISTS)
     camera
     colorspace
     bsdf
+    gsplat
     hair
     image_colorspace
     image_data_types
@@ -1675,6 +1684,13 @@ if(WITH_IO_PLY AND TEST_SRC_DIR_EXISTS)
     --
     --testdir "${TEST_SRC_DIR}/io_tests/ply"
     --outdir "${TEST_OUT_DIR}/io_ply"
+  )
+endif()
+
+if(WITH_IO_SPZ)
+  add_blender_test_allow_error(
+    io_spz_pointcloud_import
+    --python ${CMAKE_CURRENT_LIST_DIR}/io_spz_import_test.py
   )
 endif()
 

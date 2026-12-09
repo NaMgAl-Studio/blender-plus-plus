@@ -11,6 +11,7 @@
 
 #include "kernel/geom/attribute.h"
 #include "kernel/geom/curve.h"
+#include "kernel/geom/gsplat.h"
 #include "kernel/geom/motion_triangle.h"
 #include "kernel/geom/object.h"
 #include "kernel/geom/point.h"
@@ -172,6 +173,18 @@ ccl_device_inline void set_data_float4(const dual4 data, bool derivatives, ccl_p
   if (derivatives) {
     copy_v4_v4(fval + 4, data.dx);
     copy_v4_v4(fval + 8, data.dy);
+  }
+}
+
+ccl_device_inline void set_data_quaternion(const dual<Quaternion> data,
+                                           bool derivatives,
+                                           ccl_private void *val)
+{
+  ccl_private float *fval = static_cast<ccl_private float *>(val);
+  copy_v4_qt(fval, data.val);
+  if (derivatives) {
+    copy_v4_qt(fval + 4, data.dx);
+    copy_v4_qt(fval + 8, data.dy);
   }
 }
 
@@ -417,6 +430,26 @@ ccl_device_template_spec bool set_attribute(const dual4 v,
 {
   if (is_type_float4(type)) {
     set_data_float4(v, derivatives, val);
+    return true;
+  }
+  if (is_type_float3(type)) {
+    set_data_float3(make_float3(v), derivatives, val);
+    return true;
+  }
+  if (type == TypeFloat) {
+    set_data_float(average(make_float3(v)), derivatives, val);
+    return true;
+  }
+  return false;
+}
+
+ccl_device_template_spec bool set_attribute(const dual<Quaternion> v,
+                                            const TypeDesc type,
+                                            bool derivatives,
+                                            ccl_private void *val)
+{
+  if (is_type_float4(type)) {
+    set_data_quaternion(v, derivatives, val);
     return true;
   }
   if (is_type_float3(type)) {
@@ -918,6 +951,9 @@ ccl_device_inline bool osl_shared_get_object_attribute(KernelGlobals kg,
   if (desc.type == NODE_ATTR_FLOAT4 || desc.type == NODE_ATTR_RGBA) {
     return osl_shared_get_object_attribute_impl<float4>(kg, sd, desc, type, derivatives, val);
   }
+  if (desc.type == NODE_ATTR_QUATERNION) {
+    return osl_shared_get_object_attribute_impl<Quaternion>(kg, sd, desc, type, derivatives, val);
+  }
   if (desc.type == NODE_ATTR_MATRIX) {
     const Transform tfm = primitive_attribute_matrix(kg, desc);
     return set_attribute_matrix(tfm, type, val);
@@ -1178,7 +1214,7 @@ ccl_device_inline bool osl_shared_get_object_standard_attribute(KernelGlobals kg
 #ifdef __POINTCLOUD__
   /* Point Attributes */
   if (name == DeviceStrings::u_is_point) {
-    const float f = (sd->type & PRIMITIVE_POINT) != 0;
+    const float f = (sd->type & PRIMITIVE_ANY_POINT) != 0;
     return set_attribute(f, type, derivatives, val);
   }
   if (name == DeviceStrings::u_point_radius) {
@@ -1213,6 +1249,13 @@ ccl_device_inline bool osl_shared_get_object_standard_attribute(KernelGlobals kg
     }
     return set_attribute(f, type, derivatives, val);
   }
+#if defined(__GSPLATS__)
+  /* Gaussian splats attributes. */
+  if (sd->type & PRIMITIVE_GSPLAT && name == DeviceStrings::u_geom_radiance) {
+    const float3 radiance = gsplat_radiance(kg, *sd);
+    return set_attribute(radiance, type, derivatives, val);
+  }
+#endif
   return osl_shared_get_background_attribute(kg, sg, sd, name, type, derivatives, val);
 }
 

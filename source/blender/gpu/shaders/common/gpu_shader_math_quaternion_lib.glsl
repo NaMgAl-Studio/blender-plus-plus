@@ -14,6 +14,11 @@ struct Quaternion {
     return {1, 0, 0, 0};
   }
 
+  static Quaternion from_float4(float4 v)
+  {
+    return {v.x, v.y, v.z, v.w};
+  }
+
   float4 as_float4() const
   {
     return float4(this->x, this->y, this->z, this->w);
@@ -45,6 +50,20 @@ float3 transform_point_by_quaternion(Quaternion q, float3 v)
   const Quaternion result = math_quaternion_multiply(math_quaternion_multiply(q, v_quat),
                                                      quaternion_conjugate(q));
   return float3(result.y, result.z, result.w);
+}
+
+float3x3 quaternion_to_float3x3(Quaternion q)
+{
+  return float3x3(
+      float3(1.0f - 2.0f * (q.y * q.y + q.z * q.z),
+             2.0f * (q.x * q.y + q.w * q.z),
+             2.0f * (q.x * q.z - q.w * q.y)),
+      float3(2.0f * (q.x * q.y - q.w * q.z),
+             1.0f - 2.0f * (q.x * q.x + q.z * q.z),
+             2.0f * (q.y * q.z + q.w * q.x)),
+      float3(2.0f * (q.x * q.z + q.w * q.y),
+             2.0f * (q.y * q.z - q.w * q.x),
+             1.0f - 2.0f * (q.x * q.x + q.y * q.y)));
 }
 
 /** \} */

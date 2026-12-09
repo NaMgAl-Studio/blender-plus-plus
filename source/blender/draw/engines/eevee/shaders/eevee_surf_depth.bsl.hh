@@ -14,7 +14,9 @@ FRAGMENT_SHADER_CREATE_INFO(eevee_nodetree)
 FRAGMENT_SHADER_CREATE_INFO(eevee_clip_plane)
 FRAGMENT_SHADER_CREATE_INFO(eevee_geom_iface_info)
 
-#include "draw_curves_lib.glsl" /* IWYU pragma: export. For nodetree functions. */
+#include "draw_curves_lib.glsl"   /* IWYU pragma: export. For nodetree functions. */
+#include "draw_gsplat_lib.bsl.hh" /* IWYU pragma: export. For nodetree functions. */
+
 #include "eevee_nodetree_frag_lib.glsl"
 #include "eevee_sampling_lib.bsl.hh"
 #include "eevee_surf_common.bsl.hh"
@@ -66,17 +68,17 @@ bool surf_depth_discard_context([[resource_table]] PipelineConstants &pipe,
 {
   if (pipe.use_transparency) [[static_branch]] {
     const ViewMatrices view = views.get(0);
-
     init_globals(uni, view, front_face);
     if (ray_depth_override >= 0.0f) { g_data.ray_depth = ray_depth_override; }
 
     nodetree_surface(0.0f);
+    gsplat_transmittance();
 
     float noise_offset = sampling.rng_1D_get(SAMPLING_TRANSPARENCY);
     float threshold = hashed_transparency::alpha_threshold(
         uni.pipeline_buf.alpha_hash_scale, noise_offset, g_data.P);
-
     float transparency = average(g_transmittance);
+
     if (transparency > threshold) {
       return true;
     }

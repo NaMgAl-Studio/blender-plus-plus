@@ -57,6 +57,7 @@
 /* for notifiers */
 #include "WM_api.hh"
 #include "WM_types.hh"
+#include "wm_files.hh"
 
 #include "../generic/py_capi_rna.hh"
 #include "../generic/py_capi_utils.hh"
@@ -747,6 +748,23 @@ static PyObject *bpy_app_is_job_running(PyObject * /*self*/, PyObject *args, PyO
   return PyBool_FromLong(WM_jobs_has_running_type(wm, job_type_enum.value));
 }
 
+PyDoc_STRVAR(
+    /* Wrap. */
+    bpy_app_has_unsaved_session_changes_doc,
+    ".. function:: has_unsaved_session_changes()\n"
+    "\n"
+    "   Check whether closing the current file would lose unsaved changes, "
+    "including modified images and asset catalogs.\n"
+    "\n"
+    "   :return: Whether the current file or session has unsaved changes.\n"
+    "   :rtype: bool\n");
+static PyObject *bpy_app_has_unsaved_session_changes(PyObject * /*self*/, PyObject * /*args*/)
+{
+  const Main *bmain = G_MAIN;
+  const auto *wm = bmain ? static_cast<const wmWindowManager *>(bmain->wm.first) : nullptr;
+  return PyBool_FromLong(wm && wm_file_or_session_data_has_unsaved_changes(bmain, wm));
+}
+
 char *(*BPY_python_app_help_text_fn)(bool all) = nullptr;
 
 PyDoc_STRVAR(
@@ -816,6 +834,10 @@ static PyMethodDef bpy_app_methods[] = {
      reinterpret_cast<PyCFunction>(bpy_app_is_job_running),
      METH_VARARGS | METH_KEYWORDS | METH_STATIC,
      bpy_app_is_job_running_doc},
+    {"has_unsaved_session_changes",
+     bpy_app_has_unsaved_session_changes,
+     METH_NOARGS | METH_STATIC,
+     bpy_app_has_unsaved_session_changes_doc},
     {"help_text",
      reinterpret_cast<PyCFunction>(bpy_app_help_text),
      METH_VARARGS | METH_KEYWORDS | METH_STATIC,

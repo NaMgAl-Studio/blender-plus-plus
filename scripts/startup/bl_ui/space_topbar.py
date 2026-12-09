@@ -381,6 +381,8 @@ class TOPBAR_MT_file_import(Menu):
             self.layout.operator("wm.obj_import", text="Wavefront (.obj)")
         if bpy.app.build_options.io_ply:
             self.layout.operator("wm.ply_import", text="Stanford PLY (.ply)")
+        if bpy.app.build_options.io_spz:
+            self.layout.operator("wm.spz_import", text="Gaussian Splat (.spz)")
         if bpy.app.build_options.io_stl:
             self.layout.operator("wm.stl_import", text="STL (.stl)")
 
@@ -605,6 +607,8 @@ class TOPBAR_MT_help(Menu):
     bl_label = "Help"
 
     def draw(self, context):
+        from bl_operators import alloy_update
+
         layout = self.layout
 
         show_developer = context.preferences.view.show_developer_ui
@@ -614,6 +618,18 @@ class TOPBAR_MT_help(Menu):
         layout.operator("wm.url_open", text="User Communities").url = "https://www.blender.org/community/"
         layout.operator("wm.url_open", text="Get Involved").url = "https://www.blender.org/get-involved/"
         layout.operator("wm.url_open_preset", text="Release Notes").type = 'RELEASE_NOTES'
+
+        if alloy_update.available():
+            layout.separator()
+            layout.operator("wm.alloy_check_for_updates", icon='FILE_REFRESH')
+            automatic_icon = 'CHECKBOX_HLT' if alloy_update.automatic_enabled() else 'CHECKBOX_DEHLT'
+            layout.operator("wm.alloy_automatic_update_check", icon=automatic_icon)
+            if version := alloy_update.available_version():
+                layout.operator("wm.alloy_update_details", text=iface_("Alloy %s Available") % version, icon='INFO')
+            if alloy_update.has_staged():
+                row = layout.row()
+                row.operator_context = 'INVOKE_DEFAULT'
+                row.operator("wm.alloy_restart_for_update", icon='FILE_TICK')
 
         layout.separator()
 
