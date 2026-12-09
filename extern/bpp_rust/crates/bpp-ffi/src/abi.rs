@@ -27,6 +27,48 @@ pub struct BppStats {
     pub handle_size: u32,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct BppStemPlacement {
+    pub frame: i64,
+    pub delay_seconds: f64,
+    pub status: i32,
+}
+
+/// Convert the absolute BWF sample timestamp to the previous scene frame and exact residual.
+#[unsafe(no_mangle)]
+pub extern "C" fn bpp_ffi_place_stem(
+    time_reference: u64,
+    origin_samples: u64,
+    start_frame: i64,
+    sample_rate: u32,
+    fps_num: u32,
+    fps_den: u32,
+) -> BppStemPlacement {
+    use bpp_bridge::interchange::{BroadcastWave, place_stem};
+    match place_stem(
+        BroadcastWave {
+            time_reference,
+            sample_rate,
+        },
+        origin_samples,
+        start_frame,
+        fps_num,
+        fps_den,
+    ) {
+        Ok(position) => BppStemPlacement {
+            frame: position.frame,
+            delay_seconds: position.delay_seconds,
+            status: 0,
+        },
+        Err(_) => BppStemPlacement {
+            frame: 0,
+            delay_seconds: 0.0,
+            status: -1,
+        },
+    }
+}
+
 static VERSION_STRING: &[u8] = b"0.1.0\0";
 
 /// Return the ABI version expected by this Rust library.

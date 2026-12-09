@@ -13,6 +13,13 @@ publish = false
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
+bpp-audio = { path = "../bpp-audio" }
+bpp-bridge = { path = "../bpp-bridge" }
+bpp-fonts = { path = "../bpp-fonts" }
+bpp-matgraph = { path = "../bpp-matgraph" }
+bpp-paint = { path = "../bpp-paint" }
+bpp-vse = { path = "../bpp-vse" }
+serde_json.workspace = true
 cxx.workspace = true
 
 [build-dependencies]

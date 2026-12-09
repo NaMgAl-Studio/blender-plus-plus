@@ -7,8 +7,9 @@
 /*
  * C ABI between the Alloy C++ core and the Rust studio layer (`extern/bpp_rust`).
  *
- * Every function in this header is `extern "C"`, does not throw, and never allocates on
- * behalf of the caller. Handles are plain values: no pointer is ever owned by Rust.
+ * Every function in this header is `extern "C"` and does not throw. Blender datablocks
+ * are referenced by plain value handles. Rust-owned clients use an explicit close call;
+ * returned byte views are borrowed for the documented lifetime.
  */
 
 
@@ -27,6 +28,56 @@
  * Version of the C ABI contract, independent of crate semver.
  */
 #define BPP_ABI_VERSION 1
+
+#define BPP_AUDIO_TAPS 512
+
+#define BPP_AUDIO_TRANSITION 128
+
+#define BPP_AUDIO_ERROR_BYTES 512
+
+#define BPP_FONT_ERROR_BYTES 512
+
+#define BPP_MATERIAL_ERROR_BYTES 512
+
+#define BPP_VSE_ERROR_BYTES 512
+
+typedef enum BppPaintStatus {
+  BppPaintStatus_Ok,
+  BppPaintStatus_NoChange,
+  BppPaintStatus_Geometry,
+  BppPaintStatus_Buffer,
+  BppPaintStatus_Value,
+  BppPaintStatus_Limit,
+} BppPaintStatus;
+
+typedef enum BppSyncStatus {
+  BppSyncStatus_Idle,
+  BppSyncStatus_ReadyReader,
+  BppSyncStatus_ReadyWriter,
+  BppSyncStatus_Message,
+  BppSyncStatus_Disconnected,
+  BppSyncStatus_Invalid,
+  BppSyncStatus_NotReady,
+  BppSyncStatus_NotWriter,
+  BppSyncStatus_QueueFull,
+  BppSyncStatus_Unsupported,
+} BppSyncStatus;
+
+typedef struct BppAudioSdk BppAudioSdk;
+
+typedef struct BppMaterialCooker BppMaterialCooker;
+
+typedef struct BppSyncClient BppSyncClient;
+
+typedef struct BppVerifiedFont BppVerifiedFont;
+
+typedef struct BppVseBlob BppVseBlob;
+
+typedef struct BppStemPlacement {
+  int64_t frame;
+  double delay_seconds;
+  int32_t status;
+} BppStemPlacement;
 
 /**
  * Opaque reference to one datablock living in the C++ core.
@@ -61,6 +112,111 @@ typedef struct BppStats {
   uint32_t handle_size;
 } BppStats;
 
+typedef struct BppBytes {
+  const uint8_t *data;
+  size_t len;
+} BppBytes;
+
+typedef struct BppFontRequest {
+  struct BppBytes manifest;
+  struct BppBytes root;
+  struct BppBytes family;
+  struct BppBytes style;
+  struct BppBytes text;
+} BppFontRequest;
+
+typedef struct BppFontView {
+  struct BppBytes bytes;
+  struct BppBytes path;
+  struct BppBytes info;
+} BppFontView;
+
+typedef struct BppMaterialRequest {
+  struct BppBytes output;
+  struct BppBytes parameters_json;
+  uint32_t width;
+  uint32_t height;
+  uint32_t tile;
+  int32_t frame;
+  bool non_color;
+} BppMaterialRequest;
+
+typedef struct BppMaterialImage {
+  struct BppBytes name;
+  struct BppBytes native_f32_rgba;
+  uint32_t width;
+  uint32_t height;
+  bool non_color;
+} BppMaterialImage;
+
+typedef struct BppPaintLayer {
+  const float *image;
+  const float *mask;
+  float fill[4];
+  float opacity;
+  uint32_t blend;
+} BppPaintLayer;
+
+typedef struct BppPaintRect {
+  uint32_t x;
+  uint32_t y;
+  uint32_t width;
+  uint32_t height;
+} BppPaintRect;
+
+typedef struct BppPaintResult {
+  enum BppPaintStatus status;
+  struct BppPaintRect rect;
+} BppPaintResult;
+
+typedef struct BppBrushInput {
+  uint32_t tile;
+  uint32_t width;
+  uint32_t height;
+  uint32_t channel;
+  float radius;
+  float hardness;
+  float opacity;
+  float spacing;
+  float color[4];
+} BppBrushInput;
+
+typedef struct BppBrushPoint {
+  float u;
+  float v;
+  float pressure;
+} BppBrushPoint;
+
+typedef struct BppSyncOpen {
+  struct BppSyncClient *client;
+  enum BppSyncStatus status;
+} BppSyncOpen;
+
+typedef struct BppSyncSettings {
+  uint32_t sample_rate;
+  uint32_t buffer_size;
+  uint32_t fps_num;
+  uint32_t fps_den;
+  uint8_t timecode_origin[4];
+  bool drop_frame;
+  bool can_write;
+} BppSyncSettings;
+
+typedef struct BppSyncEvent {
+  enum BppSyncStatus status;
+  struct BppBytes bytes;
+} BppSyncEvent;
+
+typedef struct BppVsePayload {
+  struct BppVseBlob *value;
+  struct BppBytes bytes;
+} BppVsePayload;
+
+typedef struct BppVseExposure {
+  bool valid;
+  float effective_stops;
+} BppVseExposure;
+
 /**
  * C-compatible mirror of the Depsgraph recalc bitmask.
  */
@@ -69,6 +225,16 @@ typedef uint32_t BppDirtyMask;
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
+
+/**
+ * Convert the absolute BWF sample timestamp to the previous scene frame and exact residual.
+ */
+struct BppStemPlacement bpp_ffi_place_stem(uint64_t time_reference,
+                                           uint64_t origin_samples,
+                                           int64_t start_frame,
+                                           uint32_t sample_rate,
+                                           uint32_t fps_num,
+                                           uint32_t fps_den);
 
 /**
  * Return the ABI version expected by this Rust library.
@@ -104,6 +270,184 @@ struct BppStats bpp_ffi_stats(void);
  * Return the crate version as a static NUL-terminated string.
  */
 const char *bpp_ffi_version(void);
+
+/**
+ * # Safety
+ * Path bytes must be readable and point to an explicitly trusted SDK installation.
+ * `error` is a writable buffer of BPP_AUDIO_ERROR_BYTES, disjoint from the input.
+ */
+struct BppAudioSdk *bpp_ffi_audio_sdk_open(struct BppBytes path, char *error);
+
+/**
+ * # Safety
+ * `sdk` is live and `name` is a readable NUL-terminated SDK symbol. Use the result
+ * with the SDK signature only while the library is open.
+ */
+void *bpp_ffi_audio_sdk_symbol(const struct BppAudioSdk *sdk, const char *name);
+
+/**
+ * # Safety
+ * Consumes a handle previously returned by `bpp_ffi_audio_sdk_open`. Release SDK objects first.
+ */
+void bpp_ffi_audio_sdk_close(struct BppAudioSdk *sdk);
+
+/**
+ * Fixed-size stereo convolution. No allocation, I/O, locks, or SDK calls.
+ *
+ * # Safety
+ * `history`, `old`, and `current` each reference 2 * BPP_AUDIO_TAPS floats. `input`
+ * references `frames` floats; `output` references `2 * frames` floats. `cursor` and
+ * `fade` point to initialized state. Writable buffers may not overlap other inputs.
+ */
+bool bpp_ffi_audio_convolve(float *history,
+                            size_t *cursor,
+                            const float *old,
+                            const float *current,
+                            size_t *fade,
+                            const float *input,
+                            float *output,
+                            size_t frames);
+
+/**
+ * Resolve a local, single-face font. The caller owns the result until close.
+ *
+ * # Safety
+ * All byte views remain readable for the call. If non-null, `error` is a distinct
+ * writable BPP_FONT_ERROR_BYTES-byte array.
+ */
+struct BppVerifiedFont *bpp_ffi_font_resolve(struct BppFontRequest request, uint8_t *error);
+
+/**
+ * # Safety
+ * If non-null, `font` is a live font returned by resolve. Borrowed views expire on close.
+ */
+struct BppFontView bpp_ffi_font_view(const struct BppVerifiedFont *font);
+
+/**
+ * # Safety
+ * The caller consumes a live, non-null resolve result exactly once after use.
+ */
+void bpp_ffi_font_close(struct BppVerifiedFont *font);
+
+/**
+ * Open an Alloy JSON (0), SBS (1), or MCMAT (2) package without accessing the filesystem.
+ *
+ * # Safety
+ * Readable input stays live for the call; optional error points to BPP_MATERIAL_ERROR_BYTES
+ * writable bytes. The caller owns the returned value and closes it exactly once.
+ */
+struct BppMaterialCooker *bpp_ffi_material_open(uint32_t format,
+                                                struct BppBytes input,
+                                                uint8_t *error);
+
+/**
+ * # Safety
+ * A non-null pointer is owned by the caller, was returned by material_open, and is not in use.
+ */
+void bpp_ffi_material_close(struct BppMaterialCooker *cooker);
+
+/**
+ * JSON array of output identifiers; view remains readable until the cooker closes.
+ *
+ * # Safety
+ * A non-null cooker is live and no mutating call may run concurrently.
+ */
+struct BppBytes bpp_ffi_material_outputs(const struct BppMaterialCooker *cooker);
+
+/**
+ * Cook one full tile; the byte view contains native-endian float RGBA until the next cook/close.
+ *
+ * # Safety
+ * The caller exclusively borrows a live cooker and keeps all inputs readable for the call.
+ * `images` has `image_count` aligned records. Optional `error` points to
+ * BPP_MATERIAL_ERROR_BYTES writable bytes and does not alias the inputs.
+ */
+struct BppBytes bpp_ffi_material_cook(struct BppMaterialCooker *cooker,
+                                      struct BppMaterialRequest request,
+                                      const struct BppMaterialImage *images,
+                                      size_t image_count,
+                                      uint8_t *error);
+
+/**
+ * Composite straight RGBA. A null image selects the fill color; a null mask is fully opaque.
+ *
+ * # Safety
+ * `layers` contains `layer_count` aligned records. Non-null image/mask arrays contain
+ * `pixel_count` RGBA pixels. `output` is an exclusive, initialized RGBA array of the same
+ * length and cannot overlap any inputs. All buffers remain valid only for the call.
+ */
+enum BppPaintStatus bpp_ffi_paint_compose(uint32_t channel,
+                                          const struct BppPaintLayer *layers,
+                                          size_t layer_count,
+                                          float *output,
+                                          size_t pixel_count);
+
+/**
+ * Query brush damage with a null output or apply to a straight RGBA buffer for that rectangle.
+ *
+ * # Safety
+ * `points` is readable for `point_count` elements. Non-null `output` is an initialized,
+ * exclusive RGBA buffer containing `pixel_count` pixels and cannot overlap the points.
+ */
+struct BppPaintResult bpp_ffi_paint_stroke(struct BppBrushInput input,
+                                           const struct BppBrushPoint *points,
+                                           size_t point_count,
+                                           float *output,
+                                           size_t pixel_count);
+
+/**
+ * Start a worker without performing I/O on the calling thread. An empty path uses Dori's socket.
+ *
+ * # Safety
+ * Nonempty input buffers must be readable and stable for this call. The returned client belongs
+ * to the caller, and must be closed once. All operations on it must use the same host thread.
+ */
+struct BppSyncOpen bpp_ffi_sync_open(struct BppBytes project,
+                                     struct BppBytes session,
+                                     struct BppBytes path,
+                                     struct BppSyncSettings settings);
+
+/**
+ * Drop an Alloy-owned client without waiting for worker I/O.
+ *
+ * # Safety
+ * `client` must be null or a live pointer returned by `bpp_ffi_sync_open`.
+ */
+void bpp_ffi_sync_close(struct BppSyncClient *client);
+
+/**
+ * Pop a worker event. The view expires at the next poll or when the client is closed.
+ *
+ * # Safety
+ * `client` must be null or a live pointer owned by the calling thread.
+ */
+struct BppSyncEvent bpp_ffi_sync_poll(struct BppSyncClient *client);
+
+/**
+ * Queue a complete JSON `BridgeMessage` without waiting for the peer.
+ *
+ * # Safety
+ * `client` must be null or a live pointer owned by the calling thread. `message` must remain
+ * readable for this call; the worker never borrows the caller's memory.
+ */
+enum BppSyncStatus bpp_ffi_sync_send(struct BppSyncClient *client, struct BppBytes message);
+
+/**
+ * Translate XML to a bounded native edit plan (mode 0) or turn an edit plan into XML (mode 1).
+ *
+ * # Safety
+ * `input` is a readable buffer for this call; `error`, if present, is a disjoint
+ * BPP_VSE_ERROR_BYTES-byte writable array. The byte view lives until value is freed.
+ */
+struct BppVsePayload bpp_ffi_vse_fcpxml(uint32_t mode, struct BppBytes input, uint8_t *error);
+
+/**
+ * # Safety
+ * Free the unique value from `bpp_ffi_vse_fcpxml` after reading the byte view.
+ */
+void bpp_ffi_vse_free(struct BppVseBlob *value);
+
+struct BppVseExposure bpp_ffi_vse_exposure(float stops, float blend);
 
 #ifdef __cplusplus
 }  // extern "C"

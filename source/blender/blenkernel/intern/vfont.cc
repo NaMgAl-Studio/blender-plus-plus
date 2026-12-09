@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cwctype>
+#include <limits>
 #include <optional>
 
 #include "CLG_log.h"
@@ -349,6 +350,31 @@ VFont *BKE_vfont_load(Main *bmain, const char *filepath)
   }
 
   return vfont;
+}
+
+VFont *BKE_vfont_load_packed(Main *bmain, const char *filepath, const Span<const uint8_t> bytes)
+{
+  if (bytes.is_empty() || bytes.size() > std::numeric_limits<int>::max() ||
+      strlen(filepath) >= sizeof(VFont::filepath))
+  {
+    return nullptr;
+  }
+  void *copy = MEM_new_uninitialized(size_t(bytes.size()), "Verified font bytes");
+  memcpy(copy, bytes.data(), size_t(bytes.size()));
+  PackedFile *packed = BKE_packedfile_new_from_memory(copy, int(bytes.size()));
+  VFontData *data = BKE_vfontdata_from_freetypefont(packed);
+  if (!data) {
+    BKE_packedfile_free(packed);
+    return nullptr;
+  }
+  const char *filename = BLI_path_basename(filepath);
+  VFont *font = static_cast<VFont *>(
+      BKE_libblock_alloc(bmain, ID_VF, data->name[0] ? data->name : filename, 0));
+  STRNCPY(font->filepath, filepath);
+  font->data = data;
+  font->packedfile = packed;
+  font->temp_pf = BKE_packedfile_duplicate(packed);
+  return font;
 }
 
 VFont *BKE_vfont_load_exists_ex(Main *bmain, const char *filepath, bool *r_exists)

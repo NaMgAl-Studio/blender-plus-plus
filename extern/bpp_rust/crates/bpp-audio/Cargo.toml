@@ -10,7 +10,6 @@ authors.workspace = true
 publish = false
 
 [dependencies]
-bpp-ffi.workspace = true
 libloading.workspace = true
 
 [lints]

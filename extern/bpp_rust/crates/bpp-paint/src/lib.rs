@@ -1,10 +1,26 @@
-//! Paint/bake model boundary informed by TextureCraft's `paint`, `bake`, `texel`, `geom`,
-//! and `formats` crates; selected `ui-egui` panels serve new studio tools only. Planned
-//! cooked outputs stream directly into Blender `Image` (`ImBuf`) datablocks and Principled
-//! BSDF sockets using Blender's Vulkan context. Keep native editors intact; preserve
-//! MIT/Apache notices and strip ArtCraft names, marks, and assets.
+//! CPU paint operations on bounded rectangles of straight scene-linear or raw RGBA.
+//! The host owns the image, UV projection, undo, and GPU synchronization.
 
-use bpp_ffi::{ImageHandle, ObjectHandle};
+mod brush;
+mod layers;
+
+pub use brush::{Brush, Point, Stroke};
+pub use layers::{Blend, Layer, Mask, Pixels, compose};
+
+pub type Pixel = [f32; 4];
+
+pub const MAX_REGION_PIXELS: usize = 1024 * 1024;
+pub const MAX_LAYERS: usize = 32;
+pub const MAX_POINTS: usize = 4096;
+const MAX_PIXEL_VISITS: usize = 16 * MAX_REGION_PIXELS;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaintError {
+    Geometry,
+    Buffer,
+    Value,
+    Limit,
+}
 
 /// UDIM tile coordinates, where tile 1001 is `(0, 0)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -15,19 +31,18 @@ pub struct UdimTile {
 
 impl UdimTile {
     pub fn number(self) -> Option<u32> {
-        if self.u >= 10 {
+        if self.u >= 10 || self.v >= 100 {
             return None;
         }
         1001_u32.checked_add(u32::from(self.u) + 10 * u32::from(self.v))
     }
 
     pub fn from_number(number: u32) -> Option<Self> {
-        let offset = number.checked_sub(1001)?;
-        let tile = Self {
+        let offset = number.checked_sub(1001).filter(|offset| *offset < 1000)?;
+        Some(Self {
             u: (offset % 10) as u16,
             v: (offset / 10) as u16,
-        };
-        (tile.number() == Some(number)).then_some(tile)
+        })
     }
 }
 
@@ -41,6 +56,22 @@ pub enum PbrChannel {
     Height,
     Emission,
     Opacity,
+}
+
+impl PbrChannel {
+    pub fn from_index(index: u32) -> Option<Self> {
+        [
+            Self::BaseColor,
+            Self::Metallic,
+            Self::Roughness,
+            Self::Normal,
+            Self::Height,
+            Self::Emission,
+            Self::Opacity,
+        ]
+        .get(index as usize)
+        .copied()
+    }
 }
 
 /// Resolution is deliberately bounded to Blender's current 8K tile target.
@@ -61,20 +92,47 @@ impl TileResolution {
     }
 }
 
-/// Target data for a future seam-aware projection or mesh-map bake operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PaintTarget {
-    pub image: ImageHandle,
-    pub object: ObjectHandle,
-    pub tile: UdimTile,
-    pub channel: PbrChannel,
+pub struct Rect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
 }
 
-/// GPU backend descriptor; resource creation remains owned by Blender's renderer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PaintGpuTarget {
-    pub format: wgpu::TextureFormat,
-    pub resolution: TileResolution,
+impl Rect {
+    pub fn pixel_count(self, resolution: TileResolution) -> Result<usize, PaintError> {
+        if !resolution.is_supported()
+            || self.width == 0
+            || self.height == 0
+            || self
+                .x
+                .checked_add(self.width)
+                .is_none_or(|x| x > resolution.width)
+            || self
+                .y
+                .checked_add(self.height)
+                .is_none_or(|y| y > resolution.height)
+        {
+            return Err(PaintError::Geometry);
+        }
+        let len = self.width as usize * self.height as usize;
+        if len > MAX_REGION_PIXELS {
+            return Err(PaintError::Limit);
+        }
+        Ok(len)
+    }
+}
+
+fn unit(value: f32) -> bool {
+    (0.0..=1.0).contains(&value)
+}
+
+fn valid_pixel([r, g, b, a]: Pixel) -> bool {
+    [r, g, b]
+        .into_iter()
+        .all(|v| v.is_finite() && v.abs() <= 65504.0)
+        && unit(a)
 }
 
 #[cfg(test)]

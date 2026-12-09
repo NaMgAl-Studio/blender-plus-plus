@@ -35,6 +35,9 @@
 #include "RNA_types.hh"
 
 #include "bpy.hh"
+#ifdef WITH_ALLOY_STUDIO
+#  include "bpy_alloy.hh"
+#endif
 #include "bpy_audaspace.hh"
 #include "bpy_capi_utils.hh"
 #include "bpy_intern_string.hh"
@@ -347,6 +350,9 @@ static _inittab bpy_internal_modules[] = {
     {"idprop", BPyInit_idprop},
 #ifdef WITH_HYDRA
     {"_bpy_hydra", BPyInit_hydra},
+#endif
+#ifdef WITH_ALLOY_STUDIO
+    {"_alloy", BPyInit__alloy},
 #endif
     {nullptr, nullptr},
 };

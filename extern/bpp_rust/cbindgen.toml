@@ -23,8 +23,9 @@ header = """
 /*
  * C ABI between the Alloy C++ core and the Rust studio layer (`extern/bpp_rust`).
  *
- * Every function in this header is `extern "C"`, does not throw, and never allocates on
- * behalf of the caller. Handles are plain values: no pointer is ever owned by Rust.
+ * Every function in this header is `extern "C"` and does not throw. Blender datablocks
+ * are referenced by plain value handles. Rust-owned clients use an explicit close call;
+ * returned byte views are borrowed for the documented lifetime.
  */
 """
 
@@ -34,6 +35,9 @@ exclude = []
 
 [export.rename]
 "BlenderHandle" = "BppHandle"
+
+[enum]
+prefix_with_name = true
 
 [defines]
 "target_os = linux" = "BPP_PLATFORM_LINUX"

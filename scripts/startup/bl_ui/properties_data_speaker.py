@@ -66,6 +66,12 @@ class DATA_PT_speaker(DataButtonsPanel, Panel):
         col.prop(speaker, "volume", slider=True)
         col.prop(speaker, "pitch")
 
+        col = layout.column()
+        col.prop(speaker, "alloy_audio_role")
+        if speaker.alloy_audio_role != 'UNASSIGNED':
+            col.prop(speaker, "alloy_audio_subrole")
+        col.prop(speaker, "use_alloy_spatial_audio")
+
 
 class DATA_PT_distance(DataButtonsPanel, Panel):
     bl_label = "Distance"

@@ -33,8 +33,14 @@
 #![warn(missing_debug_implementations)]
 
 pub mod abi;
+pub mod audio;
 pub mod depsgraph;
+pub mod font;
 pub mod handle;
+pub mod material;
+pub mod paint;
+pub mod sync;
+pub mod vse;
 
 pub use abi::{
     BPP_ABI_VERSION, BppDirtyMask, BppStats, bpp_ffi_abi_version, bpp_ffi_dirty_flag_name,

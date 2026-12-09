@@ -1,6 +1,6 @@
 [package]
 name = "bpp-matgraph"
-description = "Tileable procedural material graph and package metadata model"
+description = "Bounded, tileable procedural texture graphs and material package interchange"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,9 +11,9 @@ publish = false
 
 [dependencies]
 serde.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
+roxmltree = "0.21"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [lints]
 workspace = true

@@ -50,8 +50,41 @@ add_custom_target(
 
 add_custom_target(
   bpp_rust_headers
-  COMMAND "${CARGO_EXECUTABLE}" run -p bpp-xtask -- headers
+  COMMAND "${CARGO_EXECUTABLE}" run --locked -j 1 -p bpp-xtask -- headers
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   USES_TERMINAL
   VERBATIM
 )
+
+if(WITH_ALLOY_STUDIO)
+  if(NOT WITH_PYTHON OR WITH_PYTHON_MODULE)
+    message(FATAL_ERROR "WITH_ALLOY_STUDIO requires the Python-enabled standalone Blender build")
+  endif()
+  if(CMAKE_CROSSCOMPILING)
+    message(FATAL_ERROR "WITH_ALLOY_STUDIO requires a native Rust toolchain for the Blender target")
+  endif()
+  set(_studio_cargo_dir "${CMAKE_BINARY_DIR}/cargo/alloy-studio")
+  if(MSVC)
+    set(_studio_archive "${_studio_cargo_dir}/release/bpp_ffi.lib")
+  else()
+    set(_studio_archive "${_studio_cargo_dir}/release/libbpp_ffi.a")
+  endif()
+  add_custom_target(bpp_studio_rust
+    COMMAND "${CARGO_EXECUTABLE}" build --locked --release -j 1
+      --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml"
+      --target-dir "${_studio_cargo_dir}" -p bpp-ffi --lib
+    BYPRODUCTS "${_studio_archive}"
+    COMMENT "Building the Alloy Studio native ABI"
+    USES_TERMINAL
+    VERBATIM
+  )
+  add_library(bpp_studio_ffi STATIC IMPORTED GLOBAL)
+  set_target_properties(bpp_studio_ffi PROPERTIES
+    IMPORTED_LOCATION "${_studio_archive}"
+    INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  )
+  add_dependencies(bpp_studio_ffi bpp_studio_rust)
+  if(WIN32)
+    target_link_libraries(bpp_studio_ffi INTERFACE bcrypt ntdll ws2_32 userenv advapi32)
+  endif()
+endif()

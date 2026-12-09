@@ -555,6 +555,7 @@ Install redistributable runtime, otherwise install into CMAKE_INSTALL_PREFIX"
 endif()
 
 option(WITH_ALLOY_UPDATER "Build the Alloy release update helper" OFF)
+option(WITH_ALLOY_STUDIO "Link the Alloy Rust studio modules into Blender" OFF)
 
 option(WITH_PYTHON_INSTALL "Copy system Python into the Blender install directory" ON)
 

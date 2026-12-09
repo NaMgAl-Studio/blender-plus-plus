@@ -494,7 +494,6 @@ dependencies = [
 name = "bpp-audio"
 version = "0.1.0"
 dependencies = [
- "bpp-ffi",
  "libloading 0.9.1",
 ]
 
@@ -502,8 +501,10 @@ dependencies = [
 name = "bpp-bridge"
 version = "0.1.0"
 dependencies = [
+ "rustix 1.1.6",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -522,15 +523,28 @@ dependencies = [
 name = "bpp-ffi"
 version = "0.1.0"
 dependencies = [
+ "bpp-audio",
+ "bpp-bridge",
+ "bpp-fonts",
+ "bpp-matgraph",
+ "bpp-paint",
+ "bpp-vse",
  "cxx",
  "cxx-build",
+ "serde_json",
 ]
 
 [[package]]
 name = "bpp-fonts"
 version = "0.1.0"
 dependencies = [
+ "hex",
+ "ring",
+ "rustix 1.1.6",
  "serde",
+ "tempfile",
+ "ttf-parser",
+ "unicode-script",
 ]
 
 [[package]]
@@ -548,17 +562,15 @@ dependencies = [
 name = "bpp-matgraph"
 version = "0.1.0"
 dependencies = [
+ "roxmltree",
  "serde",
  "serde_json",
+ "zip",
 ]
 
 [[package]]
 name = "bpp-paint"
 version = "0.1.0"
-dependencies = [
- "bpp-ffi",
- "wgpu",
-]
 
 [[package]]
 name = "bpp-theme"
@@ -599,8 +611,9 @@ dependencies = [
 name = "bpp-vse"
 version = "0.1.0"
 dependencies = [
- "bpp-ffi",
- "wgpu",
+ "bpp-audio",
+ "roxmltree",
+ "serde",
 ]
 
 [[package]]

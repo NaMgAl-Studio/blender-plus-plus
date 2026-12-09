@@ -6,6 +6,7 @@
 #include "DNA_listBase.h"
 
 #include "BLI_math_vector_types.hh"
+#include "BLI_span.hh"
 #include "BLI_sys_types.h"
 
 namespace blender {
@@ -122,6 +123,8 @@ void BKE_vfont_data_ensure(VFont *vfont);
 void BKE_vfont_data_free(VFont *vfont);
 
 VFont *BKE_vfont_load(Main *bmain, const char *filepath);
+/** Build a packed font from already verified bytes, without reopening `filepath`. */
+VFont *BKE_vfont_load_packed(Main *bmain, const char *filepath, Span<const uint8_t> bytes);
 VFont *BKE_vfont_load_exists_ex(Main *bmain, const char *filepath, bool *r_exists);
 VFont *BKE_vfont_load_exists(Main *bmain, const char *filepath);
 

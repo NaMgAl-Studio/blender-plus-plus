@@ -1,71 +1,62 @@
-//! VSE data-model boundary informed by FilmCraft's `time`, `edit`, `media`, `interchange`,
-//! and `audio-dsp` crates; its `ui-egui` is a source of selected tool widgets only. Blender's
-//! native VSE and editors remain intact, and GPU work must share Blender's Vulkan context.
-//! Preserve MIT/Apache notices for any adapted code and remove ArtCraft marks, copy, and assets.
+//! Bounded interchange and finishing math. Blender's native Sequencer owns edits and pixels.
 
-use bpp_ffi::SequenceHandle;
+mod fcpxml;
+mod time;
 
-/// A color sample represented in scene-linear RGB with straight alpha.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LinearRgba {
-    pub red: f32,
-    pub green: f32,
-    pub blue: f32,
-    pub alpha: f32,
+pub use fcpxml::{Clip, Marker, Media, Timeline, read_fcpxml, write_fcpxml};
+pub use time::Time;
+
+use std::fmt;
+
+pub const MAX_XML_BYTES: usize = 2 * 1024 * 1024;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum EditError {
+    Limit(&'static str),
+    Time,
+    Format(String),
+    InvalidGrade,
 }
 
-pub fn srgb_to_linear(channel: f32) -> f32 {
-    let channel = channel.clamp(0.0, 1.0);
-    if channel <= 0.04045 {
-        channel / 12.92
-    } else {
-        ((channel + 0.055) / 1.055).powf(2.4)
+impl fmt::Display for EditError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Limit(what) => write!(f, "FCPXML {what} exceeds the interchange limit"),
+            Self::Time => f.write_str("invalid or out-of-range FCPXML rational time"),
+            Self::Format(detail) => write!(f, "FCPXML: {detail}"),
+            Self::InvalidGrade => {
+                f.write_str("grade requires finite exposure and blend values within bounds")
+            }
+        }
     }
 }
 
-pub fn linear_to_srgb(channel: f32) -> f32 {
-    let channel = channel.max(0.0);
-    if channel <= 0.003_130_8 {
-        channel * 12.92
-    } else {
-        1.055 * channel.powf(1.0 / 2.4) - 0.055
+impl std::error::Error for EditError {}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Exposure {
+    stops: f32,
+    blend: f32,
+}
+
+impl Exposure {
+    pub fn new(stops: f32, blend: f32) -> Result<Self, EditError> {
+        if !(-10.0..=10.0).contains(&stops) || !(0.0..=1.0).contains(&blend) {
+            return Err(EditError::InvalidGrade);
+        }
+        Ok(Self { stops, blend })
     }
-}
 
-/// Three-point editorial operation, expressed in frame coordinates.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ThreePointEdit {
-    pub source_in: i64,
-    pub source_out: i64,
-    pub timeline_at: i64,
-}
-
-impl ThreePointEdit {
-    pub fn duration(self) -> Option<i64> {
-        self.source_out
-            .checked_sub(self.source_in)
-            .filter(|duration| *duration > 0)
+    /// The multiplier composes an exposure and a linear interpolation with the original.
+    pub fn gain(self) -> f32 {
+        1.0 + (self.stops.exp2() - 1.0) * self.blend
     }
-}
 
-/// Link to the corresponding Blender strip without taking ownership of the strip.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StripRef {
-    pub handle: SequenceHandle,
-    pub edit: ThreePointEdit,
-}
-
-/// Interchange formats supported by the planned VSE interchange layer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InterchangeFormat {
-    Fcpxml,
-    OpenTimelineIo,
-}
-
-/// GPU composition backend selected by Blender's host.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CompositorBackend {
-    pub output_format: wgpu::TextureFormat,
+    /// Scene-linear premultiplied RGBA, without display transforms or clamping HDR values.
+    pub fn apply(self, [r, g, b, a]: [f32; 4]) -> [f32; 4] {
+        let gain = self.gain();
+        [r * gain, g * gain, b * gain, a]
+    }
 }
 
 #[cfg(test)]
@@ -73,32 +64,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn srgb_transfer_round_trips() {
-        for value in [0.0, 0.01, 0.2, 0.5, 1.0] {
-            let recovered = linear_to_srgb(srgb_to_linear(value));
-            assert!((recovered - value).abs() < 1e-5);
-        }
-    }
-
-    #[test]
-    fn three_point_edit_requires_positive_duration() {
+    fn exposure_blends_in_linear_light_preserving_coverage_and_hdr() {
         assert_eq!(
-            ThreePointEdit {
-                source_in: 10,
-                source_out: 50,
-                timeline_at: 300,
-            }
-            .duration(),
-            Some(40)
+            Exposure::new(2.0, 0.5)
+                .unwrap()
+                .apply([0.25, 0.5, -0.125, 0.25]),
+            [0.625, 1.25, -0.3125, 0.25],
         );
-        assert_eq!(
-            ThreePointEdit {
-                source_in: 50,
-                source_out: 10,
-                timeline_at: 0,
-            }
-            .duration(),
-            None
-        );
+        assert!(Exposure::new(1.0, f32::NAN).is_err());
     }
 }

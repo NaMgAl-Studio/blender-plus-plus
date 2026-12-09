@@ -1,122 +1,217 @@
-//! Serializable graph boundary informed by MaterialCraft's `nodes`, `eval`, `core`, and
-//! `formats` crates; selected `ui-egui` widgets belong only in new studio tools. Planned
-//! cooked outputs stream into Blender `Image` (`ImBuf`) datablocks and Principled BSDF sockets
-//! through Blender's Vulkan context. Native Node Editors remain intact. Preserve MIT/Apache
-//! notices, remove ArtCraft branding, and defer SBS assets with unclear redistribution rights.
+//! Deterministic, bounded CPU texture cooking; Blender owns the resulting images and shaders.
+
+mod cook;
+mod package;
+
+pub use cook::{CookCache, ImageInput, Request, Role};
+pub use package::{PackageFormat, read_package};
 
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
-/// Stable identifier for a node within one material graph.
 pub type NodeId = u64;
+pub type Pixel = [f32; 4];
+pub const MAX_GRAPH_BYTES: usize = 1024 * 1024;
+pub const MAX_PIXELS: usize = 1024 * 1024;
+const MAX_NODES: usize = 256;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Node {
-    pub id: NodeId,
-    pub kind: String,
-    pub position: [f32; 2],
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Link {
-    pub from_node: NodeId,
-    pub from_socket: String,
-    pub to_node: NodeId,
-    pub to_socket: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MaterialGraph {
     pub tileable: bool,
     pub nodes: Vec<Node>,
-    pub links: Vec<Link>,
+    pub outputs: BTreeMap<String, NodeId>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Node {
+    pub id: NodeId,
+    pub op: Operation,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Operation {
+    Solid { value: Pixel },
+    Parameter { name: String, default: Pixel },
+    Image { name: String },
+    Checker { a: Pixel, b: Pixel, cells: [u32; 2] },
+    Noise { seed: u32, cells: [u32; 2] },
+    Frame { scale: f32, offset: f32 },
+    Mix { a: NodeId, b: NodeId, factor: f32 },
+    Multiply { a: NodeId, b: NodeId },
+    Invert { source: NodeId },
+    Blur { source: NodeId },
+    Normal { source: NodeId, strength: f32 },
+}
+
+impl Operation {
+    fn sources(&self) -> [Option<NodeId>; 2] {
+        match *self {
+            Self::Mix { a, b, .. } | Self::Multiply { a, b } => [Some(a), Some(b)],
+            Self::Invert { source } | Self::Blur { source } | Self::Normal { source, .. } => {
+                [Some(source), None]
+            }
+            _ => [None, None],
+        }
+    }
+
+    fn valid(&self) -> bool {
+        let grid = |cells: &[u32; 2]| cells.iter().all(|n| (1..=256).contains(n));
+        match self {
+            Self::Solid { value } => valid_pixel(*value),
+            Self::Parameter { name, default } => valid_name(name) && valid_pixel(*default),
+            Self::Image { name } => valid_name(name),
+            Self::Checker { a, b, cells } => valid_pixel(*a) && valid_pixel(*b) && grid(cells),
+            Self::Noise { cells, .. } => grid(cells),
+            Self::Frame { scale, offset } => valid_value(*scale) && valid_value(*offset),
+            Self::Mix { factor, .. } => (0.0..=1.0).contains(factor),
+            Self::Normal { strength, .. } => (0.0..=100.0).contains(strength),
+            _ => true,
+        }
+    }
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 80 && !name.chars().any(char::is_control)
+}
+
+fn valid_value(value: f32) -> bool {
+    (-65504.0..=65504.0).contains(&value)
+}
+
+pub fn valid_pixel(pixel: Pixel) -> bool {
+    pixel[..3].iter().copied().all(valid_value) && (0.0..=1.0).contains(&pixel[3])
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GraphError {
+    Limit,
+    Duplicate(NodeId),
+    InvalidNode(NodeId),
+    MissingNode(NodeId),
+    Cycle(NodeId),
+    MissingOutput(String),
+    MissingImage(String),
+    InvalidImage(String),
+    InvalidRequest,
+    Cancelled,
+    Format(String),
+    Unsupported {
+        node: Option<NodeId>,
+        detail: String,
+    },
+}
+
+impl fmt::Display for GraphError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Limit => f.write_str("material graph or cook exceeds the work limit"),
+            Self::Duplicate(id) => write!(f, "duplicate material node {id}"),
+            Self::InvalidNode(id) => write!(f, "invalid parameters on material node {id}"),
+            Self::MissingNode(id) => write!(f, "missing material node {id}"),
+            Self::Cycle(id) => write!(f, "material graph cycle at node {id}"),
+            Self::MissingOutput(name) => write!(f, "missing material output '{name}'"),
+            Self::MissingImage(name) => write!(f, "missing material image input '{name}'"),
+            Self::InvalidImage(name) => {
+                write!(f, "invalid pixel buffer for material image '{name}'")
+            }
+            Self::InvalidRequest => {
+                f.write_str("invalid material frame, tile, resolution, or parameters")
+            }
+            Self::Cancelled => f.write_str("material cook cancelled"),
+            Self::Format(detail) => write!(f, "invalid material package: {detail}"),
+            Self::Unsupported {
+                node: Some(id),
+                detail,
+            } => write!(f, "unsupported SBS node {id}: {detail}"),
+            Self::Unsupported { node: None, detail } => {
+                write!(f, "unsupported material package: {detail}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for GraphError {}
+
+#[derive(Debug)]
+pub struct Program {
+    graph: MaterialGraph,
+    index: BTreeMap<NodeId, usize>,
+    order: Vec<NodeId>,
 }
 
 impl MaterialGraph {
-    pub fn validate(&self) -> Result<(), GraphError> {
-        for node in &self.nodes {
-            if !node.position.into_iter().all(f32::is_finite) {
-                return Err(GraphError::InvalidPosition(node.id));
+    pub fn compile(self) -> Result<Program, GraphError> {
+        if self.nodes.is_empty() || self.nodes.len() > MAX_NODES || self.outputs.len() > 32 {
+            return Err(GraphError::Limit);
+        }
+        let mut program = Program {
+            graph: self,
+            index: BTreeMap::new(),
+            order: Vec::new(),
+        };
+        for (index, node) in program.graph.nodes.iter().enumerate() {
+            if node.id == 0 || !node.op.valid() {
+                return Err(GraphError::InvalidNode(node.id));
+            }
+            if program.index.insert(node.id, index).is_some() {
+                return Err(GraphError::Duplicate(node.id));
             }
         }
-        for link in &self.links {
-            if !self.nodes.iter().any(|node| node.id == link.from_node) {
-                return Err(GraphError::MissingNode(link.from_node));
-            }
-            if !self.nodes.iter().any(|node| node.id == link.to_node) {
-                return Err(GraphError::MissingNode(link.to_node));
-            }
+        let mut ordered = BTreeSet::new();
+        let mut active = BTreeSet::new();
+        // Visit outputs and disconnected nodes in a stable order so malformed links never hide.
+        let mut order = Vec::new();
+        for &id in program.index.keys() {
+            visit(&program, id, &mut ordered, &mut active, &mut order)?;
         }
-        Ok(())
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PackageFormat {
-    SubstanceSbs,
-    MaterialCraftMcmat,
-}
-
-impl PackageFormat {
-    pub fn from_extension(extension: &str) -> Option<Self> {
-        match extension
-            .trim_start_matches('.')
-            .to_ascii_lowercase()
-            .as_str()
+        if program.graph.outputs.is_empty()
+            || program.graph.outputs.keys().any(|name| !valid_name(name))
         {
-            "sbs" => Some(Self::SubstanceSbs),
-            "mcmat" => Some(Self::MaterialCraftMcmat),
-            _ => None,
+            return Err(GraphError::MissingOutput(String::new()));
         }
+        for &id in program.graph.outputs.values() {
+            program.node(id)?;
+        }
+        program.order = order;
+        Ok(program)
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GraphError {
-    InvalidPosition(NodeId),
-    MissingNode(NodeId),
+impl Program {
+    pub fn outputs(&self) -> impl Iterator<Item = &str> {
+        self.graph.outputs.keys().map(String::as_str)
+    }
+
+    fn node(&self, id: NodeId) -> Result<&Node, GraphError> {
+        self.index
+            .get(&id)
+            .and_then(|i| self.graph.nodes.get(*i))
+            .ok_or(GraphError::MissingNode(id))
+    }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn graph_round_trips_as_json_and_checks_links() {
-        let graph = MaterialGraph {
-            tileable: true,
-            nodes: vec![Node {
-                id: 1,
-                kind: "noise".into(),
-                position: [0.0, 1.0],
-            }],
-            links: vec![],
-        };
-        graph.validate().unwrap();
-        let json = serde_json::to_string(&graph).unwrap();
-        assert_eq!(serde_json::from_str::<MaterialGraph>(&json).unwrap(), graph);
-
-        let invalid = MaterialGraph {
-            links: vec![Link {
-                from_node: 9,
-                from_socket: "out".into(),
-                to_node: 1,
-                to_socket: "in".into(),
-            }],
-            ..graph
-        };
-        assert_eq!(invalid.validate(), Err(GraphError::MissingNode(9)));
+fn visit(
+    program: &Program,
+    id: NodeId,
+    ordered: &mut BTreeSet<NodeId>,
+    active: &mut BTreeSet<NodeId>,
+    order: &mut Vec<NodeId>,
+) -> Result<(), GraphError> {
+    if ordered.contains(&id) {
+        return Ok(());
     }
-
-    #[test]
-    fn package_formats_are_explicit() {
-        assert_eq!(
-            PackageFormat::from_extension(".SBS"),
-            Some(PackageFormat::SubstanceSbs)
-        );
-        assert_eq!(
-            PackageFormat::from_extension("mcmat"),
-            Some(PackageFormat::MaterialCraftMcmat)
-        );
-        assert_eq!(PackageFormat::from_extension("blend"), None);
+    if !active.insert(id) {
+        return Err(GraphError::Cycle(id));
     }
+    for source in program.node(id)?.op.sources().into_iter().flatten() {
+        visit(program, source, ordered, active, order)?;
+    }
+    active.remove(&id);
+    ordered.insert(id);
+    order.push(id);
+    Ok(())
 }
