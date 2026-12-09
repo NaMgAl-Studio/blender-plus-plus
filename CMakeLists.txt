@@ -554,6 +554,8 @@ Install redistributable runtime, otherwise install into CMAKE_INSTALL_PREFIX"
   )
 endif()
 
+option(WITH_ALLOY_UPDATER "Build the Alloy release update helper" OFF)
+
 option(WITH_PYTHON_INSTALL "Copy system Python into the Blender install directory" ON)
 
 option(WITH_INSTALL_COPYRIGHT "\
