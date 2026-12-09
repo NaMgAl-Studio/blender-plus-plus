@@ -451,6 +451,10 @@ if(NOT DEFINED TARGETDIR_VER_LIBS)
   set(TARGETDIR_VER_LIBS "${TARGETDIR_VER}")
 endif()
 
+if(WITH_ALLOY_UPDATER)
+  include(${CMAKE_SOURCE_DIR}/extern/bpp_rust/crates/bpp-updater/updater.cmake)
+endif()
+
 # -----------------------------------------------------------------------------
 # Install Targets (Generic, All Platforms)
 

@@ -10,6 +10,7 @@ members = [
     "crates/bpp-matgraph",
     "crates/bpp-paint",
     "crates/bpp-theme",
+    "crates/bpp-updater",
     "crates/bpp-upscale",
     "crates/bpp-vse",
     "xtask",

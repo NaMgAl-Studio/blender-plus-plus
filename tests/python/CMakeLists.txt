@@ -507,6 +507,14 @@ add_blender_test(
   --python ${CMAKE_CURRENT_LIST_DIR}/bl_pyapi_bpy_app.py
 )
 
+if(WITH_ALLOY_UPDATER)
+  add_blender_test_allow_error(
+    script_alloy_updater
+    --offline-mode
+    --python ${CMAKE_CURRENT_LIST_DIR}/alloy_updater.py
+  )
+endif()
+
 if(WITH_GPU_BACKEND_TESTS)
   if(WITH_OPENGL_BACKEND)
     add_blender_test(
