@@ -10,8 +10,8 @@ authors.workspace = true
 publish = false
 
 [dependencies]
-bpp-ffi.workspace = true
-wgpu.workspace = true
+roxmltree = "0.21"
+serde.workspace = true
 
 [lints]
 workspace = true

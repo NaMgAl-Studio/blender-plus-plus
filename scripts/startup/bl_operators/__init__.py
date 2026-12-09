@@ -15,6 +15,7 @@ _modules = [
     "alloy_font",
     "alloy_material",
     "alloy_update",
+    "alloy_vse",
     "anim",
     "assets",
     "bone_selection_sets",

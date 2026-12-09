@@ -528,6 +528,7 @@ dependencies = [
  "bpp-fonts",
  "bpp-matgraph",
  "bpp-paint",
+ "bpp-vse",
  "cxx",
  "cxx-build",
  "serde_json",
@@ -610,8 +611,8 @@ dependencies = [
 name = "bpp-vse"
 version = "0.1.0"
 dependencies = [
- "bpp-ffi",
- "wgpu",
+ "roxmltree",
+ "serde",
 ]
 
 [[package]]

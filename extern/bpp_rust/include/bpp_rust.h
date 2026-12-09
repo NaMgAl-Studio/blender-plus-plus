@@ -33,6 +33,8 @@
 
 #define BPP_MATERIAL_ERROR_BYTES 512
 
+#define BPP_VSE_ERROR_BYTES 512
+
 typedef enum BppPaintStatus {
   BppPaintStatus_Ok,
   BppPaintStatus_NoChange,
@@ -60,6 +62,8 @@ typedef struct BppMaterialCooker BppMaterialCooker;
 typedef struct BppSyncClient BppSyncClient;
 
 typedef struct BppVerifiedFont BppVerifiedFont;
+
+typedef struct BppVseBlob BppVseBlob;
 
 typedef struct BppStemPlacement {
   int64_t frame;
@@ -194,6 +198,16 @@ typedef struct BppSyncEvent {
   enum BppSyncStatus status;
   struct BppBytes bytes;
 } BppSyncEvent;
+
+typedef struct BppVsePayload {
+  struct BppVseBlob *value;
+  struct BppBytes bytes;
+} BppVsePayload;
+
+typedef struct BppVseExposure {
+  bool valid;
+  float effective_stops;
+} BppVseExposure;
 
 /**
  * C-compatible mirror of the Depsgraph recalc bitmask.
@@ -372,6 +386,23 @@ struct BppSyncEvent bpp_ffi_sync_poll(struct BppSyncClient *client);
  * readable for this call; the worker never borrows the caller's memory.
  */
 enum BppSyncStatus bpp_ffi_sync_send(struct BppSyncClient *client, struct BppBytes message);
+
+/**
+ * Translate XML to a bounded native edit plan (mode 0) or turn an edit plan into XML (mode 1).
+ *
+ * # Safety
+ * `input` is a readable buffer for this call; `error`, if present, is a disjoint
+ * BPP_VSE_ERROR_BYTES-byte writable array. The byte view lives until value is freed.
+ */
+struct BppVsePayload bpp_ffi_vse_fcpxml(uint32_t mode, struct BppBytes input, uint8_t *error);
+
+/**
+ * # Safety
+ * Free the unique value from `bpp_ffi_vse_fcpxml` after reading the byte view.
+ */
+void bpp_ffi_vse_free(struct BppVseBlob *value);
+
+struct BppVseExposure bpp_ffi_vse_exposure(float stops, float blend);
 
 #ifdef __cplusplus
 }  // extern "C"

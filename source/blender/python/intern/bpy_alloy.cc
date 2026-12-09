@@ -437,7 +437,8 @@ PyObject *BPyInit__alloy()
   PyObject *result = PyModule_Create(&module);
   if (result && (PyModule_AddFunctions(result, bpy_alloy_font_methods()) < 0 ||
                  PyModule_AddFunctions(result, bpy_alloy_paint_methods()) < 0 ||
-                 PyModule_AddFunctions(result, bpy_alloy_material_methods()) < 0))
+                 PyModule_AddFunctions(result, bpy_alloy_material_methods()) < 0 ||
+                 PyModule_AddFunctions(result, bpy_alloy_vse_methods()) < 0))
   {
     Py_CLEAR(result);
   }
