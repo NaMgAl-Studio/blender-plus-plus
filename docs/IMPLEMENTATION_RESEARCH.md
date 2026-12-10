@@ -3,10 +3,14 @@
 The comparison target is [Blender 5.3.0 at `02f0899d`](https://github.com/blender/blender/tree/02f0899d78e374b63e7181d9061e1f7ab03419cc).
 See the [5.3 release notes](https://developer.blender.org/docs/release_notes/5.3/) for the
 upstream feature list. This branch starts from the `bab2de37` Blender 5.2.2 snapshot with
-first-party hybrid renderer work developed by the NaMgAl-Studio co-maintainer team.
-Relative source links name hooks in this checkout; upstream commits identify the changes
-to evaluate. The Rust workspace has models, FFI scaffolding and the DLL-only setup command.
-The backports, studio tools and runtime integrations below are planned.
+first-party hybrid renderer scaffolding. Relative source links name hooks in this checkout;
+upstream commits identify the changes to evaluate. On `main`, the 10 Blender 5.3 backports,
+`bpp-updater`, `bpp-bridge`, the ArtCraft crates (`bpp-paint`, `bpp-matgraph`, `bpp-fonts`,
+`bpp-vse`, `bpp-audio`), `bpp-upscale` (opt-in EEVEE FSR 4.1.1 INT8 & Cycles HIP
+Temporal-OIDN), `bpp-deform`, and `bpp-inference` + the four Manga compositor nodes are
+landed (`31 / 44` tracks in [status.svg](status.svg)); `bpp-egui-host`, thin N-panel UI
+wiring for backend-complete crates, and `BLENDERPP_HYBRID` P1–P5 production transport
+remain open.
 
 The exact landed P1 code, P1-P5 execution map, decision register, and proposed
 EEVEE HZB/Vulkan ray-query/Cycles BVH pipeline are documented in
@@ -14,6 +18,8 @@ EEVEE HZB/Vulkan ray-query/Cycles BVH pipeline are documented in
 implemented contracts and shaders from production renderer work that is still open.
 
 ## Blender 5.3 backport priorities
+
+> **Status — Landed on `main`:** All 10 prioritized Blender 5.3 backports (3D Gaussian Splats across core/Geometry Nodes/EEVEE/Cycles, VSE ripple editing and Blade 2.0, editable VSE compositor strips, native OpenTimelineIO import/export, conservative UV texture baking, Vulkan 1.1 baseline/default readiness, EEVEE material lighting nodes, scene compositor stack, Principled dispersion, and Cycles glass/transmission anisotropy) are landed on `main` (PRs `#3`–`#15`, `#17`). The technical notes below are preserved as implementation records.
 
 Choose the native 5.3 implementation when it exists and fits the Blender workflow better:
 one set of datablocks and undo records, an existing render or cache path, or a verified
@@ -873,7 +879,10 @@ candidate, device, settings and references.
 
 ## Auto-Updater & Release Delivery
 
-This is a P5 design contract, not an implemented updater. Dōri is the local UX and
+`bpp-updater` (`crates/bpp-updater`), `scripts/startup/bl_operators/alloy_update.py`,
+`scripts/startup/bl_ui/space_topbar.py`, and `tests/python/alloy_updater.py` are landed on
+`main` (`#16`). The remaining P5 scope is automated CI release packaging and Ed25519
+manifest signing in `bpp-xtask`. Dōri is the local UX and
 packaging reference: its updater polls the public GitHub Releases API from a background
 thread, checks at most every six hours, respects an automatic-check toggle, and keeps
 network failures quiet unless the user explicitly requested a check. It selects assets
@@ -988,6 +997,7 @@ The workspace in `extern/bpp_rust/Cargo.toml` (Rust edition 2024, `rust-version 
 | `bpp-bridge` | Dōri live-sync IPC worker, project/transport interchange | `sync.rs` (`bpp_ffi_sync_open`, `bpp_ffi_sync_close`, `bpp_ffi_sync_poll`, `bpp_ffi_sync_send`) | `bpy_alloy.cc`, `tests/python/alloy_bridge.py` |
 | `bpp-paint` | UDIM/PBR layer stack composition and brush stroke rasterization | `paint.rs` (`bpp_ffi_paint_compose`, `bpp_ffi_paint_stroke`) | `scripts/modules/bpy_extras/alloy_paint.py`, `tests/python/alloy_paint.py` |
 | `bpp-matgraph` | Procedural material graph compiler and PBR texture package cooking | `material.rs` (`bpp_ffi_material_open`, `bpp_ffi_material_close`, `bpp_ffi_material_outputs`, `bpp_ffi_material_cook`) | `scripts/modules/bpy_extras/alloy_material.py`, `scripts/startup/bl_operators/alloy_material.py`, `tests/python/alloy_material.py` |
+| `bpp-inference` | `BPPNN01` tensor-pack loader, SHA-256 verifier, resolution-clamped preprocessor, LRU frame cache, and DoG fallback | `inference.rs` (`bpp_inference_open_model`, `bpp_inference_close_model`, `bpp_inference_layer_count`, `bpp_inference_layer_info`, `bpp_inference_layer_weights_f32`, `bpp_inference_extract_lineart`, `bpp_inference_active_backend`, `bpp_inference_clear_cache`) | `node_composite_manga_levels.cc`, `node_composite_manga_lineart.cc`, `node_composite_manga_finish.cc`, `node_composite_manga_panel.cc`, `tests/python/alloy_manga_compositor.py` |
 | `bpp-fonts` | Multi-script font catalog resolution and hash verification | `font.rs` (`bpp_ffi_font_resolve`, `bpp_ffi_font_view`, `bpp_ffi_font_close`) | `scripts/modules/bpy_extras/alloy_font.py`, `scripts/startup/bl_operators/alloy_font.py`, `tests/python/alloy_font.py` |
 | `bpp-vse` | FCPXML interchange and scene-linear exposure grading math | `vse.rs` (`bpp_ffi_vse_fcpxml`, `bpp_ffi_vse_free`, `bpp_ffi_vse_exposure`) | `scripts/modules/bpy_extras/alloy_vse.py`, `scripts/startup/bl_operators/alloy_vse.py`, `tests/python/alloy_vse.py` |
 | `bpp-audio` | Spatial audio convolution and optional Steam Audio (`libphonon`) SDK loader | `audio.rs` (`bpp_ffi_audio_sdk_open`, `bpp_ffi_audio_sdk_symbol`, `bpp_ffi_audio_sdk_close`, `bpp_ffi_audio_convolve`, `bpp_ffi_place_stem`) | `bpy_alloy.cc`, `properties_data_speaker.py`, `properties_strip.py`, `tests/python/alloy_audio.py` |
@@ -1010,13 +1020,35 @@ Target development hardware: AMD Ryzen 7 7735HS with Radeon 680M (`gfx1035`), 16
 | --- | --- | --- | --- | --- |
 | Updater (`bpp-updater`) | Complete | `alloy_update.py` | `space_topbar.py` | Wired |
 | Deform (`bpp-deform`) | Complete | `alloy_deform.py` | `space_view3d_alloy_deform.py` | Wired |
-| Audio (`bpp-audio`) | Complete | — | `properties_data_speaker.py`, `properties_strip.py` | Partial (awaiting Scene/N-panel spatial & Dōri stem routing UI) |
+| Audio (`bpp-audio`) | Complete | — | `properties_data_speaker.py`, `properties_strip.py` | Wired (speaker/strip roles; Scene/N-panel spatial routing queued) |
+| Manga Compositor (`bpp-inference`) | Complete | `alloy_manga.py` (`node.add_manga_pipeline`) | `node_add_menu_compositor.py` (`Filter > Manga`) | Wired (`4 / 11` wired subsystems) |
 | VSE (`bpp-vse`) | Complete | `alloy_vse.py` | — | Operators ready (awaiting Sequencer menu/panel UI) |
 | Fonts (`bpp-fonts`) | Complete | `alloy_font.py` | — | Operators ready (awaiting Text/VSE font catalog picker UI) |
 | Material Graph (`bpp-matgraph`) | Complete | `alloy_material.py` | — | Operators ready (awaiting Shader Editor N-panel UI) |
 | Paint (`bpp-paint`) | Complete | `NODE_OT_alloy_bind_paint_textures` | — | Backend ready (awaiting Image/3D View N-panel layer stack UI) |
 | Bridge (`bpp-bridge`) | Complete | — | — | Backend ready (awaiting thin N-panel / Topbar sync status UI) |
 | Upscale (`bpp-upscale`) | Complete | — | — | Opt-in env/runtime (`WITH_ALLOY_FSR4`, `ALLOY_TEMPORAL_OIDN`); awaiting GUI dispatch verification & UI toggles |
+
+### Manga Compositor Nodes (`Filter > Manga`)
+
+Four standalone GPU (Vulkan/GLSL compute under `source/blender/compositor/shaders/`) + CPU compositor nodes and a pipeline operator are implemented on `main`:
+
+- **Tone Levels (`CompositorNodeMangaLevels`):** Grayscale luminance with `Shadow Cutoff` (`0.2`), `Highlight Cutoff` (`0.7`), `Gamma` (`1.3`), and `HDR Highlight Roll-Off` (`true`, `x / (1.0 + x)` soft-knee) so Cycles and `BLENDERPP_HYBRID` renders preserve highlight gradients instead of clipping flat.
+- **Ink Line Art (`CompositorNodeMangaLineArt`):** Extracts crisp ink lines (`Lines` Color and `Line Mask` Float) via `bpp_inference_extract_lineart` using the bundled MIT-licensed `Anime2Sketch` weight pack (`release/datafiles/models/lineart/ink_lineart.bin`, SHA-256 verified) with `Target Width` (`1280`, `0` = match input), `Invert Lines`, optional `Custom Model Path`, bounded LRU frame cache, and deterministic DoG CPU fallback.
+- **Screentone & Ink (`CompositorNodeMangaFinish`):** Normalizes local values, blends smooth-shadow gradation, renders a 45-degree 3x supersampled AM halftone screen (`Halftone Frequency` `250`, `Light Screentone` `0.18`, `Dark Screentone` `0.42`, `Tone Contrast` `1.0`), composites `Ink Lines`, and carves `White Highlights` (`0.4`) inside solid black.
+- **Panel Border (`CompositorNodeMangaPanel`):** Crops to `Aspect Ratio` (`Original`, `1:1 Square`, `3:4 Portrait`, `16:9 Wide`, `9:16 Vertical`), adds `Border Width` (`5` px) and `Page Margin` (`60` px), and applies `Paper Tint` (`White`, `Warm`, `Newsprint`) and `Ink Density` (`0.5`).
+- **Add Manga Pipeline (`node.add_manga_pipeline`):** Spawns and wires `Tone Levels -> Ink Line Art -> Screentone & Ink -> Panel Border` with upstream defaults.
+
+### EEVEE-Cycles Convergence & `BLENDERPP_HYBRID` Alignment
+
+- **Shared Display-Stage Upscaler:** `bpp-upscale` (`gpu::FsrViewport`) must be lifted from EEVEE's internal render graph to the shared `DRW` / `gpu::Viewport` display stage so EEVEE and Cycles viewports share one upscaler instance.
+- **Locked Resolution, Jitter, and Motion Vectors:** When `BLENDERPP_HYBRID` is active, both EEVEE and Cycles passes must lock to the identical pre-upscale internal resolution (`render_width x render_height`) and share identical per-frame Halton sub-pixel jitter (`taa_jitter`) and motion-vector sign conventions.
+
+### Remaining Open Tracks (`13 / 44` in `docs/status.svg`)
+
+1. **Dōri Host (`1 / 3` open):** `bpp-egui-host` Vulkan `VkDevice`/`VkQueue` overlay integration and `Douri_Default.xml` theme parity (`bpp-bridge` and `bpp-updater` are landed).
+2. **Native Studio UI Wiring (`7 / 11` open):** Thin monochrome N-panels/menus for `Paint`, `Material Graph`, `VSE`, `Fonts`, `Bridge`, `Upscale`, and Scene/N-panel `Audio` spatial routing, plus live GUI FSR 4.1.1 dispatch verification and optional Gooey `TEPD`/`LFGA`/Aubio/TSM ports.
+3. **Hybrid Renderer (`5 / 7` open):** `BLENDERPP_HYBRID` P1–P5 production transport, `P1` E01–E18 interaction matrix, shared `DRW` upscaling, `VK_KHR_ray_query` / Cycles BVH convergence, and P5 signed release packaging.
 
 ### Licensing & Attribution Architecture
 
