@@ -1,4 +1,4 @@
-<p align="center"><img src="https://raw.githubusercontent.com/NaMgAl-Studio/blender-plus-plus/refs/heads/main/icon.png" alt="Alloy logo" width="220"></p>
+<p align="center"><img src="https://media.githubusercontent.com/media/NaMgAl-Studio/blender-plus-plus/main/icon.png" alt="Alloy logo" width="220"></p>
 
 <h1 align="center">Alloy</h1>
 
@@ -15,6 +15,26 @@ to Dōri without losing timecode.
 [Engine architecture](docs/HYBRID_ENGINE_ARCHITECTURE.md) ·
 [Implementation research](docs/IMPLEMENTATION_RESEARCH.md) ·
 [Reference audit](docs/AUDIT_REFS.md)
+
+## Status
+
+Tracked across core backports, Rust crates, Manga compositor nodes, native UI wiring, and the hybrid renderer roadmap.
+
+<!-- status:start -->
+<div align="center">
+
+![Alloy status: core backports, Rust crates, Manga compositor pipeline, UI wiring, and hybrid renderer](docs/status.svg)
+
+| Track | Done | In Progress | Total | Done % |
+| --- | ---: | ---: | ---: | ---: |
+| Blender 5.3 Core Backports | 10 | 0 | 10 | 100.0% |
+| Rust Engine & Studio Crates | 10 | 1 | 11 | 90.9% |
+| Manga Compositor Pipeline | 0 | 4 | 4 | 0.0% |
+| Native Studio UI Wiring | 3 | 1 | 10 | 30.0% |
+| Hybrid Renderer (`BLENDERPP_HYBRID`) | 1 | 1 | 6 | 16.7% |
+
+</div>
+<!-- status:end -->
 
 **Development status:** `main` includes the Blender 5.3 backports (3D Gaussian Splats, VSE
 ripple editing, Blade 2.0, editable compositor strips, OTIO, and Vulkan 1.1 baseline),
@@ -37,6 +57,7 @@ for backend-complete subsystems are tracked in the [roadmap](docs/ROADMAP.md).
 | Audio (`bpp-audio`) | Spatial audio simulation, optional Steam Audio (`libphonon`) loader, and Scene/VSE speaker and strip audio roles (`#23`). |
 | GPU upscaling (`bpp-upscale`) | Opt-in EEVEE Vulkan FSR 4.1.1 INT8 viewport upscaling (`WITH_ALLOY_FSR4`) and Cycles HIP `gfx1035` Temporal-OIDN prefilter (`ALLOY_TEMPORAL_OIDN=1`) (`#25`). |
 | Alloy Deform (`bpp-deform`) | Rust cloth/soft-body solver, Divide-and-Truncate contact handling, SHA-256 verified Apache-2.0 `LearnedOptimizer` `.npz` weights, material/quality presets, vertex-group maps, View3D N-panel UI, and `.pc2` / Shape Key baking (`#26`). |
+| Neural compositor (`bpp-inference`) | Reusable `BPPNN01` tensor-pack loader with SHA-256 verification and LRU frame cache, bundled MIT-licensed `Anime2Sketch` line-art weights (`ink_lineart.bin`), and native Vulkan GPU / CPU `Tone Levels`, `Ink Line Art`, `Screentone & Ink`, and `Panel Border` compositor nodes (`Filter > Manga`). |
 | Self-updater (`bpp-updater`) | Opt-in release check, archive verification, staged multi-directory swap, and rollback (`#16`). |
 
 The existing Viewport, Outliner, Properties, Node Editors and `scripts/startup/bl_ui/`
@@ -87,8 +108,8 @@ for upstream commits, dependencies and acceptance tests.
 ## Architecture & build notes
 
 The Rust workspace under `extern/bpp_rust/` (`bpp-audio`, `bpp-bridge`, `bpp-deform`,
-`bpp-egui-host`, `bpp-ffi`, `bpp-fonts`, `bpp-launcher`, `bpp-matgraph`, `bpp-paint`,
-`bpp-theme`, `bpp-updater`, `bpp-upscale`, `bpp-vse`) exposes a single C ABI layer via
+`bpp-egui-host`, `bpp-ffi`, `bpp-fonts`, `bpp-inference`, `bpp-launcher`, `bpp-matgraph`,
+`bpp-paint`, `bpp-theme`, `bpp-updater`, `bpp-upscale`, `bpp-vse`) exposes a single C ABI layer via
 `crates/bpp-ffi` and `extern/bpp_rust/include/bpp_rust.h`. Blender's `_alloy` Python
 module (`source/blender/python/intern/bpy_alloy.cc`) and Vulkan FSR integration
 (`source/blender/gpu/intern/gpu_fsr.cc`) call into this boundary without duplicating

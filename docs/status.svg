@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 356" width="860" height="356" role="img" aria-label="Alloy Project Status: Core Backports 100.0%, Rust Crates 90.9%, Manga Pipeline 4 in progress, Studio UI Wiring 30.0%, Hybrid Renderer 16.7%">
+  <style>
+    text {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    }
+    .brand {
+      fill: #ffffff;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .brand-sub {
+      fill: #8c8c8c;
+      font-size: 11.5px;
+      font-weight: 500;
+    }
+    .legend-text {
+      fill: #b8b8b8;
+      font-size: 10.5px;
+      font-weight: 500;
+    }
+    .row-title {
+      fill: #ffffff;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .row-sub {
+      fill: #8c8c8c;
+      font-size: 10.5px;
+      font-weight: 400;
+    }
+    .stat-pct {
+      fill: #51eefc;
+      font-size: 12.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .stat-frac {
+      fill: #9e9e9e;
+      font-size: 11.5px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+    .seg-done {
+      fill: #1269cc;
+    }
+    .seg-prog {
+      fill: #51eefc;
+    }
+    .seg-rem {
+      fill: #1c1c1c;
+      stroke: #303030;
+      stroke-width: 1;
+    }
+  </style>
+
+  <!-- Outer Frame (0px sharp corners) -->
+  <rect x="0.5" y="0.5" width="859" height="355" fill="#141414" stroke="#303030" stroke-width="1"/>
+
+  <!-- Header & Legend -->
+  <text x="20" y="28" class="brand">Alloy <tspan class="brand-sub">- Project Status</tspan></text>
+
+  <g transform="translate(588, 13)">
+    <rect x="0" y="0" width="252" height="22" fill="#141414" stroke="#303030" stroke-width="1"/>
+    <rect x="10" y="7" width="8" height="8" class="seg-done"/>
+    <text x="23" y="14.5" class="legend-text">Done</text>
+    <rect x="64" y="7" width="8" height="8" class="seg-prog"/>
+    <text x="77" y="14.5" class="legend-text">In Progress</text>
+    <rect x="154" y="7" width="8" height="8" class="seg-rem"/>
+    <text x="167" y="14.5" class="legend-text">Queued</text>
+  </g>
+
+  <!-- Track 1: Blender 5.3 Core Backports (10/10 = 100.0%, 20/20 segments) -->
+  <g transform="translate(20, 52)">
+    <rect x="0" y="0" width="820" height="52" fill="#141414" stroke="#303030" stroke-width="1"/>
+    <text x="14" y="20" class="row-title">Blender 5.3 Core Backports <tspan class="row-sub">Gaussian Splats, VSE Ripple/Blade 2.0, Compositor Strips, OTIO, Vulkan 1.1</tspan></text>
+    <text x="806" y="20" text-anchor="end"><tspan class="stat-pct">100.0%</tspan><tspan class="stat-frac"> · 10 / 10</tspan></text>
+    <g transform="translate(14, 30)">
+      <rect x="0" y="0" width="37" height="10" class="seg-done"/><rect x="40" y="0" width="37" height="10" class="seg-done"/><rect x="80" y="0" width="37" height="10" class="seg-done"/><rect x="120" y="0" width="37" height="10" class="seg-done"/><rect x="160" y="0" width="37" height="10" class="seg-done"/><rect x="200" y="0" width="37" height="10" class="seg-done"/><rect x="240" y="0" width="37" height="10" class="seg-done"/><rect x="280" y="0" width="37" height="10" class="seg-done"/><rect x="320" y="0" width="37" height="10" class="seg-done"/><rect x="360" y="0" width="37" height="10" class="seg-done"/><rect x="400" y="0" width="37" height="10" class="seg-done"/><rect x="440" y="0" width="37" height="10" class="seg-done"/><rect x="480" y="0" width="37" height="10" class="seg-done"/><rect x="520" y="0" width="37" height="10" class="seg-done"/><rect x="560" y="0" width="37" height="10" class="seg-done"/><rect x="600" y="0" width="37" height="10" class="seg-done"/><rect x="640" y="0" width="37" height="10" class="seg-done"/><rect x="680" y="0" width="37" height="10" class="seg-done"/><rect x="720" y="0" width="37" height="10" class="seg-done"/><rect x="760" y="0" width="32" height="10" class="seg-done"/>
+    </g>
+  </g>
+
+  <!-- Track 2: Rust Engine & Studio Crates (10/11 = 90.9%, 1 in progress: 18 done, 2 prog) -->
+  <g transform="translate(20, 112)">
+    <rect x="0" y="0" width="820" height="52" fill="#141414" stroke="#303030" stroke-width="1"/>
+    <text x="14" y="20" class="row-title">Rust Engine &amp; Studio Crates <tspan class="row-sub">updater, bridge, paint, matgraph, fonts, vse, audio, upscale, deform, inference</tspan></text>
+    <text x="806" y="20" text-anchor="end"><tspan class="stat-pct">90.9%</tspan><tspan class="stat-frac"> · 10 / 11</tspan></text>
+    <g transform="translate(14, 30)">
+      <rect x="0" y="0" width="37" height="10" class="seg-done"/><rect x="40" y="0" width="37" height="10" class="seg-done"/><rect x="80" y="0" width="37" height="10" class="seg-done"/><rect x="120" y="0" width="37" height="10" class="seg-done"/><rect x="160" y="0" width="37" height="10" class="seg-done"/><rect x="200" y="0" width="37" height="10" class="seg-done"/><rect x="240" y="0" width="37" height="10" class="seg-done"/><rect x="280" y="0" width="37" height="10" class="seg-done"/><rect x="320" y="0" width="37" height="10" class="seg-done"/><rect x="360" y="0" width="37" height="10" class="seg-done"/><rect x="400" y="0" width="37" height="10" class="seg-done"/><rect x="440" y="0" width="37" height="10" class="seg-done"/><rect x="480" y="0" width="37" height="10" class="seg-done"/><rect x="520" y="0" width="37" height="10" class="seg-done"/><rect x="560" y="0" width="37" height="10" class="seg-done"/><rect x="600" y="0" width="37" height="10" class="seg-done"/><rect x="640" y="0" width="37" height="10" class="seg-done"/><rect x="680" y="0" width="37" height="10" class="seg-done"/><rect x="720" y="0" width="37" height="10" class="seg-prog"/><rect x="760" y="0" width="32" height="10" class="seg-prog"/>
+    </g>
+  </g>
+
+  <!-- Track 3: Manga Compositor Pipeline (0 done, 4 in progress / 4 total: awaiting final C++ verification) -->
+  <g transform="translate(20, 172)">
+    <rect x="0" y="0" width="820" height="52" fill="#141414" stroke="#303030" stroke-width="1"/>
+    <text x="14" y="20" class="row-title">Manga Compositor Pipeline <tspan class="row-sub">Tone Levels, Ink Line Art, Screentone &amp; Ink, Panel Border (Filter &gt; Manga)</tspan></text>
+    <text x="806" y="20" text-anchor="end"><tspan class="stat-pct">4 in progress</tspan><tspan class="stat-frac"> · 0 / 4 verified</tspan></text>
+    <g transform="translate(14, 30)">
+      <rect x="0" y="0" width="37" height="10" class="seg-prog"/><rect x="40" y="0" width="37" height="10" class="seg-prog"/><rect x="80" y="0" width="37" height="10" class="seg-prog"/><rect x="120" y="0" width="37" height="10" class="seg-prog"/><rect x="160" y="0" width="37" height="10" class="seg-prog"/><rect x="200" y="0" width="37" height="10" class="seg-prog"/><rect x="240" y="0" width="37" height="10" class="seg-prog"/><rect x="280" y="0" width="37" height="10" class="seg-prog"/><rect x="320" y="0" width="37" height="10" class="seg-prog"/><rect x="360" y="0" width="37" height="10" class="seg-prog"/><rect x="400" y="0" width="37" height="10" class="seg-prog"/><rect x="440" y="0" width="37" height="10" class="seg-prog"/><rect x="480" y="0" width="37" height="10" class="seg-prog"/><rect x="520" y="0" width="37" height="10" class="seg-prog"/><rect x="560" y="0" width="37" height="10" class="seg-prog"/><rect x="600" y="0" width="37" height="10" class="seg-prog"/><rect x="640" y="0" width="37" height="10" class="seg-prog"/><rect x="680" y="0" width="37" height="10" class="seg-prog"/><rect x="720" y="0" width="37" height="10" class="seg-prog"/><rect x="760" y="0" width="32" height="10" class="seg-prog"/>
+    </g>
+  </g>
+
+  <!-- Track 4: Native Studio UI Wiring (3/10 = 30.0%, 1 partial: 6 done, 2 prog, 12 rem) -->
+  <g transform="translate(20, 232)">
+    <rect x="0" y="0" width="820" height="52" fill="#141414" stroke="#303030" stroke-width="1"/>
+    <text x="14" y="20" class="row-title">Native Studio UI Wiring <tspan class="row-sub">Updater, Deform, Manga wired; Audio partial; Paint/Matgraph/VSE/Fonts/Bridge queued</tspan></text>
+    <text x="806" y="20" text-anchor="end"><tspan class="stat-pct">30.0%</tspan><tspan class="stat-frac"> · 3 / 10</tspan></text>
+    <g transform="translate(14, 30)">
+      <rect x="0" y="0" width="37" height="10" class="seg-done"/><rect x="40" y="0" width="37" height="10" class="seg-done"/><rect x="80" y="0" width="37" height="10" class="seg-done"/><rect x="120" y="0" width="37" height="10" class="seg-done"/><rect x="160" y="0" width="37" height="10" class="seg-done"/><rect x="200" y="0" width="37" height="10" class="seg-done"/><rect x="240" y="0" width="37" height="10" class="seg-prog"/><rect x="280" y="0" width="37" height="10" class="seg-prog"/><rect x="320" y="0" width="37" height="10" class="seg-rem"/><rect x="360" y="0" width="37" height="10" class="seg-rem"/><rect x="400" y="0" width="37" height="10" class="seg-rem"/><rect x="440" y="0" width="37" height="10" class="seg-rem"/><rect x="480" y="0" width="37" height="10" class="seg-rem"/><rect x="520" y="0" width="37" height="10" class="seg-rem"/><rect x="560" y="0" width="37" height="10" class="seg-rem"/><rect x="600" y="0" width="37" height="10" class="seg-rem"/><rect x="640" y="0" width="37" height="10" class="seg-rem"/><rect x="680" y="0" width="37" height="10" class="seg-rem"/><rect x="720" y="0" width="37" height="10" class="seg-rem"/><rect x="760" y="0" width="32" height="10" class="seg-rem"/>
+    </g>
+  </g>
+
+  <!-- Track 5: Hybrid Renderer (BLENDERPP_HYBRID P0-P5: 1/6 = 16.7%, 1 in progress: 3 done, 3 prog, 14 rem) -->
+  <g transform="translate(20, 292)">
+    <rect x="0" y="0" width="820" height="52" fill="#141414" stroke="#303030" stroke-width="1"/>
+    <text x="14" y="20" class="row-title">Hybrid Renderer (BLENDERPP_HYBRID P0-P5) <tspan class="row-sub">P0 baseline done; P2a diagnostic in tree; P1-P5 open</tspan></text>
+    <text x="806" y="20" text-anchor="end"><tspan class="stat-pct">16.7%</tspan><tspan class="stat-frac"> · 1 / 6</tspan></text>
+    <g transform="translate(14, 30)">
+      <rect x="0" y="0" width="37" height="10" class="seg-done"/><rect x="40" y="0" width="37" height="10" class="seg-done"/><rect x="80" y="0" width="37" height="10" class="seg-done"/><rect x="120" y="0" width="37" height="10" class="seg-prog"/><rect x="160" y="0" width="37" height="10" class="seg-prog"/><rect x="200" y="0" width="37" height="10" class="seg-prog"/><rect x="240" y="0" width="37" height="10" class="seg-rem"/><rect x="280" y="0" width="37" height="10" class="seg-rem"/><rect x="320" y="0" width="37" height="10" class="seg-rem"/><rect x="360" y="0" width="37" height="10" class="seg-rem"/><rect x="400" y="0" width="37" height="10" class="seg-rem"/><rect x="440" y="0" width="37" height="10" class="seg-rem"/><rect x="480" y="0" width="37" height="10" class="seg-rem"/><rect x="520" y="0" width="37" height="10" class="seg-rem"/><rect x="560" y="0" width="37" height="10" class="seg-rem"/><rect x="600" y="0" width="37" height="10" class="seg-rem"/><rect x="640" y="0" width="37" height="10" class="seg-rem"/><rect x="680" y="0" width="37" height="10" class="seg-rem"/><rect x="720" y="0" width="37" height="10" class="seg-rem"/><rect x="760" y="0" width="32" height="10" class="seg-rem"/>
+    </g>
+  </g>
+</svg>
