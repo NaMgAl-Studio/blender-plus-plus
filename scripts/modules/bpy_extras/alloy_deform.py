@@ -77,6 +77,10 @@ def _weights(obj, mesh, name):
     return [next((g.weight for g in v.groups if g.group == index), 0.0) for v in mesh.vertices]
 
 
+def _material_map(obj, mesh, name, minimum):
+    return [minimum + (1.0 - minimum) * weight for weight in _weights(obj, mesh, name)]
+
+
 def _local_coordinates(vertices, origin):
     return array('f', (coord - shift for vertex in vertices for coord, shift in zip(vertex, origin)))
 
@@ -101,10 +105,10 @@ def _cache_root(path):
 
 
 def _checkpoint(settings):
-    if not settings.use_neural:
+    if not settings.use_neural or not settings.checkpoint:
         return b"", ""
     path = bpy.path.abspath(settings.checkpoint)
-    if not settings.checkpoint or not path.lower().endswith(".npz"):
+    if not path.lower().endswith(".npz"):
         raise ValueError("Choose a non-executable .npz checkpoint")
     with open(path, "rb") as source:
         data = source.read(_MAX_CHECKPOINT + 1)
@@ -132,6 +136,7 @@ class _Body:
         material = {name: getattr(props, name) for name in _MATERIAL}
         material["yield_strain"] = props.yield_strain if props.use_plasticity else None
         material["tear_ratio"] = props.tear_ratio if props.use_tearing else None
+        minimum = props.weight_min_scale
         self.input = {
             "role": props.role.lower(),
             "vertices": self.vertices,
@@ -139,9 +144,9 @@ class _Body:
             "loose_edges": self.loose_edges,
             "pins": self.pins,
             "material": material,
-            "stiffness_map": _weights(obj, mesh, props.stiffness_group),
-            "density_map": _weights(obj, mesh, props.density_group),
-            "bend_map": _weights(obj, mesh, props.bend_group),
+            "stiffness_map": _material_map(obj, mesh, props.stiffness_group, minimum),
+            "density_map": _material_map(obj, mesh, props.density_group, minimum),
+            "bend_map": _material_map(obj, mesh, props.bend_group, minimum) if props.role == 'CLOTH' else [],
         }
 
     def record(self, frame, result, mode):
@@ -257,6 +262,7 @@ class Run:
         specs["gravity"] = tuple(scene.gravity) if scene.use_gravity else (0, 0, 0)
         specs["wind"] = tuple(settings.wind)
         specs["initialization"] = settings.initialization.lower()
+        use_bundled = settings.use_neural and not settings.checkpoint
         checkpoint, sha256 = _checkpoint(settings)
         self._frame_changed = True
         scene.frame_set(self.start_frame)
@@ -309,9 +315,11 @@ class Run:
             for i, body in enumerate(self.bodies, start=1):
                 body.cache = self._directory / f"body-{i}.pc2"
                 body.cache.write_bytes(_alloy.deform_pc2_header(len(body.vertices), self.start_frame, 1.0, count))
-        self.worker = _alloy.deform_open(_encode({
+        world = _encode({
             "settings": specs, "bodies": [body.input for body in self.bodies], "colliders": collider_inputs,
-        }), checkpoint, sha256)
+        })
+        self.worker = (_alloy.deform_open_bundled(world) if use_bundled else
+                       _alloy.deform_open(world, checkpoint, sha256))
         for body in self.bodies:
             del body.input
 

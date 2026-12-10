@@ -57,6 +57,8 @@ class VIEW3D_PT_alloy_deform_material(_AlloyDeformPanel, Panel):
         layout.use_property_split = True
         layout.use_property_decorate = False
         cloth = settings.role == 'CLOTH'
+        preset = "view3d.alloy_deform_cloth_preset" if cloth else "view3d.alloy_deform_soft_body_preset"
+        layout.operator_menu_enum(preset, "preset", text="Material Presets")
         col = layout.column(align=True)
         for name in (("density", "stretch", "area", "bend", "preserve_rest_angles", "stitch") if cloth else
                      ("volume_density", "young", "poisson", "cage_resolution")):
@@ -68,6 +70,8 @@ class VIEW3D_PT_alloy_deform_material(_AlloyDeformPanel, Panel):
         col.prop_search(settings, "density_group", obj, "vertex_groups")
         if cloth:
             col.prop_search(settings, "bend_group", obj, "vertex_groups")
+        if settings.stiffness_group or settings.density_group or (cloth and settings.bend_group):
+            col.prop(settings, "weight_min_scale")
         col = layout.column(align=True)
         col.prop_search(settings, "pin_group", obj, "vertex_groups")
         if settings.pin_group:
@@ -97,6 +101,7 @@ class VIEW3D_PT_alloy_deform_solver(_AlloyDeformPanel, Panel):
         layout = self.layout
         layout.use_property_split = True
         layout.use_property_decorate = False
+        layout.operator_menu_enum("view3d.alloy_deform_quality_preset", "preset")
         col = layout.column(align=True)
         for name in ("substeps", "iterations", "damping", "wind", "initialization"):
             col.prop(settings, name)
@@ -115,7 +120,8 @@ class VIEW3D_PT_alloy_deform_solver(_AlloyDeformPanel, Panel):
         col.prop(settings, "use_neural")
         if settings.use_neural:
             col.prop(settings, "checkpoint")
-            col.prop(settings, "sha256")
+            if settings.checkpoint:
+                col.prop(settings, "sha256")
 
 
 classes = (

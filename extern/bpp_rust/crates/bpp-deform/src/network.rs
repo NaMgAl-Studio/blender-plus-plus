@@ -13,6 +13,8 @@ use std::{
 use zip::{CompressionMethod, ZipArchive};
 
 pub const MAX_CHECKPOINT_BYTES: usize = 16 << 20;
+const BUNDLED_CHECKPOINT_SHA256: &str =
+    "6665e3b9d8669491e8de8759cb71a579cd96b47b0b83cbb63806e889453727c1";
 const MAX_EXPANDED_BYTES: usize = 64 << 20;
 const MAX_ENTRY_BYTES: usize = 4_000_000 * 4 + 4096;
 const MAX_WIDTH: usize = 512;
@@ -376,7 +378,12 @@ fn training_frame(p: Vec3) -> Vec3 {
 }
 
 impl Network {
-    /// Load a non-executable, little-endian float32 NPY tensor archive. No weights are bundled.
+    /// Load the shipped model. Its digest is pinned here, not read from the installation.
+    pub fn load_bundled(bytes: &[u8], cancel: &AtomicBool) -> Result<Self> {
+        Self::load(bytes, Some(BUNDLED_CHECKPOINT_SHA256), cancel)
+    }
+
+    /// Load a non-executable, little-endian float32 NPY tensor archive.
     /// If supplied, the digest covers the same bytes that are parsed.
     pub fn load(bytes: &[u8], digest: Option<&str>, cancel: &AtomicBool) -> Result<Self> {
         check_cancel(cancel)?;
@@ -682,6 +689,25 @@ mod tests {
                 .unwrap_err()
                 .to_string()
                 .contains("invalid tensor")
+        );
+    }
+
+    #[test]
+    fn bundled_checkpoint_matches_the_manifest_and_rejects_changed_bytes() {
+        let mut bytes =
+            include_bytes!("../../../../../release/datafiles/models/deform/learned_optimizer.npz")
+                .to_vec();
+        let manifest =
+            include_str!("../../../../../release/datafiles/models/deform/manifest.sha256");
+        let (digest, filename) = manifest.trim_end().split_once("  ").unwrap();
+        assert_eq!(digest, BUNDLED_CHECKPOINT_SHA256);
+        assert_eq!(filename, "learned_optimizer.npz");
+        let cancel = AtomicBool::new(false);
+        Network::load_bundled(&bytes, &cancel).unwrap();
+        bytes[0] ^= 1;
+        assert_eq!(
+            Network::load_bundled(&bytes, &cancel).unwrap_err(),
+            invalid("SHA-256 mismatch")
         );
     }
 

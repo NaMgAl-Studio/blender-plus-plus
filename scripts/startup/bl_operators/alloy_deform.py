@@ -19,6 +19,25 @@ from bpy.props import (
 from bpy.types import Object, Operator, PropertyGroup, Scene, SpaceView3D
 
 
+_CLOTH_FIELDS = ("density", "stretch", "area", "bend", "friction", "self_friction")
+_CLOTH_PRESETS = {
+    'COTTON': (0.20, 12.0, 24.0, 0.001, 0.60, 0.65),
+    'SILK': (0.10, 8.0, 16.0, 0.0001, 0.35, 0.30),
+    'CHIFFON': (0.07, 6.0, 12.0, 0.00005, 0.30, 0.25),
+    'DENIM': (0.40, 25.0, 45.0, 0.004, 0.75, 0.80),
+    'LEATHER': (0.65, 45.0, 80.0, 0.015, 0.65, 0.70),
+    'CANVAS': (0.50, 35.0, 60.0, 0.008, 0.70, 0.75),
+}
+_SOFT_BODY_FIELDS = ("volume_density", "young", "poisson", "friction")
+_SOFT_BODY_PRESETS = {
+    'RUBBER': (1000.0, 100000.0, 0.42, 0.65),
+    'JELLY': (1050.0, 18000.0, 0.45, 0.35),
+    'FOAM': (180.0, 12000.0, 0.28, 0.70),
+    'SILICONE': (1150.0, 250000.0, 0.46, 0.60),
+}
+_QUALITY_PRESETS = {'FAST': (4, 5), 'BALANCED': (6, 8), 'HIGH': (10, 15)}
+
+
 class AlloyDeformObjectSettings(PropertyGroup):
     role: EnumProperty(
         name="Role",
@@ -34,7 +53,7 @@ class AlloyDeformObjectSettings(PropertyGroup):
     pin_threshold: FloatProperty(name="Weight Threshold", default=0.5, min=0.0, max=1.0)
     pin_target: PointerProperty(
         name="Pin Target",
-        description="Mesh with matching topology; uses this object's evaluated mesh when unset",
+        description="Mesh with matching topology; when unset, follow this object's armature and other deformers",
         type=Object,
         poll=lambda _self, obj: obj.type == 'MESH',
     )
@@ -43,6 +62,11 @@ class AlloyDeformObjectSettings(PropertyGroup):
     stiffness_group: StringProperty(name="Stiffness Map")
     density_group: StringProperty(name="Density Map")
     bend_group: StringProperty(name="Bend Map")
+    weight_min_scale: FloatProperty(
+        name="Minimum Map Scale",
+        description="Multiplier at zero weight in a material map (does not affect pins)",
+        default=0.1, min=0.01, max=1.0,
+    )
     density: FloatProperty(name="Surface Density", default=0.2, min=1e-5, max=1e5, soft_max=5.0)
     stretch: FloatProperty(name="Stretch", default=12.0, min=0.0, max=1e8, soft_max=100.0)
     area: FloatProperty(name="Area", default=24.0, min=0.0, max=1e8, soft_max=100.0)
@@ -97,8 +121,15 @@ class AlloyDeformSceneSettings(PropertyGroup):
         ),
         default='ADAPTIVE',
     )
-    use_neural: BoolProperty(name="Neural Optimizer", description="Use a local checkpoint instead of the elastic solver")
-    checkpoint: StringProperty(name="Checkpoint", subtype='FILE_PATH', description="Local non-executable NPZ weights")
+    use_neural: BoolProperty(
+        name="Neural Optimizer",
+        description="Use the verified bundled model or a custom checkpoint instead of the elastic solver",
+    )
+    checkpoint: StringProperty(
+        name="Checkpoint Override",
+        subtype='FILE_PATH',
+        description="Optional local NPZ weights; leave empty to use the verified bundled model",
+    )
     sha256: StringProperty(name="SHA-256", description="Optional checkpoint digest", maxlen=64)
     cache_directory: StringProperty(name="Cache Directory", subtype='DIR_PATH', default="//alloy-deformation")
 
@@ -110,6 +141,87 @@ _run_errors = (ValueError, RuntimeError, ReferenceError, OSError, OverflowError)
 def _can_run(context):
     return (_active is None and context.mode == 'OBJECT' and
             not (context.screen and context.screen.is_animation_playing))
+
+
+class _MaterialPreset:
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.object
+        return (_can_run(context) and obj is not None and obj.type == 'MESH' and
+                obj.alloy_deform.role == cls.role)
+
+    def execute(self, context):
+        settings = context.object.alloy_deform
+        for name, value in zip(self.fields, self.presets[self.preset], strict=True):
+            setattr(settings, name, value)
+        return {'FINISHED'}
+
+
+class VIEW3D_OT_alloy_deform_cloth_preset(_MaterialPreset, Operator):
+    """Set cloth density, elasticity, and friction, leaving the other controls unchanged"""
+    bl_idname = "view3d.alloy_deform_cloth_preset"
+    bl_label = "Cloth Material Presets"
+
+    role = 'CLOTH'
+    fields = _CLOTH_FIELDS
+    presets = _CLOTH_PRESETS
+    preset: EnumProperty(
+        name="Material",
+        items=(
+            ('COTTON', "Cotton", "Medium-weight woven cloth"),
+            ('SILK', "Silk", "Light fabric with low bending stiffness"),
+            ('CHIFFON', "Chiffon", "Very light and flexible fabric"),
+            ('DENIM', "Denim", "Heavy fabric that resists stretching"),
+            ('LEATHER', "Leather", "Dense material with high bending stiffness"),
+            ('CANVAS', "Canvas", "Heavy structured fabric"),
+        ),
+    )
+
+
+class VIEW3D_OT_alloy_deform_soft_body_preset(_MaterialPreset, Operator):
+    """Set soft body density, elasticity, and friction, leaving the other controls unchanged"""
+    bl_idname = "view3d.alloy_deform_soft_body_preset"
+    bl_label = "Soft Body Material Presets"
+
+    role = 'SOFT_BODY'
+    fields = _SOFT_BODY_FIELDS
+    presets = _SOFT_BODY_PRESETS
+    preset: EnumProperty(
+        name="Material",
+        items=(
+            ('RUBBER', "Rubber", "Elastic rubber"),
+            ('JELLY', "Jelly", "Soft gel that holds its volume"),
+            ('FOAM', "Foam", "Light and compressible foam"),
+            ('SILICONE', "Silicone", "Dense, firm silicone"),
+        ),
+    )
+
+
+class VIEW3D_OT_alloy_deform_quality_preset(Operator):
+    """Set the number of substeps and iterations without changing other solver settings"""
+    bl_idname = "view3d.alloy_deform_quality_preset"
+    bl_label = "Quality Presets"
+    bl_options = {'UNDO'}
+
+    preset: EnumProperty(
+        name="Quality",
+        items=(
+            ('FAST', "Fast", "Four substeps and five iterations"),
+            ('BALANCED', "Balanced", "Six substeps and eight iterations"),
+            ('HIGH', "High", "Ten substeps and fifteen iterations"),
+        ),
+    )
+
+    @classmethod
+    def poll(cls, context):
+        return _can_run(context)
+
+    def execute(self, context):
+        settings = context.scene.alloy_deform
+        settings.substeps, settings.iterations = _QUALITY_PRESETS[self.preset]
+        return {'FINISHED'}
 
 
 class _DeformModal:
@@ -302,6 +414,9 @@ def unregister():
 classes = (
     AlloyDeformObjectSettings,
     AlloyDeformSceneSettings,
+    VIEW3D_OT_alloy_deform_cloth_preset,
+    VIEW3D_OT_alloy_deform_soft_body_preset,
+    VIEW3D_OT_alloy_deform_quality_preset,
     VIEW3D_OT_alloy_deform_preview,
     VIEW3D_OT_alloy_deform_bake,
 ) if "_alloy" in sys.builtin_module_names else ()

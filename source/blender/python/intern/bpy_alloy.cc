@@ -11,10 +11,15 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <optional>
+#include <string>
 
+#include "BKE_appdir.hh"
 #include "BKE_callbacks.hh"
 #include "BKE_global.hh"
 #include "BKE_lib_id.hh"
+#include "BLI_fileops.h"
+#include "BLI_path_utils.hh"
 #include "BLI_threads.h"
 #include "DNA_ID.h"
 #include "MEM_guardedalloc.h"
@@ -473,6 +478,20 @@ static PyObject *deform_error(const BppDeformStatus status, const BppBytes detai
   return nullptr;
 }
 
+static PyObject *deform_open_result(BppDeformSession *session, const uint8_t *error)
+{
+  if (!session) {
+    PyErr_SetString(PyExc_RuntimeError, reinterpret_cast<const char *>(error));
+    return nullptr;
+  }
+  auto *handle = MEM_new<DeformHandle>(__func__, session, file_generation);
+  PyObject *capsule = PyCapsule_New(handle, deform_capsule, deform_free);
+  if (!capsule) {
+    MEM_delete(handle);
+  }
+  return capsule;
+}
+
 static PyObject *deform_open(PyObject * /*self*/, PyObject *args)
 {
   if (!bpy_alloy_check_main()) {
@@ -496,16 +515,37 @@ static PyObject *deform_open(PyObject * /*self*/, PyObject *args)
                                                  byte_view(checkpoint, checkpoint_size),
                                                  byte_view(sha256, sha256_size),
                                                  error);
-  if (!session) {
-    PyErr_SetString(PyExc_RuntimeError, reinterpret_cast<const char *>(error));
+  return deform_open_result(session, error);
+}
+
+static PyObject *deform_open_bundled(PyObject * /*self*/, PyObject *value)
+{
+  if (!bpy_alloy_check_main()) {
     return nullptr;
   }
-  auto *handle = MEM_new<DeformHandle>(__func__, session, file_generation);
-  PyObject *capsule = PyCapsule_New(handle, deform_capsule, deform_free);
-  if (!capsule) {
-    MEM_delete(handle);
+  char *spec;
+  Py_ssize_t spec_size;
+  if (PyBytes_AsStringAndSize(value, &spec, &spec_size) < 0) {
+    return nullptr;
   }
-  return capsule;
+  const std::optional<std::string> models = BKE_appdir_folder_id(BLENDER_DATAFILES, "models");
+  if (!models) {
+    PyErr_SetString(PyExc_FileNotFoundError, "Alloy Deform model datafiles are not installed");
+    return nullptr;
+  }
+
+  constexpr const char *model = SEP_STR "deform" SEP_STR "learned_optimizer.npz";
+  std::string path = *models + model;
+  if (!BLI_exists(path.c_str())) {
+    /* An unrelated user models directory should not hide the packaged model. */
+    if (const auto system = BKE_appdir_folder_id(BLENDER_SYSTEM_DATAFILES, "models")) {
+      path = *system + model;
+    }
+  }
+  uint8_t error[BPP_DEFORM_ERROR_BYTES] = {};
+  BppDeformSession *session = bpp_ffi_deform_open_bundled(
+      byte_view(spec, spec_size), byte_view(path.data(), Py_ssize_t(path.size())), error);
+  return deform_open_result(session, error);
 }
 
 static PyObject *deform_step(PyObject * /*self*/, PyObject *args)
@@ -605,6 +645,10 @@ static PyMethodDef alloy_methods[] = {
     {"sync_poll", sync_poll, METH_O, "Read a single validated Alloy Sync event without waiting."},
     {"sync_send", sync_send, METH_VARARGS, "Queue a JSON Alloy Sync message without waiting."},
     {"deform_open", deform_open, METH_VARARGS, "Start a deformation worker with optional weights."},
+    {"deform_open_bundled",
+     deform_open_bundled,
+     METH_O,
+     "Start a deformation worker with the verified installed weights."},
     {"deform_step", deform_step, METH_VARARGS, "Queue one deformation frame."},
     {"deform_reset", deform_reset, METH_O, "Queue a reset to the initial deformation state."},
     {"deform_poll", deform_poll, METH_O, "Return readiness or frame bytes without waiting."},

@@ -1,4 +1,4 @@
-<p align="center"><img src="../icon.png" alt="Alloy logo" width="220"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/NaMgAl-Studio/blender-plus-plus/refs/heads/main/icon.png" alt="Alloy logo" width="220"></p>
 
 <h1 align="center">Alloy</h1>
 
@@ -152,8 +152,10 @@ does not enable viewport upscaling.
 
 The Rust workspace is GPL-3.0-or-later. See
 [`NOTICE`](https://github.com/NaMgAl-Studio/alloy/blob/main/NOTICE)
-for provenance and per-project notices. The reference checkouts live outside this
-repository; attribution does not imply endorsement or grant rights to upstream marks.
+for provenance and per-project notices, and [Third-party notices](/THIRD_PARTY_NOTICES.md)
+for Alloy Deform's bundled Apache-2.0 checkpoint and reference implementations.
+The reference checkouts live outside this repository; attribution does not imply
+endorsement or grant rights to upstream marks.
 
 Alloy is a working name. The [trademark rename issue #1](https://github.com/NaMgAl-Studio/alloy/issues/1)
 is open.

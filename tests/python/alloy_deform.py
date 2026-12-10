@@ -2,12 +2,17 @@
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+from hashlib import sha256
+import json
+from os import environ
 from pathlib import Path
 import struct
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
+import _alloy
 import bpy
 from bpy_extras.alloy_deform import Run
 
@@ -43,6 +48,94 @@ class AlloyDeformTest(unittest.TestCase):
     def evaluated(self, obj, frame):
         self.scene.frame_set(frame)
         return obj.evaluated_get(self.context.evaluated_depsgraph_get())
+
+    def simulate(self):
+        run = Run(self.context, 'PREVIEW')
+        try:
+            run.open(self.context)
+            deadline = time.monotonic() + 10.0
+            while not run.finished:
+                self.assertLess(time.monotonic(), deadline, "Deformation worker did not finish")
+                if not run.tick(self.context) and run.waiting:
+                    time.sleep(0.002)
+            return run.draw_data
+        finally:
+            run.close()
+
+    def test_neural_mode_uses_the_bundled_model_without_an_override(self):
+        self.mesh("Neural Sheet", [(0, 0, 1), (1, 0, 1), (0, 1, 1)], [(0, 1, 2)], 'CLOTH')
+        settings = self.scene.alloy_deform
+        elastic = self.simulate()
+        settings.use_neural = True
+        try:
+            neural = self.simulate()
+            self.assertNotEqual(neural, elastic)
+            self.assertLess(neural[0][0][1][2], 1.0)
+
+            model_dir = bpy.utils.system_resource('DATAFILES', path="models/deform")
+            self.assertTrue(model_dir, "The checkpoint installation is missing")
+            weights = (Path(model_dir) / "learned_optimizer.npz").read_bytes()
+            user_models = Path(self.directory.name) / "models" / "deform"
+            user_models.mkdir(parents=True)
+            with patch.dict(environ, BLENDER_USER_DATAFILES=self.directory.name):
+                self.assertEqual(self.simulate(), neural)
+                (user_models / "learned_optimizer.npz").write_bytes(weights + b"\0")
+                with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                    self.simulate()
+
+            override = Path(self.directory.name) / "override.npz"
+            override.write_bytes(weights)
+            settings.checkpoint = str(override)
+            settings.sha256 = sha256(weights).hexdigest()
+            self.assertEqual(self.simulate(), neural)
+            settings.sha256 = "0" * 64
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                self.simulate()
+        finally:
+            settings.use_neural = False
+            settings.checkpoint = settings.sha256 = ""
+
+    def test_material_maps_scale_zero_and_partial_weights_without_affecting_pins(self):
+        cloth = self.mesh("Painted Sheet", [(0, 0, 1), (1, 0, 1), (0, 1, 1)], [(0, 1, 2)], 'CLOTH')
+        group = cloth.vertex_groups.new(name="Paint")
+        group.add([1], 0.5, 'REPLACE')
+        group.add([2], 1.0, 'REPLACE')
+        settings = cloth.alloy_deform
+        settings.stiffness_group = settings.density_group = settings.bend_group = settings.pin_group = group.name
+        settings.weight_min_scale = 0.25
+        settings.pin_threshold = 0.6
+
+        with patch.object(_alloy, "deform_open", wraps=_alloy.deform_open) as open_world:
+            self.simulate()
+        body, = json.loads(open_world.call_args.args[0])["bodies"]
+        self.assertEqual(body["pins"], [2])
+        for name in ("stiffness_map", "density_map", "bend_map"):
+            self.assertEqual(body[name], [0.25, 0.625, 1.0])
+
+    def test_presets_apply_to_the_active_role_without_changing_other_controls(self):
+        cloth = self.mesh("Preset Sheet", [(0, 0, 1), (1, 0, 1), (0, 1, 1)], [(0, 1, 2)], 'CLOTH')
+        self.context.view_layer.objects.active = cloth
+        settings = cloth.alloy_deform
+        settings.stitch = 17.0
+        self.assertEqual(bpy.ops.view3d.alloy_deform_cloth_preset(preset='DENIM'), {'FINISHED'})
+        self.assertAlmostEqual(settings.density, 0.4)
+        self.assertEqual(settings.area, 45.0)
+        self.assertEqual(settings.stitch, 17.0)
+        self.assertFalse(bpy.ops.view3d.alloy_deform_soft_body_preset.poll())
+
+        settings.role = 'SOFT_BODY'
+        self.assertEqual(bpy.ops.view3d.alloy_deform_soft_body_preset(preset='FOAM'), {'FINISHED'})
+        self.assertEqual(settings.volume_density, 180.0)
+        self.assertEqual(settings.young, 12000.0)
+        self.assertEqual(settings.area, 45.0)
+
+        solver = self.scene.alloy_deform
+        counts = solver.substeps, solver.iterations
+        try:
+            self.assertEqual(bpy.ops.view3d.alloy_deform_quality_preset(preset='HIGH'), {'FINISHED'})
+            self.assertEqual((solver.substeps, solver.iterations), (10, 15))
+        finally:
+            solver.substeps, solver.iterations = counts
 
     def test_point_cache_bakes_animated_pins_in_world_space(self):
         points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]

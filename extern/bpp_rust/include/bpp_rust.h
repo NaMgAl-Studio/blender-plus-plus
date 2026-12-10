@@ -365,6 +365,17 @@ struct BppDeformSession *bpp_ffi_deform_open(struct BppBytes world_json,
                                              uint8_t *error);
 
 /**
+ * Open the installed neural model on the worker. Its pinned digest cannot be overridden.
+ *
+ * # Safety
+ * The path is a readable, absolute Blender filesystem path (UTF-8 on Windows).
+ * Other ownership and buffer rules are identical to `bpp_ffi_deform_open`.
+ */
+struct BppDeformSession *bpp_ffi_deform_open_bundled(struct BppBytes world_json,
+                                                     struct BppBytes model_path,
+                                                     uint8_t *error);
+
+/**
  * Queue one frame. Ready means accepted; the next completion is read with `poll`.
  *
  * # Safety

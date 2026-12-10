@@ -4,6 +4,9 @@
 use crate::sync::BppBytes;
 use bpp_deform::{Error, MAX_CHECKPOINT_BYTES, Network, World, pc2_header};
 use std::{
+    fs::File,
+    io::Read,
+    path::PathBuf,
     ptr, slice, str,
     sync::{
         Arc,
@@ -14,6 +17,7 @@ use std::{
 };
 
 const MAX_JSON_BYTES: usize = 32 << 20;
+const MAX_PATH_BYTES: usize = 16 << 10;
 pub const BPP_DEFORM_ERROR_BYTES: usize = 512;
 
 #[repr(C)]
@@ -50,6 +54,47 @@ pub struct BppDeformPc2Header {
 enum Command {
     Step(Vec<u8>),
     Reset,
+}
+
+enum Checkpoint {
+    Elastic,
+    Custom(Vec<u8>, String),
+    Bundled(PathBuf),
+}
+
+impl Checkpoint {
+    fn load(self, cancel: &AtomicBool) -> Result<Option<Network>, Error> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        match self {
+            Self::Elastic => Ok(None),
+            Self::Custom(bytes, digest) => {
+                Network::load(&bytes, (!digest.is_empty()).then_some(&digest), cancel).map(Some)
+            }
+            Self::Bundled(path) => {
+                let read_error = |error| {
+                    Error::Checkpoint(format!(
+                        "cannot read bundled model {}: {error}",
+                        path.display()
+                    ))
+                };
+                let info = path.metadata().map_err(read_error)?;
+                if !info.is_file() || info.len() > MAX_CHECKPOINT_BYTES as u64 {
+                    return Err(Error::Checkpoint(
+                        "bundled model is not a regular file within the size limit".into(),
+                    ));
+                }
+                let mut bytes = Vec::with_capacity(info.len() as usize);
+                File::open(&path)
+                    .map_err(read_error)?
+                    .take(MAX_CHECKPOINT_BYTES as u64 + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(read_error)?;
+                Network::load_bundled(&bytes, cancel).map(Some)
+            }
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -90,23 +135,15 @@ pub struct BppDeformSession {
 
 fn simulate(
     spec: Vec<u8>,
-    checkpoint: Vec<u8>,
-    digest: String,
+    checkpoint: Checkpoint,
     cancel: &AtomicBool,
     commands: &Receiver<Command>,
     events: &SyncSender<Event>,
 ) {
     let open = move || {
         let input = serde_json::from_slice(&spec).map_err(|e| Event::error(Status::Invalid, e))?;
-        let network = if checkpoint.is_empty() {
-            None
-        } else {
-            Some(
-                Network::load(&checkpoint, (!digest.is_empty()).then_some(&digest), cancel)
-                    .map_err(Event::core_error)?,
-            )
-        };
-        drop((spec, checkpoint, digest));
+        drop(spec);
+        let network = checkpoint.load(cancel).map_err(Event::core_error)?;
         World::new(input, network, cancel).map_err(Event::core_error)
     };
     let mut world = match open() {
@@ -159,8 +196,8 @@ unsafe fn input<'a>(bytes: BppBytes, limit: usize) -> Result<&'a [u8], Status> {
 }
 
 impl BppDeformSession {
-    fn start(spec: &[u8], checkpoint: &[u8], digest: &str) -> std::io::Result<Self> {
-        let (spec, checkpoint, digest) = (spec.to_vec(), checkpoint.to_vec(), digest.to_owned());
+    fn start(spec: &[u8], checkpoint: Checkpoint) -> std::io::Result<Self> {
+        let spec = spec.to_vec();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
         let (commands, requests) = sync_channel(1);
@@ -168,14 +205,7 @@ impl BppDeformSession {
         let worker = thread::Builder::new()
             .name("alloy-deform".into())
             .spawn(move || {
-                simulate(
-                    spec,
-                    checkpoint,
-                    digest,
-                    &worker_cancel,
-                    &requests,
-                    &responses,
-                );
+                simulate(spec, checkpoint, &worker_cancel, &requests, &responses);
             })?;
         Ok(Self {
             cancel,
@@ -246,47 +276,26 @@ impl BppDeformSession {
     }
 }
 
-/// Queue a world description and an optional non-executable checkpoint for initialization.
-///
-/// # Safety
-/// Inputs are readable for this call. Optional `error` is disjoint, writable storage for
-/// BPP_DEFORM_ERROR_BYTES bytes. The returned session is owned by the calling thread; it
-/// must consume it exactly once via `bpp_ffi_deform_close`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bpp_ffi_deform_open(
+fn input_error(status: Status) -> &'static str {
+    if status == Status::Limit {
+        "Alloy Deform input exceeds the byte limit"
+    } else {
+        "Invalid Alloy Deform input buffer"
+    }
+}
+
+unsafe fn open_world(
     world_json: BppBytes,
-    checkpoint: BppBytes,
-    sha256: BppBytes,
+    checkpoint: Result<Checkpoint, &'static str>,
     error: *mut u8,
 ) -> *mut BppDeformSession {
-    let start = || {
-        // SAFETY: The caller keeps these three views readable until the call returns.
-        let (world_json, checkpoint, sha256) = unsafe {
-            (
-                input(world_json, MAX_JSON_BYTES),
-                input(checkpoint, MAX_CHECKPOINT_BYTES),
-                input(sha256, 64),
-            )
-        };
-        let bad = |status| {
-            if status == Status::Limit {
-                "Alloy Deform input exceeds the byte limit"
-            } else {
-                "Invalid Alloy Deform input buffer"
-            }
-        };
-        let (world_json, checkpoint, sha256) = (
-            world_json.map_err(bad)?,
-            checkpoint.map_err(bad)?,
-            sha256.map_err(bad)?,
-        );
-        let digest = str::from_utf8(sha256).map_err(|_| "Expected a 64-digit SHA-256")?;
-        if world_json.is_empty() || (checkpoint.is_empty() && !digest.is_empty()) {
-            return Err(
-                "Expected a world description and a checkpoint if a digest is supplied".into(),
-            );
+    let start = move || {
+        // SAFETY: The caller keeps the world description readable for this call.
+        let spec = unsafe { input(world_json, MAX_JSON_BYTES) }.map_err(input_error)?;
+        if spec.is_empty() {
+            return Err("Expected a world description".into());
         }
-        BppDeformSession::start(world_json, checkpoint, digest).map_err(|e| e.to_string())
+        BppDeformSession::start(spec, checkpoint?).map_err(|e| e.to_string())
     };
     match start() {
         Ok(session) => Box::into_raw(Box::new(session)),
@@ -303,6 +312,75 @@ pub unsafe extern "C" fn bpp_ffi_deform_open(
             ptr::null_mut()
         }
     }
+}
+
+/// Queue a world description and an optional non-executable checkpoint for initialization.
+///
+/// # Safety
+/// Inputs are readable for this call. Optional `error` is disjoint, writable storage for
+/// BPP_DEFORM_ERROR_BYTES bytes. The returned session is owned by the calling thread; it
+/// must consume it exactly once via `bpp_ffi_deform_close`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bpp_ffi_deform_open(
+    world_json: BppBytes,
+    checkpoint: BppBytes,
+    sha256: BppBytes,
+    error: *mut u8,
+) -> *mut BppDeformSession {
+    let source = || {
+        // SAFETY: The caller keeps the checkpoint and digest readable for this call.
+        let (bytes, digest) =
+            unsafe { (input(checkpoint, MAX_CHECKPOINT_BYTES), input(sha256, 64)) };
+        let (bytes, digest) = (bytes.map_err(input_error)?, digest.map_err(input_error)?);
+        if bytes.is_empty() {
+            return if digest.is_empty() {
+                Ok(Checkpoint::Elastic)
+            } else {
+                Err("A checkpoint is required if a digest is supplied")
+            };
+        }
+        let digest = str::from_utf8(digest).map_err(|_| "Expected a 64-digit SHA-256")?;
+        Ok(Checkpoint::Custom(bytes.to_vec(), digest.to_owned()))
+    };
+    // SAFETY: The caller supplies the world description and optional error buffer.
+    unsafe { open_world(world_json, source(), error) }
+}
+
+fn native_path(bytes: &[u8]) -> Result<PathBuf, &'static str> {
+    if bytes.contains(&0) {
+        return Err("Invalid bundled checkpoint path");
+    }
+    #[cfg(unix)]
+    let path = {
+        use std::os::unix::ffi::OsStrExt;
+        PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+    };
+    #[cfg(not(unix))]
+    let path = PathBuf::from(str::from_utf8(bytes).map_err(|_| "Invalid bundled checkpoint path")?);
+    if !path.is_absolute() {
+        return Err("Expected an absolute bundled checkpoint path");
+    }
+    Ok(path)
+}
+
+/// Open the installed neural model on the worker. Its pinned digest cannot be overridden.
+///
+/// # Safety
+/// The path is a readable, absolute Blender filesystem path (UTF-8 on Windows).
+/// Other ownership and buffer rules are identical to `bpp_ffi_deform_open`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bpp_ffi_deform_open_bundled(
+    world_json: BppBytes,
+    model_path: BppBytes,
+    error: *mut u8,
+) -> *mut BppDeformSession {
+    // SAFETY: The caller keeps the path readable for this call.
+    let checkpoint = unsafe { input(model_path, MAX_PATH_BYTES) }
+        .map_err(input_error)
+        .and_then(native_path)
+        .map(Checkpoint::Bundled);
+    // SAFETY: The caller supplies the world description and optional error buffer.
+    unsafe { open_world(world_json, checkpoint, error) }
 }
 
 /// Queue one frame. Ready means accepted; the next completion is read with `poll`.
@@ -408,7 +486,7 @@ mod tests {
 
     #[test]
     fn only_one_command_is_accepted_and_reset_replays_the_first_frame() {
-        let mut session = BppDeformSession::start(WORLD, &[], "").unwrap();
+        let mut session = BppDeformSession::start(WORLD, Checkpoint::Elastic).unwrap();
         assert_eq!(session.queue(|| Command::Reset), Status::Pending);
         wait(&mut session, Status::Ready);
         assert_eq!(
@@ -433,13 +511,50 @@ mod tests {
     }
 
     #[test]
+    fn the_bundled_checkpoint_opens_and_produces_a_frame_through_the_abi() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../../release/datafiles/models/deform/learned_optimizer.npz"
+        );
+        let view = |bytes: &[u8]| BppBytes {
+            data: bytes.as_ptr(),
+            len: bytes.len(),
+        };
+        let mut error = [0; BPP_DEFORM_ERROR_BYTES];
+        // SAFETY: Both views and the writable error buffer stay live through the call.
+        let session = unsafe {
+            bpp_ffi_deform_open_bundled(view(WORLD), view(path.as_bytes()), error.as_mut_ptr())
+        };
+        assert!(
+            !session.is_null(),
+            "{}",
+            String::from_utf8_lossy(
+                &error[..error.iter().position(|&n| n == 0).unwrap_or(error.len())]
+            )
+        );
+        // SAFETY: This uniquely owned session was allocated by open_world.
+        let mut session = unsafe { Box::from_raw(session) };
+        wait(&mut session, Status::Ready);
+        assert_eq!(
+            session.queue(|| Command::Step(FRAME.to_vec())),
+            Status::Ready
+        );
+        assert!(
+            wait(&mut session, Status::Frame)
+                .starts_with(br#"{"number":1,"bodies":[{"vertices":[[0.0,0.0,2.0]"#)
+        );
+        assert_eq!(session.close(), Status::Ready);
+    }
+
+    #[test]
     fn an_invalid_checkpoint_does_not_fall_back_to_elastic_and_close_cancels_work() {
-        let mut session = BppDeformSession::start(WORLD, b"not a checkpoint", "").unwrap();
+        let source = Checkpoint::Custom(b"not a checkpoint".to_vec(), String::new());
+        let mut session = BppDeformSession::start(WORLD, source).unwrap();
         wait(&mut session, Status::Checkpoint);
         assert_eq!(session.queue(|| Command::Reset), Status::Closed);
         assert_eq!(session.close(), Status::Ready);
 
-        let mut session = BppDeformSession::start(WORLD, &[], "").unwrap();
+        let mut session = BppDeformSession::start(WORLD, Checkpoint::Elastic).unwrap();
         wait(&mut session, Status::Ready);
         assert_eq!(
             session.queue(|| Command::Step(FRAME.to_vec())),
