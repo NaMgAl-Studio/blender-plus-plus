@@ -11,10 +11,15 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <optional>
+#include <string>
 
+#include "BKE_appdir.hh"
 #include "BKE_callbacks.hh"
 #include "BKE_global.hh"
 #include "BKE_lib_id.hh"
+#include "BLI_fileops.h"
+#include "BLI_path_utils.hh"
 #include "BLI_threads.h"
 #include "DNA_ID.h"
 #include "MEM_guardedalloc.h"
@@ -399,6 +404,238 @@ static PyObject *sync_send(PyObject * /*self*/, PyObject *args)
   Py_RETURN_NONE;
 }
 
+struct DeformHandle {
+  BppDeformSession *session;
+  uint64_t file;
+
+  ~DeformHandle()
+  {
+    bpp_ffi_deform_close(session);
+  }
+};
+
+static constexpr const char *deform_capsule = "_alloy.deform_session";
+
+static void deform_free(PyObject *capsule)
+{
+  MEM_delete(static_cast<DeformHandle *>(PyCapsule_GetPointer(capsule, deform_capsule)));
+}
+
+static DeformHandle *deform_handle(PyObject *capsule, const bool for_close = false)
+{
+  if (!bpy_alloy_check_main()) {
+    return nullptr;
+  }
+  auto *handle = static_cast<DeformHandle *>(PyCapsule_GetPointer(capsule, deform_capsule));
+  if (handle && !for_close && (!handle->session || handle->file != file_generation)) {
+    PyErr_SetString(PyExc_ReferenceError, "Alloy deformation session is closed or stale");
+    return nullptr;
+  }
+  return handle;
+}
+
+static PyObject *deform_error(const BppDeformStatus status, const BppBytes detail = {})
+{
+  PyObject *type = PyExc_RuntimeError;
+  const char *message = "Alloy deformation worker failed";
+  switch (status) {
+    case BppDeformStatus_Invalid:
+    case BppDeformStatus_Checkpoint:
+      type = PyExc_ValueError;
+      message = "Invalid Alloy deformation input";
+      break;
+    case BppDeformStatus_Limit:
+      type = PyExc_ValueError;
+      message = "Alloy deformation input exceeds the byte limit";
+      break;
+    case BppDeformStatus_Closed:
+      type = PyExc_ReferenceError;
+      message = "Alloy deformation worker is closed";
+      break;
+    case BppDeformStatus_Pending:
+      type = PyExc_BlockingIOError;
+      message = "An Alloy deformation operation is still pending";
+      break;
+    case BppDeformStatus_Numerical:
+    case BppDeformStatus_Cancelled:
+    case BppDeformStatus_Internal:
+    case BppDeformStatus_Idle:
+    case BppDeformStatus_Ready:
+    case BppDeformStatus_Frame:
+      break;
+  }
+  if (detail.len != 0) {
+    PyObject *text = PyUnicode_FromStringAndSize(reinterpret_cast<const char *>(detail.data),
+                                                 Py_ssize_t(detail.len));
+    if (text) {
+      PyErr_SetObject(type, text);
+      Py_DECREF(text);
+    }
+  }
+  else {
+    PyErr_SetString(type, message);
+  }
+  return nullptr;
+}
+
+static PyObject *deform_open_result(BppDeformSession *session, const uint8_t *error)
+{
+  if (!session) {
+    PyErr_SetString(PyExc_RuntimeError, reinterpret_cast<const char *>(error));
+    return nullptr;
+  }
+  auto *handle = MEM_new<DeformHandle>(__func__, session, file_generation);
+  PyObject *capsule = PyCapsule_New(handle, deform_capsule, deform_free);
+  if (!capsule) {
+    MEM_delete(handle);
+  }
+  return capsule;
+}
+
+static PyObject *deform_open(PyObject * /*self*/, PyObject *args)
+{
+  if (!bpy_alloy_check_main()) {
+    return nullptr;
+  }
+  const char *spec, *checkpoint = "", *sha256 = "";
+  Py_ssize_t spec_size, checkpoint_size = 0, sha256_size = 0;
+  if (!PyArg_ParseTuple(args,
+                        "y#|y#s#:deform_open",
+                        &spec,
+                        &spec_size,
+                        &checkpoint,
+                        &checkpoint_size,
+                        &sha256,
+                        &sha256_size))
+  {
+    return nullptr;
+  }
+  uint8_t error[BPP_DEFORM_ERROR_BYTES] = {};
+  BppDeformSession *session = bpp_ffi_deform_open(byte_view(spec, spec_size),
+                                                 byte_view(checkpoint, checkpoint_size),
+                                                 byte_view(sha256, sha256_size),
+                                                 error);
+  return deform_open_result(session, error);
+}
+
+static PyObject *deform_open_bundled(PyObject * /*self*/, PyObject *value)
+{
+  if (!bpy_alloy_check_main()) {
+    return nullptr;
+  }
+  char *spec;
+  Py_ssize_t spec_size;
+  if (PyBytes_AsStringAndSize(value, &spec, &spec_size) < 0) {
+    return nullptr;
+  }
+  const std::optional<std::string> models = BKE_appdir_folder_id(BLENDER_DATAFILES, "models");
+  if (!models) {
+    PyErr_SetString(PyExc_FileNotFoundError, "Alloy Deform model datafiles are not installed");
+    return nullptr;
+  }
+
+  constexpr const char *model = SEP_STR "deform" SEP_STR "learned_optimizer.npz";
+  std::string path = *models + model;
+  if (!BLI_exists(path.c_str())) {
+    /* An unrelated user models directory should not hide the packaged model. */
+    if (const auto system = BKE_appdir_folder_id(BLENDER_SYSTEM_DATAFILES, "models")) {
+      path = *system + model;
+    }
+  }
+  uint8_t error[BPP_DEFORM_ERROR_BYTES] = {};
+  BppDeformSession *session = bpp_ffi_deform_open_bundled(
+      byte_view(spec, spec_size), byte_view(path.data(), Py_ssize_t(path.size())), error);
+  return deform_open_result(session, error);
+}
+
+static PyObject *deform_step(PyObject * /*self*/, PyObject *args)
+{
+  PyObject *capsule;
+  const char *frame;
+  Py_ssize_t size;
+  if (!PyArg_ParseTuple(args, "Oy#:deform_step", &capsule, &frame, &size)) {
+    return nullptr;
+  }
+  const DeformHandle *handle = deform_handle(capsule);
+  if (!handle) {
+    return nullptr;
+  }
+  const BppDeformStatus status = bpp_ffi_deform_step(handle->session, byte_view(frame, size));
+  if (status != BppDeformStatus_Ready) {
+    return deform_error(status);
+  }
+  Py_RETURN_NONE;
+}
+
+static PyObject *deform_reset(PyObject * /*self*/, PyObject *capsule)
+{
+  const DeformHandle *handle = deform_handle(capsule);
+  if (!handle) {
+    return nullptr;
+  }
+  const BppDeformStatus status = bpp_ffi_deform_reset(handle->session);
+  if (status != BppDeformStatus_Ready) {
+    return deform_error(status);
+  }
+  Py_RETURN_NONE;
+}
+
+static PyObject *deform_poll(PyObject * /*self*/, PyObject *capsule)
+{
+  const DeformHandle *handle = deform_handle(capsule);
+  if (!handle) {
+    return nullptr;
+  }
+  const BppDeformEvent event = bpp_ffi_deform_poll(handle->session);
+  switch (event.status) {
+    case BppDeformStatus_Idle:
+    case BppDeformStatus_Pending:
+      Py_RETURN_NONE;
+    case BppDeformStatus_Ready:
+      Py_RETURN_TRUE;
+    case BppDeformStatus_Frame:
+      return PyBytes_FromStringAndSize(reinterpret_cast<const char *>(event.bytes.data),
+                                       Py_ssize_t(event.bytes.len));
+    default:
+      return deform_error(event.status, event.bytes);
+  }
+}
+
+static PyObject *deform_close(PyObject * /*self*/, PyObject *capsule)
+{
+  DeformHandle *handle = deform_handle(capsule, true);
+  if (!handle) {
+    return nullptr;
+  }
+  BppDeformSession *session = handle->session;
+  handle->session = nullptr;
+  BppDeformStatus status;
+  Py_BEGIN_ALLOW_THREADS
+  status = bpp_ffi_deform_close(session);
+  Py_END_ALLOW_THREADS
+  if (status != BppDeformStatus_Ready) {
+    return deform_error(status);
+  }
+  Py_RETURN_NONE;
+}
+
+static PyObject *deform_pc2_header(PyObject * /*self*/, PyObject *args)
+{
+  PyObject *points_value, *samples_value;
+  uint32_t points, samples;
+  float start, rate;
+  if (!PyArg_ParseTuple(args, "OffO:deform_pc2_header", &points_value, &start, &rate, &samples_value) ||
+      !as_uint32(points_value, points) || !as_uint32(samples_value, samples))
+  {
+    return nullptr;
+  }
+  const BppDeformPc2Header header = bpp_ffi_deform_pc2_header(points, start, rate, samples);
+  if (header.status != BppDeformStatus_Ready) {
+    return deform_error(header.status);
+  }
+  return PyBytes_FromStringAndSize(reinterpret_cast<const char *>(header.bytes), sizeof(header.bytes));
+}
+
 static PyMethodDef alloy_methods[] = {
     {"snapshot", snapshot, METH_O, "Capture a generation-checked original datablock."},
     {"validate_snapshot", validate_snapshot, METH_VARARGS, "Reject stale or noneditable snapshots."},
@@ -407,6 +644,16 @@ static PyMethodDef alloy_methods[] = {
     {"sync_close", sync_close, METH_O, "Close an Alloy Sync connection."},
     {"sync_poll", sync_poll, METH_O, "Read a single validated Alloy Sync event without waiting."},
     {"sync_send", sync_send, METH_VARARGS, "Queue a JSON Alloy Sync message without waiting."},
+    {"deform_open", deform_open, METH_VARARGS, "Start a deformation worker with optional weights."},
+    {"deform_open_bundled",
+     deform_open_bundled,
+     METH_O,
+     "Start a deformation worker with the verified installed weights."},
+    {"deform_step", deform_step, METH_VARARGS, "Queue one deformation frame."},
+    {"deform_reset", deform_reset, METH_O, "Queue a reset to the initial deformation state."},
+    {"deform_poll", deform_poll, METH_O, "Return readiness or frame bytes without waiting."},
+    {"deform_close", deform_close, METH_O, "Cancel and release a deformation worker."},
+    {"deform_pc2_header", deform_pc2_header, METH_VARARGS, "Encode a native point-cache header."},
     {nullptr, nullptr, 0, nullptr},
 };
 

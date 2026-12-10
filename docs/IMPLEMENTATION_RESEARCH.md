@@ -975,3 +975,53 @@ See the [roadmap](ROADMAP.md) for stage dependencies and release criteria.
 The scaffold's checks are `cargo check --workspace`, `cargo test --workspace` and
 `cargo fmt --all -- --check` from `extern/bpp_rust/`. Those checks do not validate a
 provider build or GPU dispatch.
+
+## Audited Implementation State (PRs #18-#26)
+
+### Rust Workspace & C ABI Inventory (`extern/bpp_rust`)
+
+The workspace in `extern/bpp_rust/Cargo.toml` (Rust edition 2024, `rust-version = "1.95"`, `panic = "abort"` in release) exposes a single C ABI boundary through `crates/bpp-ffi` and `extern/bpp_rust/include/bpp_rust.h`, consumed by `source/blender/python/intern/bpy_alloy.cc` (`_alloy` Python built-in module) and `source/blender/gpu/intern/gpu_fsr.cc`.
+
+| Crate | Responsibility | FFI Module (`bpp-ffi/src/`) & Key C ABI Symbols | Python / C++ Integration & Tests |
+| --- | --- | --- | --- |
+| `bpp-updater` | Signed release check, archive verification, staged multi-directory swap, rollback | Standalone binary / helper process | `scripts/startup/bl_operators/alloy_update.py`, `space_topbar.py`, `tests/python/alloy_updater.py` |
+| `bpp-bridge` | Dōri live-sync IPC worker, project/transport interchange | `sync.rs` (`bpp_ffi_sync_open`, `bpp_ffi_sync_close`, `bpp_ffi_sync_poll`, `bpp_ffi_sync_send`) | `bpy_alloy.cc`, `tests/python/alloy_bridge.py` |
+| `bpp-paint` | UDIM/PBR layer stack composition and brush stroke rasterization | `paint.rs` (`bpp_ffi_paint_compose`, `bpp_ffi_paint_stroke`) | `scripts/modules/bpy_extras/alloy_paint.py`, `tests/python/alloy_paint.py` |
+| `bpp-matgraph` | Procedural material graph compiler and PBR texture package cooking | `material.rs` (`bpp_ffi_material_open`, `bpp_ffi_material_close`, `bpp_ffi_material_outputs`, `bpp_ffi_material_cook`) | `scripts/modules/bpy_extras/alloy_material.py`, `scripts/startup/bl_operators/alloy_material.py`, `tests/python/alloy_material.py` |
+| `bpp-fonts` | Multi-script font catalog resolution and hash verification | `font.rs` (`bpp_ffi_font_resolve`, `bpp_ffi_font_view`, `bpp_ffi_font_close`) | `scripts/modules/bpy_extras/alloy_font.py`, `scripts/startup/bl_operators/alloy_font.py`, `tests/python/alloy_font.py` |
+| `bpp-vse` | FCPXML interchange and scene-linear exposure grading math | `vse.rs` (`bpp_ffi_vse_fcpxml`, `bpp_ffi_vse_free`, `bpp_ffi_vse_exposure`) | `scripts/modules/bpy_extras/alloy_vse.py`, `scripts/startup/bl_operators/alloy_vse.py`, `tests/python/alloy_vse.py` |
+| `bpp-audio` | Spatial audio convolution and optional Steam Audio (`libphonon`) SDK loader | `audio.rs` (`bpp_ffi_audio_sdk_open`, `bpp_ffi_audio_sdk_symbol`, `bpp_ffi_audio_sdk_close`, `bpp_ffi_audio_convolve`, `bpp_ffi_place_stem`) | `bpy_alloy.cc`, `properties_data_speaker.py`, `properties_strip.py`, `tests/python/alloy_audio.py` |
+| `bpp-upscale` | Dynamic loader for local `amd_fidelityfx_upscaler_vk` FSR 4.1.1 provider | `upscale.rs` (`bpp_ffi_fsr_open`, `bpp_ffi_fsr_entry`, `bpp_ffi_fsr_close`) | `source/blender/gpu/intern/gpu_fsr.cc` (`WITH_ALLOY_FSR4`) |
+| `bpp-deform` | Cloth/soft-body solver, Divide-and-Truncate contact truncation, `LearnedOptimizer` `.npz` inference, `.pc2` header | `deform.rs` (`bpp_ffi_deform_open`, `bpp_ffi_deform_open_bundled`, `bpp_ffi_deform_step`, `bpp_ffi_deform_reset`, `bpp_ffi_deform_poll`, `bpp_ffi_deform_close`, `bpp_ffi_deform_pc2_header`) | `bpy_alloy.cc`, `scripts/modules/bpy_extras/alloy_deform.py`, `scripts/startup/bl_operators/alloy_deform.py`, `space_view3d_alloy_deform.py`, `tests/python/alloy_deform.py` |
+
+Shared FFI infrastructure in `crates/bpp-ffi/src/` also includes `abi.rs`, `handle.rs`, and `depsgraph.rs` (`bpp_ffi_abi_version`, `bpp_ffi_handle_is_valid`, `bpp_ffi_handle_error`, `bpp_ffi_dirty_flag_name`, `bpp_ffi_handle_kind_name`, `bpp_ffi_stats`, `bpp_ffi_version`). All `tests/python/alloy_*.py` suites are registered in `tests/python/CMakeLists.txt`.
+
+### Hardware & Build Constraints (Ryzen 7 7735HS / Radeon 680M `gfx1035`)
+
+Target development hardware: AMD Ryzen 7 7735HS with Radeon 680M (`gfx1035`), 16 GB DDR5, 512 MB BIOS UMA.
+
+1. **HIP vs. Vulkan Device UUID Mismatch:** HIP-to-Vulkan interop is intentionally disabled on `gfx1035`. On this APU, ROCm/HIP and Vulkan report different device UUIDs, and cross-API memory copies thrash GTT/UMA memory. Future GPU-accelerated features (such as neural inference and compositor compute) must run directly on Blender's native Vulkan 1.1 context (`GHOST_ContextVK` / `GPUShader` compute) rather than introducing external ROCm or ONNX Runtime `.so` GPU contexts.
+2. **Shader & Asset Determinism:** FSR 4.1.1 INT8 shaders require the pinned Vulkan SDK 1.4.328.1 SPIR-V tools so generated binaries match production lock hashes (903 payload hashes verified). In Cycles, Temporal-OIDN (`DENOISER_OPENIMAGEDENOISE` with `temporal_prefilter`, gated by `ALLOY_TEMPORAL_OIDN=1` in `intern/cycles/blender/sync.cpp`) guards against the viewport shadow-catcher approximation flag by checking for an actual shadow-catcher pass (`temporal_oidn_supports_buffer` / `PASS_SHADOW_CATCHER`) in `intern/cycles/integrator/denoiser_oidn_gpu.cpp`.
+3. **Low-Wear Build Discipline:** `build_linux/bin/blender` is a ~2.9 GB debug binary. Intermediate development must compile scoped `bf_*` static libraries (`-j4`) and run Cargo with `CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 nice -n 19 ionice -c 3`, reserving `--target blender` (`-j1`) and `ctest -R "alloy"` for a single final verification gate.
+
+### UI Wiring Audit Matrix
+
+| Subsystem | Backend & FFI | Python Operators (`bl_operators/`) | Native UI (`bl_ui/`) | Status |
+| --- | --- | --- | --- | --- |
+| Updater (`bpp-updater`) | Complete | `alloy_update.py` | `space_topbar.py` | Wired |
+| Deform (`bpp-deform`) | Complete | `alloy_deform.py` | `space_view3d_alloy_deform.py` | Wired |
+| Audio (`bpp-audio`) | Complete | — | `properties_data_speaker.py`, `properties_strip.py` | Partial (awaiting Scene/N-panel spatial & Dōri stem routing UI) |
+| VSE (`bpp-vse`) | Complete | `alloy_vse.py` | — | Operators ready (awaiting Sequencer menu/panel UI) |
+| Fonts (`bpp-fonts`) | Complete | `alloy_font.py` | — | Operators ready (awaiting Text/VSE font catalog picker UI) |
+| Material Graph (`bpp-matgraph`) | Complete | `alloy_material.py` | — | Operators ready (awaiting Shader Editor N-panel UI) |
+| Paint (`bpp-paint`) | Complete | `NODE_OT_alloy_bind_paint_textures` | — | Backend ready (awaiting Image/3D View N-panel layer stack UI) |
+| Bridge (`bpp-bridge`) | Complete | — | — | Backend ready (awaiting thin N-panel / Topbar sync status UI) |
+| Upscale (`bpp-upscale`) | Complete | — | — | Opt-in env/runtime (`WITH_ALLOY_FSR4`, `ALLOY_TEMPORAL_OIDN`); awaiting GUI dispatch verification & UI toggles |
+
+### Licensing & Attribution Architecture
+
+Third-party model weights, reference implementations, and bundled binary assets are governed by `THIRD_PARTY_NOTICES.md` and per-model manifests under `release/datafiles/models/`:
+
+- **SHA-256 Manifest Verification:** Each model family ships with a `manifest.sha256` and `ATTRIBUTION.md` (for example `release/datafiles/models/deform/learned_optimizer.npz`, `manifest.sha256`, and `ATTRIBUTION.md`). Loaders verify the SHA-256 digest before accepting weights.
+- **Strict GPL-Compatible Gating:** Only models and code under GPL-compatible terms (MIT, Apache-2.0, BSD, or CC0) are eligible for bundling. Non-commercial weights (`CC BY-NC`) and unverified upstream checkpoints are rejected.
+

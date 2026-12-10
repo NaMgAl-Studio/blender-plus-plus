@@ -534,6 +534,21 @@ install(
   DESTINATION ${TARGETDIR_VER}/datafiles
 )
 
+if(WITH_ALLOY_STUDIO)
+  install(
+    DIRECTORY ${CMAKE_SOURCE_DIR}/release/datafiles/models/deform
+    DESTINATION ${TARGETDIR_VER}/datafiles/models
+    COMPONENT AlloyDeform
+  )
+  install(
+    FILES
+      ${CMAKE_SOURCE_DIR}/release/license/spdx/Apache-2.0.txt
+      ${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md
+    DESTINATION ${TARGETDIR_VER}/datafiles/models/deform
+    COMPONENT AlloyDeform
+  )
+endif()
+
 # localization
 if(WITH_INTERNATIONAL)
   set(_locale_dir "${CMAKE_SOURCE_DIR}/locale")

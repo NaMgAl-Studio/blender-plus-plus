@@ -1,4 +1,4 @@
-<p align="center"><img src="icon.png" alt="Alloy logo" width="220"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/NaMgAl-Studio/blender-plus-plus/refs/heads/main/icon.png" alt="Alloy logo" width="220"></p>
 
 <h1 align="center">Alloy</h1>
 
@@ -8,36 +8,43 @@ Alloy keeps `.blend` files, native editors and the C++ core. The goal is to buil
 materials across UDIMs, render stylized characters and smoke together, and hand a cut
 to Dōri without losing timecode.
 
-[What we're building](#what-were-building) · [P1–P5 roadmap](#workspace-architecture-and-p1p5-roadmap) ·
+[Landed features](#landed-features) · [P1–P5 roadmap](#workspace-architecture-and-p1p5-roadmap) ·
 [5.3 backports](#blender-53-backports) ·
-[Roadmap](https://github.com/NaMgAl-Studio/alloy/blob/main/docs/ROADMAP.md) · [Quick start](#quick-start) ·
-[Optional FSR setup](#optional-fsr-setup) · [Credits](#credits--upstream-attributions)
- [Engine architecture](https://github.com/NaMgAl-Studio/alloy/blob/main/docs/HYBRID_ENGINE_ARCHITECTURE.md) ·
- [Implementation research](https://github.com/NaMgAl-Studio/alloy/blob/main/docs/IMPLEMENTATION_RESEARCH.md) ·
- [Reference audit](https://github.com/NaMgAl-Studio/alloy/blob/main/docs/AUDIT_REFS.md)
+[Roadmap](docs/ROADMAP.md) · [Architecture & build notes](#architecture--build-notes) ·
+[Optional FSR setup](#optional-fsr-setup) · [Credits](#credits--upstream-attributions) ·
+[Engine architecture](docs/HYBRID_ENGINE_ARCHITECTURE.md) ·
+[Implementation research](docs/IMPLEMENTATION_RESEARCH.md) ·
+[Reference audit](docs/AUDIT_REFS.md)
 
-**Development status:** This branch has first-party hybrid render diagnostics and fixtures,
-a Rust workspace and a local FSR provider build command on a Blender 5.2.2 core. The 5.3
-backports, studio tools, GPU upscaling and audio round-trip below are planned.
+**Development status:** `main` includes the Blender 5.3 backports (3D Gaussian Splats, VSE
+ripple editing, Blade 2.0, editable compositor strips, OTIO, and Vulkan 1.1 baseline),
+the `bpp-updater` self-updater (`#16`), the Dōri live-sync IPC bridge (`#18`), and the
+ArtCraft subsystems (`#19`–`#23`). Opt-in EEVEE FSR 4.1.1 INT8 / Cycles HIP Temporal-OIDN
+(`#25`) and `Alloy Deform` (`#26`) are implemented on `port/nedo-blender-rust`. Hybrid
+production rendering (P1–P5), native compositor manga nodes, and thin N-panel UI wiring
+for backend-complete subsystems are tracked in the [roadmap](docs/ROADMAP.md).
 
-## What we're building
+## Landed features
 
-| Workflow | Already in stock Blender 5.3 | Planned Alloy addition |
-| --- | --- | --- |
-| Paint and materials | UDIMs, texture paint, baking, shader nodes | A masked PBR layer stack per texture set and tileable texture graphs. Stream cooked results into Blender `Image` (`ImBuf`) datablocks and Principled BSDF sockets. |
-| Video finishing | VSE ripple editing, retiming, compositor strips and OTIO interchange | FCPXML round-trip, strip value/velocity controls, loudness and true-peak metering, and reviewed Whisper captions. |
-| Type | Text objects, VSE titles, font loading and packing | A shared, hash-verified font catalog with script coverage for reproducible titles. |
-| Rendering | EEVEE Shader to RGB and material lighting nodes, Cycles volumes and OIDN | Cycles primary-ray NPR with independent indirect lighting and shared smoke, EEVEE/Cycles hybrid ray tracing, HZB/Vulkan ray-query and BVH contact paths, EEVEE Vulkan FSR 4.1.1, and a Cycles HIP temporal prefilter before OIDN. |
-| Sound | Audaspace, VSE sound strips and 3D speakers | Steam Audio HRTF and occlusion, role-tagged clips and speakers, and a Dōri round-trip with a timecode-burned proxy, BWF stems and live transport. |
+| Subsystem | Scope and implementation |
+| --- | --- |
+| Blender 5.3 backports | Native 3D Gaussian Splats (core pointcloud data, Geometry Nodes, importers, EEVEE, Cycles), VSE ripple editing and Blade 2.0, editable compositor effect strips, conservative UV bake margins, OpenTimelineIO import/export, Vulkan 1.1 baseline, EEVEE material lighting nodes, and Principled/Cycles transmission dispersion. |
+| Dōri bridge (`bpp-bridge`) | Live-sync IPC worker, `bpp_ffi_sync_*` C ABI, and `_alloy` Python bindings (`#18`). |
+| Paint (`bpp-paint`) | UDIM/PBR layer stack composition and brush stroke rasterization on Blender `Image` (`ImBuf`) datablocks (`#19`). |
+| Material Graph (`bpp-matgraph`) | Procedural material graph compiler and PBR texture package cooking bound to Principled BSDF sockets (`#20`). |
+| Fonts (`bpp-fonts`) | Multi-script, SHA-256 verified font catalog for 3D text and VSE titles (`#21`). |
+| VSE (`bpp-vse`) | Exact FCPXML interchange and scene-linear exposure grading on compositor modifiers (`#22`). |
+| Audio (`bpp-audio`) | Spatial audio simulation, optional Steam Audio (`libphonon`) loader, and Scene/VSE speaker and strip audio roles (`#23`). |
+| GPU upscaling (`bpp-upscale`) | Opt-in EEVEE Vulkan FSR 4.1.1 INT8 viewport upscaling (`WITH_ALLOY_FSR4`) and Cycles HIP `gfx1035` Temporal-OIDN prefilter (`ALLOY_TEMPORAL_OIDN=1`) (`#25`). |
+| Alloy Deform (`bpp-deform`) | Rust cloth/soft-body solver, Divide-and-Truncate contact handling, SHA-256 verified Apache-2.0 `LearnedOptimizer` `.npz` weights, material/quality presets, vertex-group maps, View3D N-panel UI, and `.pc2` / Shape Key baking (`#26`). |
+| Self-updater (`bpp-updater`) | Opt-in release check, archive verification, staged multi-directory swap, and rollback (`#16`). |
 
 The existing Viewport, Outliner, Properties, Node Editors and `scripts/startup/bl_ui/`
-stay in place; the native UI is not being replaced. `egui` is for new paint,
-material-graph, VSE finishing and font regions only.
-Those regions will borrow Blender's active Vulkan `VkDevice` and `VkQueue`; Blender still
-owns frame submission and presentation. A Dōri-derived theme will give native and hosted
-controls the same palette and sharp panel edges. The generated default theme source is
-`release/datafiles/userdef/userdef_default_theme.c`; the preset is
-`scripts/presets/interface_theme/Douri_Default.xml`.
+stay in place; the native UI is not being replaced. `egui` is reserved for future studio
+regions mounted into Blender's active Vulkan `VkDevice` and `VkQueue`, where Blender
+still owns frame submission and presentation. A Dōri-derived theme gives native and
+hosted controls the same palette and sharp panel edges (`release/datafiles/userdef/userdef_default_theme.c`
+and `scripts/presets/interface_theme/Douri_Default.xml`).
 
 ## Workspace architecture and P1–P5 roadmap
 
@@ -64,23 +71,30 @@ quality/performance values are targets until measured and accepted. Project nami
 branding remain subject to the open
 [trademark rename tracking issue](https://github.com/NaMgAl-Studio/alloy/issues/1).
 
-**Updates (planned):** opt-in background checks and signed release manifests, with staged
-bundle replacement and rollback; distro-managed installs will not self-overwrite.
+**Updates:** `bpp-updater` provides opt-in background checks and signed release manifests,
+with staged bundle replacement and rollback; distro-managed installs will not self-overwrite.
 
 ## Blender 5.3 backports
 
-The first priorities from Blender 5.3.0 are native VSE ripple editing and Blade 2.0,
-better UV bake coverage, editable compositor strip inputs and native OpenTimelineIO
-import/export. Reconcile the Vulkan backend and EEVEE material lighting nodes with the
-first-party hybrid implementation on a separate track. Use Blender's implementations
-where they preserve its data, undo and render paths; keep ArtCraft code for gaps such as
-the UDIM layer stack, tileable texture cooking and FCPXML. See the
-[ranked backport plan](https://github.com/NaMgAl-Studio/alloy/blob/main/docs/IMPLEMENTATION_RESEARCH.md#blender-53-backport-priorities)
+Native VSE ripple editing and Blade 2.0, conservative UV bake coverage, editable
+compositor strip inputs, OpenTimelineIO import/export, the Vulkan 1.1 baseline, EEVEE
+material lighting nodes, scene compositor stack, Principled/Cycles transmission dispersion,
+and 3D Gaussian Splats are landed from Blender 5.3.0. Alloy keeps ArtCraft code for gaps
+such as the UDIM layer stack, tileable texture cooking, and FCPXML. See the
+[ranked backport plan](docs/IMPLEMENTATION_RESEARCH.md#blender-53-backport-priorities)
 for upstream commits, dependencies and acceptance tests.
 
-## Quick start
+## Architecture & build notes
 
-The scaffold checks need Rust/Cargo 1.95+ and a C++ toolchain for the `cxx` bridge. They
+The Rust workspace under `extern/bpp_rust/` (`bpp-audio`, `bpp-bridge`, `bpp-deform`,
+`bpp-egui-host`, `bpp-ffi`, `bpp-fonts`, `bpp-launcher`, `bpp-matgraph`, `bpp-paint`,
+`bpp-theme`, `bpp-updater`, `bpp-upscale`, `bpp-vse`) exposes a single C ABI layer via
+`crates/bpp-ffi` and `extern/bpp_rust/include/bpp_rust.h`. Blender's `_alloy` Python
+module (`source/blender/python/intern/bpy_alloy.cc`) and Vulkan FSR integration
+(`source/blender/gpu/intern/gpu_fsr.cc`) call into this boundary without duplicating
+Blender datablocks.
+
+The workspace checks need Rust/Cargo 1.95+ and a C++ toolchain for the `cxx` bridge. They
 do not build the Blender application or require either vendor SDK.
 
 ```sh
@@ -90,13 +104,15 @@ cargo test --workspace
 cargo fmt --all -- --check
 ```
 
-`bpp-ffi` is the boundary between Rust and Blender's datablocks and Depsgraph. Use
-`cargo run -p bpp-xtask -- headers` to regenerate its C header. The
-[implementation blueprint](https://github.com/NaMgAl-Studio/alloy/blob/main/docs/IMPLEMENTATION_RESEARCH.md)
-maps each feature to its C++/RNA integration point. The roadmap separates working
-hybrid diagnostics from the planned mixed renderer and its production acceptance. The
-[reference audit](https://github.com/NaMgAl-Studio/alloy/blob/main/docs/AUDIT_REFS.md)
-identifies port candidates, exclusions and asset licensing requirements.
+For C++ and full-binary iteration on resource-constrained hosts, compile scoped `bf_*`
+static libraries (`-j4`) and run Cargo with `CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 nice -n 19 ionice -c 3`,
+reserving `--target blender` (`-j1`) and `ctest -R "alloy"` for final verification.
+Use `cargo run -p bpp-xtask -- headers` to regenerate `extern/bpp_rust/include/bpp_rust.h`.
+
+See [Implementation research](docs/IMPLEMENTATION_RESEARCH.md) for the crate/FFI
+inventory, hardware constraints, and UI wiring audit, the [Roadmap](docs/ROADMAP.md)
+for completed and queued milestones, and [Third-party notices](THIRD_PARTY_NOTICES.md)
+for bundled weight provenance and licensing.
 
 ## Optional FSR setup
 
@@ -152,8 +168,10 @@ does not enable viewport upscaling.
 
 The Rust workspace is GPL-3.0-or-later. See
 [`NOTICE`](https://github.com/NaMgAl-Studio/alloy/blob/main/NOTICE)
-for provenance and per-project notices. The reference checkouts live outside this
-repository; attribution does not imply endorsement or grant rights to upstream marks.
+for provenance and per-project notices, and [Third-party notices](/THIRD_PARTY_NOTICES.md)
+for Alloy Deform's bundled Apache-2.0 checkpoint and reference implementations.
+The reference checkouts live outside this repository; attribution does not imply
+endorsement or grant rights to upstream marks.
 
 Alloy is a working name. The [trademark rename issue #1](https://github.com/NaMgAl-Studio/alloy/issues/1)
 is open.
