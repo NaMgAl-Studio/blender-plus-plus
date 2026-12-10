@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/bpp-audio",
     "crates/bpp-bridge",
+    "crates/bpp-deform",
     "crates/bpp-egui-host",
     "crates/bpp-ffi",
     "crates/bpp-fonts",
@@ -18,6 +19,7 @@ members = [
 default-members = [
     "crates/bpp-audio",
     "crates/bpp-bridge",
+    "crates/bpp-deform",
     "crates/bpp-egui-host",
     "crates/bpp-ffi",
     "crates/bpp-fonts",

@@ -15,6 +15,7 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 bpp-audio = { path = "../bpp-audio" }
 bpp-bridge = { path = "../bpp-bridge" }
+bpp-deform = { path = "../bpp-deform" }
 bpp-fonts = { path = "../bpp-fonts" }
 bpp-matgraph = { path = "../bpp-matgraph" }
 bpp-paint = { path = "../bpp-paint" }

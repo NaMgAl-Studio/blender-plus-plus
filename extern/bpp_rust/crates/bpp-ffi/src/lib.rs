@@ -34,6 +34,7 @@
 
 pub mod abi;
 pub mod audio;
+pub mod deform;
 pub mod depsgraph;
 pub mod font;
 pub mod handle;

@@ -35,6 +35,8 @@
 
 #define BPP_AUDIO_ERROR_BYTES 512
 
+#define BPP_DEFORM_ERROR_BYTES 512
+
 #define BPP_FONT_ERROR_BYTES 512
 
 #define BPP_MATERIAL_ERROR_BYTES 512
@@ -50,6 +52,20 @@
 #define BPP_FSR_DISPATCH 3
 
 #define BPP_VSE_ERROR_BYTES 512
+
+typedef enum BppDeformStatus {
+  BppDeformStatus_Idle,
+  BppDeformStatus_Pending,
+  BppDeformStatus_Ready,
+  BppDeformStatus_Frame,
+  BppDeformStatus_Invalid,
+  BppDeformStatus_Limit,
+  BppDeformStatus_Numerical,
+  BppDeformStatus_Checkpoint,
+  BppDeformStatus_Cancelled,
+  BppDeformStatus_Closed,
+  BppDeformStatus_Internal,
+} BppDeformStatus;
 
 typedef enum BppPaintStatus {
   BppPaintStatus_Ok,
@@ -74,6 +90,11 @@ typedef enum BppSyncStatus {
 } BppSyncStatus;
 
 typedef struct BppAudioSdk BppAudioSdk;
+
+/**
+ * A single-client worker. No Blender datablock or callback crosses into the worker.
+ */
+typedef struct BppDeformSession BppDeformSession;
 
 typedef struct BppFsrProvider BppFsrProvider;
 
@@ -128,6 +149,16 @@ typedef struct BppBytes {
   const uint8_t *data;
   size_t len;
 } BppBytes;
+
+typedef struct BppDeformEvent {
+  enum BppDeformStatus status;
+  struct BppBytes bytes;
+} BppDeformEvent;
+
+typedef struct BppDeformPc2Header {
+  enum BppDeformStatus status;
+  uint8_t bytes[32];
+} BppDeformPc2Header;
 
 typedef struct BppFontRequest {
   struct BppBytes manifest;
@@ -319,6 +350,58 @@ bool bpp_ffi_audio_convolve(float *history,
                             const float *input,
                             float *output,
                             size_t frames);
+
+/**
+ * Queue a world description and an optional non-executable checkpoint for initialization.
+ *
+ * # Safety
+ * Inputs are readable for this call. Optional `error` is disjoint, writable storage for
+ * BPP_DEFORM_ERROR_BYTES bytes. The returned session is owned by the calling thread; it
+ * must consume it exactly once via `bpp_ffi_deform_close`.
+ */
+struct BppDeformSession *bpp_ffi_deform_open(struct BppBytes world_json,
+                                             struct BppBytes checkpoint,
+                                             struct BppBytes sha256,
+                                             uint8_t *error);
+
+/**
+ * Queue one frame. Ready means accepted; the next completion is read with `poll`.
+ *
+ * # Safety
+ * The session is null or exclusively borrowed by its owner. Input is readable for this call.
+ */
+enum BppDeformStatus bpp_ffi_deform_step(struct BppDeformSession *session,
+                                         struct BppBytes frame_json);
+
+/**
+ * Queue a reset after consuming the preceding completion.
+ *
+ * # Safety
+ * The session is null or exclusively borrowed by its owner.
+ */
+enum BppDeformStatus bpp_ffi_deform_reset(struct BppDeformSession *session);
+
+/**
+ * Take one completion, or return Pending/Idle without waiting. Frame bytes are UTF-8 JSON;
+ * error bytes are UTF-8 text. Views remain valid until the next poll or close.
+ *
+ * # Safety
+ * The session is null or exclusively borrowed by its owner.
+ */
+struct BppDeformEvent bpp_ffi_deform_poll(struct BppDeformSession *session);
+
+/**
+ * Cancel outstanding work and join the worker. Does not touch any Blender data.
+ *
+ * # Safety
+ * A non-null session is consumed exactly once by its owner.
+ */
+enum BppDeformStatus bpp_ffi_deform_close(struct BppDeformSession *session);
+
+struct BppDeformPc2Header bpp_ffi_deform_pc2_header(uint32_t points,
+                                                    float start,
+                                                    float rate,
+                                                    uint32_t samples);
 
 /**
  * Resolve a local, single-face font. The caller owns the result until close.

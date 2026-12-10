@@ -1,0 +1,21 @@
+[package]
+name = "bpp-deform"
+description = "Coupled cloth and soft body simulation for Alloy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+glam = { version = "0.30", features = ["serde"] }
+matrixmultiply = "0.3"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[lints]
+workspace = true
