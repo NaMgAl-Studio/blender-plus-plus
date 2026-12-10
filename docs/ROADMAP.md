@@ -1,12 +1,42 @@
 # Alloy roadmap
 
-The current branch has the Blender 5.2.2 core, first-party hybrid diagnostics and
-fixtures, and the Rust scaffold with a DLL-only FSR provider build command.
-The 5.3 backports, mixed production renderer and studio tools below are planned.
+The repository has landed the Blender 5.3 backports (Gaussian Splats, VSE Ripple/Blade 2.0,
+compositor strips, OTIO, Vulkan 1.1 baseline), the Alloy self-updater (`#16`), the Dōri
+live-sync IPC bridge (`#18`), and the ArtCraft subsystems (`#19`–`#23`) on `main`, with
+opt-in EEVEE FSR 4.1.1 / Cycles HIP Temporal-OIDN (`#25`) and Alloy Deform (`#26`)
+implemented on `port/nedo-blender-rust`.
 
 The [hybrid engine architecture](HYBRID_ENGINE_ARCHITECTURE.md) records landed P1 code,
 P1-P5 Rust boundaries, and the proposed HZB plus Vulkan ray-query/Cycles BVH rendering
 track.
+
+## Completed milestones
+
+- [x] **Blender 5.3 backports (`#4`–`#15`, `#17`):** VSE ripple editing, Blade 2.0, editable compositor effect strips, conservative UV bake margins, OpenTimelineIO import/export, Vulkan 1.1 baseline, EEVEE material lighting nodes, scene compositor stack, Principled/Cycles dispersion, and native 3D Gaussian Splats across core, Geometry Nodes, EEVEE, and Cycles.
+- [x] **Self-updater (`#16`):** `bpp-updater` staged multi-directory swap, rollback, and Topbar/operator integration (`alloy_update.py`).
+- [x] **Dōri live-sync IPC bridge (`#18`):** `bpp-bridge` worker, `bpp_ffi_sync_*` C ABI, `_alloy` bindings, and `tests/python/alloy_bridge.py`.
+- [x] **ArtCraft studio subsystems (`#19`–`#23`):** `bpp-paint` (UDIM/PBR layer stack and brush strokes), `bpp-matgraph` (procedural material graph cooking), `bpp-fonts` (hash-verified multi-script font catalog), `bpp-vse` (FCPXML interchange and scene-linear exposure), and `bpp-audio` (spatial audio simulation and speaker/strip roles).
+- [x] **Opt-in GPU upscaling & temporal denoising (`#25`, open PR on `port/artcraft-upscale`):** `bpp-upscale` dynamic loader, EEVEE Vulkan FSR 4.1.1 INT8 viewport upscaling (`WITH_ALLOY_FSR4`), and Cycles HIP `gfx1035` Temporal-OIDN prefilter (`ALLOY_TEMPORAL_OIDN=1`).
+- [x] **Alloy Deform Rust port (`#26`, open PR on `port/nedo-blender-rust`):** `bpp-deform` cloth/soft-body solver, Divide-and-Truncate contact truncation, SHA-256 verified Apache-2.0 `LearnedOptimizer` `.npz` weights, View3D N-panel UI, `.pc2` and Shape Key baking, and `THIRD_PARTY_NOTICES.md`.
+
+## Next-run priorities
+
+### Milestone 1: Reusable NN Runner (`bpp-nn`) & Native Compositor Manga Nodes
+
+- [ ] Implement `extern/bpp_rust/crates/bpp-nn` with a SHA-256 verified `.bin` weight loader, resolution-clamped preprocessor, and bounded content-hashed LRU frame cache.
+- [ ] Pair `bpp-nn` with zero-copy Blender Vulkan GLSL compute shaders under `source/blender/gpu/shaders/compositor/` and a CPU fallback (no external ROCm or ONNX Runtime `.so` GPU contexts; respect the `gfx1035` HIP-vs-Vulkan UUID mismatch documented in `IMPLEMENTATION_RESEARCH.md`).
+- [ ] Implement `CompositorNodeMangaFinish` and `CompositorNodeMangaPanel` adapted from `ashukae/ComfyUI-MangaScreen` (`workflows/Manga-Lite.json`), bundling a GPL-compatible line-art model under `release/datafiles/models/lineart/` and updating `THIRD_PARTY_NOTICES.md`.
+- [ ] Apply a scene-linear HDR highlight roll-off (`x / (1.0 + x)` soft-knee) before `MangaLevels` so Cycles and `BLENDERPP_HYBRID` renders preserve highlight gradients instead of clipping flat.
+
+### Milestone 2: UI Wiring Pass for Backend-Complete Subsystems
+
+- [ ] Add thin native Blender N-panels (standard monochrome Blender icons, zero emojis) exposing existing operators for `Paint` (`bpp-paint`), `Material Graph` (`bpp-matgraph`), and `Audio` (`bpp-audio`), plus Sequencer/Font/Bridge controls where needed.
+- [ ] Verify live EEVEE FSR 4.1.1 INT8 viewport dispatch in GUI mode on the target Vulkan 1.1 device.
+
+### Milestone 3: EEVEE-Cycles Convergence & `BLENDERPP_HYBRID` Alignment
+
+- [ ] Lift FSR 4.1.1 viewport upscaling from EEVEE's internal graph to the shared `DRW` / `gpu::Viewport` display stage so both EEVEE and Cycles viewports share one upscaler.
+- [ ] Enforce locked pre-upscale internal resolution (`render_width x render_height`) and identical per-frame Halton sub-pixel jitter (`taa_jitter`) and motion-vector sign conventions across EEVEE and Cycles passes when `BLENDERPP_HYBRID` is active.
 
 ## Studio integration
 
