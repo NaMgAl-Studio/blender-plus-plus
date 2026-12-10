@@ -1,8 +1,36 @@
 # Third-party notices
 
-These notices cover dependencies and reference implementations for Alloy Deform.
-Other Blender and Alloy components retain their own notices, including those in
-[`release/license/`](release/license/) and [`NOTICE`](NOTICE).
+These notices cover third-party dependencies, bundled model weights, and reference
+implementations used across Alloy. Other Blender and Alloy components retain their own
+notices, including those in [`release/license/`](release/license/) and [`NOTICE`](NOTICE).
+
+## ComfyUI-MangaScreen (Manga Finish, Manga Panel, Manga Levels)
+
+- Original author: ashukae
+- Source: [ashukae/ComfyUI-MangaScreen](https://github.com/ashukae/ComfyUI-MangaScreen)
+- License: MIT License
+- Scope: Alloy's `CompositorNodeMangaFinish` and `CompositorNodeMangaPanel` (including the
+  `Manga-Lite` pre-levels, 45-degree rotated halftone screentone, white-line cutout, and
+  panel border/paper framing math and defaults) are adapted from `ComfyUI-MangaScreen`.
+
+## Anime2Sketch line-art model weights
+
+- Original author: Xiaoyu Xiang
+- Source: [Mukosame/Anime2Sketch](https://github.com/Mukosame/Anime2Sketch)
+- Original checkpoint (`netG.pth`) SHA-256:
+  `ccabdcc3f5cf3c07cf65d58776acb21df7dfda825cdc70c9766a93fd62bfc488`.
+- Packed binary: `release/datafiles/models/lineart/ink_lineart.bin` (BPPNN01
+  per-channel INT8 weight pack, non-executable), SHA-256
+  `2ef285d7c2fb3f47fd6de3096915cb67b383f6ec5000815acff36f5872789544`.
+- License: MIT License. Alloy does not distribute PyTorch or `.pth` pickle files.
+
+## ArtCraft subsystems and Dōri updater architecture
+
+- ArtCraft (`storytold/filmcraft`, `storytold/texturecraft`, `storytold/materialcraft`,
+  `storytold/craft-fonts`): MIT OR Apache-2.0. Adapted into `bpp-vse`, `bpp-paint`,
+  `bpp-matgraph`, and `bpp-fonts` without upstream brand assets.
+- Dōri (`triadwoozie/douri`): First-party reference for the `bpp-updater` staged
+  multi-directory update architecture and `bpp-bridge` live-sync protocol.
 
 ## Neural Deformable Optimizer and pretrained weights
 

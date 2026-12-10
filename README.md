@@ -23,26 +23,31 @@ Tracked across core backports, Rust crates, Manga compositor nodes, native UI wi
 <!-- status:start -->
 <div align="center">
 
-![Alloy status: core backports, Rust crates, Manga compositor pipeline, UI wiring, and hybrid renderer](docs/status.svg)
+![Alloy status](/docs/status.svg)
 
 | Track | Done | In Progress | Total | Done % |
 | --- | ---: | ---: | ---: | ---: |
 | Blender 5.3 Core Backports | 10 | 0 | 10 | 100.0% |
-| Rust Engine & Studio Crates | 10 | 1 | 11 | 90.9% |
-| Manga Compositor Pipeline | 0 | 4 | 4 | 0.0% |
-| Native Studio UI Wiring | 3 | 1 | 10 | 30.0% |
-| Hybrid Renderer (`BLENDERPP_HYBRID`) | 1 | 1 | 6 | 16.7% |
+| GPU Upscaling & Denoising | 2 | 0 | 2 | 100.0% |
+| Physics & Neural Simulation | 1 | 0 | 1 | 100.0% |
+| Studio Authoring Crates | 5 | 0 | 5 | 100.0% |
+| Manga Compositor & Inference | 5 | 0 | 5 | 100.0% |
+| Dōri Bridge, Updater & Host | 2 | 1 | 3 | 66.7% |
+| Native Studio UI Wiring | 4 | 0 | 11 | 36.4% |
+| Hybrid Renderer (`BLENDERPP_HYBRID` P0–P5) | 2 | 1 | 7 | 28.6% |
 
 </div>
 <!-- status:end -->
 
 **Development status:** `main` includes the Blender 5.3 backports (3D Gaussian Splats, VSE
-ripple editing, Blade 2.0, editable compositor strips, OTIO, and Vulkan 1.1 baseline),
-the `bpp-updater` self-updater (`#16`), the Dōri live-sync IPC bridge (`#18`), and the
-ArtCraft subsystems (`#19`–`#23`). Opt-in EEVEE FSR 4.1.1 INT8 / Cycles HIP Temporal-OIDN
-(`#25`) and `Alloy Deform` (`#26`) are implemented on `port/nedo-blender-rust`. Hybrid
-production rendering (P1–P5), native compositor manga nodes, and thin N-panel UI wiring
-for backend-complete subsystems are tracked in the [roadmap](docs/ROADMAP.md).
+ripple editing, Blade 2.0, editable compositor strips, OTIO, Conservative Bake, Vulkan 1.1
+baseline, EEVEE NPR light nodes, and dispersion/anisotropy), `bpp-updater` (`#16`), the
+Dōri live-sync IPC bridge (`#18`), the ArtCraft studio subsystems (`#19`–`#23`), opt-in
+EEVEE FSR 4.1.1 INT8 / Cycles HIP Temporal-OIDN (`#25`), `Alloy Deform` (`#26`), and the
+`bpp-inference` + GPU/CPU Manga compositor pipeline (`Tone Levels`, `Ink Line Art`,
+`Screentone & Ink`, `Panel Border`). Hybrid production rendering (P1–P5), shared DRW
+upscaling, `VK_KHR_ray_query` integration, and thin N-panel UI wiring for backend-complete
+subsystems are tracked in the [roadmap](docs/ROADMAP.md).
 
 ## Landed features
 

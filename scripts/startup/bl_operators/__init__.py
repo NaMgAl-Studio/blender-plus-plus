@@ -14,6 +14,7 @@ _modules = [
     "add_mesh_torus",
     "alloy_deform",
     "alloy_font",
+    "alloy_manga",
     "alloy_material",
     "alloy_update",
     "alloy_vse",

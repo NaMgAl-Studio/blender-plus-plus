@@ -209,6 +209,10 @@ set(GLSL_SRC
   shaders/infos/compositor_keying_screen_infos.hh
   shaders/infos/compositor_kuwahara_infos.hh
   shaders/infos/compositor_lens_distortion_infos.hh
+  shaders/infos/compositor_manga_finish_infos.hh
+  shaders/infos/compositor_manga_levels_infos.hh
+  shaders/infos/compositor_manga_nn_conv_infos.hh
+  shaders/infos/compositor_manga_panel_infos.hh
   shaders/infos/compositor_map_uv_infos.hh
   shaders/infos/compositor_mask_to_sdf_infos.hh
   shaders/infos/compositor_morphological_blur_infos.hh
@@ -306,6 +310,10 @@ set(GLSL_SRC
   shaders/compositor_kuwahara_anisotropic.glsl
   shaders/compositor_kuwahara_anisotropic_compute_structure_tensor.glsl
   shaders/compositor_kuwahara_classic.glsl
+  shaders/compositor_manga_finish.glsl
+  shaders/compositor_manga_levels.glsl
+  shaders/compositor_manga_nn_conv.glsl
+  shaders/compositor_manga_panel.glsl
   shaders/compositor_map_uv.glsl
   shaders/compositor_map_uv_anisotropic.glsl
   shaders/compositor_mask_to_sdf_compute_boundary.glsl

@@ -10605,6 +10605,10 @@ static void rna_def_nodes(BlenderRNA *brna)
   define("CompositorNode", "CompositorNodeLensdist");
   define("CompositorNode", "CompositorNodeLevels");
   define("CompositorNode", "CompositorNodeLumaMatte");
+  define("CompositorNode", "CompositorNodeMangaFinish");
+  define("CompositorNode", "CompositorNodeMangaLevels");
+  define("CompositorNode", "CompositorNodeMangaLineArt");
+  define("CompositorNode", "CompositorNodeMangaPanel");
   define("CompositorNode", "CompositorNodeMapUV");
   define("CompositorNode", "CompositorNodeMask", def_cmp_mask);
   define("CompositorNode", "CompositorNodeMovieClip", def_cmp_movieclip);

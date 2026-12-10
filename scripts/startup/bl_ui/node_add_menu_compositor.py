@@ -153,6 +153,7 @@ class NODE_MT_compositor_node_filter_base(node_add_menu.NodeMenu):
     def draw(self, context):
         layout = self.layout
         self.draw_menu(layout, path="Filter/Blur")
+        self.draw_menu(layout, path="Filter/Manga")
         layout.separator()
         self.node_operator(layout, "CompositorNodeAntiAliasing")
         self.node_operator(layout, "CompositorNodeConvolve")
@@ -180,6 +181,21 @@ class NODE_MT_compositor_node_filter_base(node_add_menu.NodeMenu):
 class NODE_MT_compositor_node_filter_blur_base(node_add_menu.NodeMenu):
     bl_label = "Blur"
     menu_path = "Filter/Blur"
+
+
+class NODE_MT_compositor_node_filter_manga_base(node_add_menu.NodeMenu):
+    bl_label = "Manga"
+    menu_path = "Filter/Manga"
+
+    def draw(self, context):
+        layout = self.layout
+        self.node_operator(layout, "CompositorNodeMangaLevels")
+        self.node_operator(layout, "CompositorNodeMangaLineArt")
+        self.node_operator(layout, "CompositorNodeMangaFinish")
+        self.node_operator(layout, "CompositorNodeMangaPanel")
+        layout.separator()
+        layout.operator("node.add_manga_pipeline")
+        self.draw_assets_for_catalog(layout, self.menu_path)
 
     def draw(self, _context):
         layout = self.layout
@@ -488,6 +504,7 @@ add_menus = {
     "NODE_MT_category_compositor_color_adjust": NODE_MT_compositor_node_color_adjust_base,
     "NODE_MT_category_compositor_filter": NODE_MT_compositor_node_filter_base,
     "NODE_MT_category_compositor_filter_blur": NODE_MT_compositor_node_filter_blur_base,
+    "NODE_MT_category_compositor_filter_manga": NODE_MT_compositor_node_filter_manga_base,
     "NODE_MT_category_compositor_creative": NODE_MT_compositor_node_creative_base,
     "NODE_MT_category_compositor_texture": NODE_MT_compositor_node_texture_base,
     "NODE_MT_category_compositor_keying": NODE_MT_compositor_node_keying_base,
@@ -519,6 +536,7 @@ swap_menus = {
     "NODE_MT_compositor_node_color_adjust_swap": NODE_MT_compositor_node_color_adjust_base,
     "NODE_MT_compositor_node_filter_swap": NODE_MT_compositor_node_filter_base,
     "NODE_MT_compositor_node_filter_blur_swap": NODE_MT_compositor_node_filter_blur_base,
+    "NODE_MT_compositor_node_filter_manga_swap": NODE_MT_compositor_node_filter_manga_base,
     "NODE_MT_category_compositor_creative_swap": NODE_MT_compositor_node_creative_base,
     "NODE_MT_compositor_node_texture_swap": NODE_MT_compositor_node_texture_base,
     "NODE_MT_compositor_node_keying_swap": NODE_MT_compositor_node_keying_base,

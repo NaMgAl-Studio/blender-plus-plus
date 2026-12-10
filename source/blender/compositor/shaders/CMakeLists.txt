@@ -76,6 +76,10 @@ set(SRC_GLSL_COMP
   compositor_kuwahara_anisotropic_compute_structure_tensor.glsl
   compositor_kuwahara_anisotropic.glsl
   compositor_kuwahara_classic.glsl
+  compositor_manga_finish.glsl
+  compositor_manga_levels.glsl
+  compositor_manga_nn_conv.glsl
+  compositor_manga_panel.glsl
   compositor_map_uv_anisotropic.glsl
   compositor_map_uv.glsl
   compositor_mask_to_sdf_compute_boundary.glsl

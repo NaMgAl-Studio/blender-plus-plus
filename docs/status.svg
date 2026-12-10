@@ -1,122 +1,221 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 356" width="860" height="356" role="img" aria-label="Alloy Project Status: Core Backports 100.0%, Rust Crates 90.9%, Manga Pipeline 4 in progress, Studio UI Wiring 30.0%, Hybrid Renderer 16.7%">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 520" width="860" height="520" role="img" aria-label="Alloy Project Status: 31 of 44 tracks landed (70.5%)">
+  <defs>
+    <!-- Subtle ambient monochrome light field behind the glass panels -->
+    <radialGradient id="ambientGlowLeft" cx="0.24" cy="0.18" r="0.55">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ambientGlowRight" cx="0.76" cy="0.22" r="0.55">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.045"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Specular glass rim stroke (bright top-left, fading bottom-right) -->
+    <linearGradient id="glassStroke" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="35%" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.03"/>
+    </linearGradient>
+
+    <!-- Sharp diagonal glass reflection sheen -->
+    <linearGradient id="glassSheen" x1="0" y1="0" x2="0.65" y2="0.85">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.065"/>
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.015"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <clipPath id="mainPanelClip">
+      <rect x="16" y="44" width="828" height="460" rx="2"/>
+    </clipPath>
+  </defs>
+
   <style>
     text {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
     }
     .brand {
-      fill: #ffffff;
+      fill: #F2F3F5;
       font-size: 13px;
       font-weight: 700;
       letter-spacing: -0.01em;
     }
     .brand-sub {
-      fill: #8c8c8c;
+      fill: #787D87;
       font-size: 11.5px;
       font-weight: 500;
     }
+    .legend-bar {
+      fill: #181A20;
+      fill-opacity: 0.68;
+      stroke: url(#glassStroke);
+      stroke-width: 1;
+    }
     .legend-text {
-      fill: #b8b8b8;
+      fill: #9CA1AB;
       font-size: 10.5px;
       font-weight: 500;
     }
+    .glass-panel {
+      fill: #181A20;
+      fill-opacity: 0.65;
+      stroke: url(#glassStroke);
+      stroke-width: 1;
+    }
+    .glass-rim-line {
+      stroke: #FFFFFF;
+      stroke-opacity: 0.24;
+      stroke-width: 1;
+    }
+    .panel-title {
+      fill: #F2F3F5;
+      font-size: 13px;
+      font-weight: 700;
+    }
     .row-title {
-      fill: #ffffff;
-      font-size: 12.5px;
+      fill: #F2F3F5;
+      font-size: 12px;
       font-weight: 600;
     }
     .row-sub {
-      fill: #8c8c8c;
+      fill: #8E949E;
       font-size: 10.5px;
       font-weight: 400;
     }
     .stat-pct {
-      fill: #51eefc;
+      fill: #F7F8FA;
       font-size: 12.5px;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
     }
     .stat-frac {
-      fill: #9e9e9e;
+      fill: #8E949E;
       font-size: 11.5px;
       font-weight: 500;
       font-variant-numeric: tabular-nums;
     }
-    .seg-done {
-      fill: #1269cc;
+    .tile-done {
+      fill: #DCE0E7;
+      fill-opacity: 0.88;
+      stroke: #FFFFFF;
+      stroke-opacity: 0.35;
+      stroke-width: 0.5;
     }
-    .seg-prog {
-      fill: #51eefc;
+    .tile-prog {
+      fill: #6C7483;
+      fill-opacity: 0.42;
+      stroke: #FFFFFF;
+      stroke-opacity: 0.16;
+      stroke-width: 0.75;
     }
-    .seg-rem {
-      fill: #1c1c1c;
-      stroke: #303030;
-      stroke-width: 1;
+    .tile-rem {
+      fill: #1C2029;
+      fill-opacity: 0.72;
+      stroke: #FFFFFF;
+      stroke-opacity: 0.14;
+      stroke-width: 0.75;
     }
   </style>
 
-  <!-- Outer Frame (0px sharp corners) -->
-  <rect x="0.5" y="0.5" width="859" height="355" fill="#141414" stroke="#303030" stroke-width="1"/>
+  <!-- Outer Smoked Base -->
+  <rect x="0.5" y="0.5" width="859" height="519" rx="2" fill="#0D0E12" stroke="url(#glassStroke)" stroke-width="1"/>
+  <rect x="1" y="1" width="858" height="518" fill="url(#ambientGlowLeft)"/>
+  <rect x="1" y="1" width="858" height="518" fill="url(#ambientGlowRight)"/>
 
-  <!-- Header & Legend -->
-  <text x="20" y="28" class="brand">Alloy <tspan class="brand-sub">- Project Status</tspan></text>
+  <!-- Top Header & Glass Legend Bar -->
+  <text x="20" y="28" class="brand">Alloy <tspan class="brand-sub">&#x00B7; Project Status</tspan></text>
 
-  <g transform="translate(588, 13)">
-    <rect x="0" y="0" width="252" height="22" fill="#141414" stroke="#303030" stroke-width="1"/>
-    <rect x="10" y="7" width="8" height="8" class="seg-done"/>
+  <g transform="translate(608, 14)">
+    <rect x="0" y="0" width="236" height="22" rx="1" class="legend-bar"/>
+    <line x1="1" y1="0.5" x2="235" y2="0.5" class="glass-rim-line"/>
+
+    <rect x="10" y="7" width="8" height="8" class="tile-done"/>
     <text x="23" y="14.5" class="legend-text">Done</text>
-    <rect x="64" y="7" width="8" height="8" class="seg-prog"/>
-    <text x="77" y="14.5" class="legend-text">In Progress</text>
-    <rect x="154" y="7" width="8" height="8" class="seg-rem"/>
-    <text x="167" y="14.5" class="legend-text">Queued</text>
+
+    <rect x="66" y="7" width="8" height="8" class="tile-prog"/>
+    <text x="79" y="14.5" class="legend-text">In Progress</text>
+
+    <rect x="152" y="7" width="8" height="8" class="tile-rem"/>
+    <text x="165" y="14.5" class="legend-text">Remaining</text>
   </g>
 
-  <!-- Track 1: Blender 5.3 Core Backports (10/10 = 100.0%, 20/20 segments) -->
-  <g transform="translate(20, 52)">
-    <rect x="0" y="0" width="820" height="52" fill="#141414" stroke="#303030" stroke-width="1"/>
-    <text x="14" y="20" class="row-title">Blender 5.3 Core Backports <tspan class="row-sub">Gaussian Splats, VSE Ripple/Blade 2.0, Compositor Strips, OTIO, Vulkan 1.1</tspan></text>
-    <text x="806" y="20" text-anchor="end"><tspan class="stat-pct">100.0%</tspan><tspan class="stat-frac"> · 10 / 10</tspan></text>
-    <g transform="translate(14, 30)">
-      <rect x="0" y="0" width="37" height="10" class="seg-done"/><rect x="40" y="0" width="37" height="10" class="seg-done"/><rect x="80" y="0" width="37" height="10" class="seg-done"/><rect x="120" y="0" width="37" height="10" class="seg-done"/><rect x="160" y="0" width="37" height="10" class="seg-done"/><rect x="200" y="0" width="37" height="10" class="seg-done"/><rect x="240" y="0" width="37" height="10" class="seg-done"/><rect x="280" y="0" width="37" height="10" class="seg-done"/><rect x="320" y="0" width="37" height="10" class="seg-done"/><rect x="360" y="0" width="37" height="10" class="seg-done"/><rect x="400" y="0" width="37" height="10" class="seg-done"/><rect x="440" y="0" width="37" height="10" class="seg-done"/><rect x="480" y="0" width="37" height="10" class="seg-done"/><rect x="520" y="0" width="37" height="10" class="seg-done"/><rect x="560" y="0" width="37" height="10" class="seg-done"/><rect x="600" y="0" width="37" height="10" class="seg-done"/><rect x="640" y="0" width="37" height="10" class="seg-done"/><rect x="680" y="0" width="37" height="10" class="seg-done"/><rect x="720" y="0" width="37" height="10" class="seg-done"/><rect x="760" y="0" width="32" height="10" class="seg-done"/>
-    </g>
+  <!-- Main Glass Panel -->
+  <rect x="16" y="44" width="828" height="460" rx="2" class="glass-panel"/>
+  <polygon points="16,44 380,44 180,320 16,320" fill="url(#glassSheen)" clip-path="url(#mainPanelClip)"/>
+  <line x1="17" y1="44.5" x2="843" y2="44.5" class="glass-rim-line"/>
+
+  <text x="30" y="68" class="panel-title">Implementation Coverage</text>
+  <text x="830" y="68" text-anchor="end">
+    <tspan class="stat-pct">70.5%</tspan>
+    <tspan class="stat-frac"> &#x00B7; 31 / 44</tspan>
+  </text>
+
+  <!-- Overall Capsule Progress Bar (width=800; 31/44=563.6 done, 1/44=18.2 prog) -->
+  <rect x="30" y="79" width="800" height="5" fill="#13151A" fill-opacity="0.8" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="0.75"/>
+  <rect x="30" y="79" width="563.6" height="5" fill="#DCE0E7" fill-opacity="0.9"/>
+  <rect x="595.6" y="79" width="18.2" height="5" fill="#6C7483" fill-opacity="0.5"/>
+
+  <!-- Row 1: Blender 5.3 Core Backports (10 / 10 = 100.0%) -->
+  <g transform="translate(30, 102)">
+    <text x="0" y="14" class="row-title">Blender 5.3 Core Backports <tspan class="row-sub">Gaussian Splats, VSE Ripple/Blade 2.0, Compositor Strips, OTIO, Vulkan 1.1, EEVEE NPR</tspan></text>
+    <text x="800" y="14" text-anchor="end"><tspan class="stat-pct">100.0%</tspan><tspan class="stat-frac"> &#x00B7; 10 / 10</tspan></text>
+    <rect x="0" y="24" width="800" height="5" fill="#13151A" fill-opacity="0.8" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="0.75"/>
+    <rect x="0" y="24" width="800.0" height="5" fill="#DCE0E7" fill-opacity="0.9"/>
   </g>
 
-  <!-- Track 2: Rust Engine & Studio Crates (10/11 = 90.9%, 1 in progress: 18 done, 2 prog) -->
-  <g transform="translate(20, 112)">
-    <rect x="0" y="0" width="820" height="52" fill="#141414" stroke="#303030" stroke-width="1"/>
-    <text x="14" y="20" class="row-title">Rust Engine &amp; Studio Crates <tspan class="row-sub">updater, bridge, paint, matgraph, fonts, vse, audio, upscale, deform, inference</tspan></text>
-    <text x="806" y="20" text-anchor="end"><tspan class="stat-pct">90.9%</tspan><tspan class="stat-frac"> · 10 / 11</tspan></text>
-    <g transform="translate(14, 30)">
-      <rect x="0" y="0" width="37" height="10" class="seg-done"/><rect x="40" y="0" width="37" height="10" class="seg-done"/><rect x="80" y="0" width="37" height="10" class="seg-done"/><rect x="120" y="0" width="37" height="10" class="seg-done"/><rect x="160" y="0" width="37" height="10" class="seg-done"/><rect x="200" y="0" width="37" height="10" class="seg-done"/><rect x="240" y="0" width="37" height="10" class="seg-done"/><rect x="280" y="0" width="37" height="10" class="seg-done"/><rect x="320" y="0" width="37" height="10" class="seg-done"/><rect x="360" y="0" width="37" height="10" class="seg-done"/><rect x="400" y="0" width="37" height="10" class="seg-done"/><rect x="440" y="0" width="37" height="10" class="seg-done"/><rect x="480" y="0" width="37" height="10" class="seg-done"/><rect x="520" y="0" width="37" height="10" class="seg-done"/><rect x="560" y="0" width="37" height="10" class="seg-done"/><rect x="600" y="0" width="37" height="10" class="seg-done"/><rect x="640" y="0" width="37" height="10" class="seg-done"/><rect x="680" y="0" width="37" height="10" class="seg-done"/><rect x="720" y="0" width="37" height="10" class="seg-prog"/><rect x="760" y="0" width="32" height="10" class="seg-prog"/>
-    </g>
+  <!-- Row 2: GPU Upscaling & Denoising (2 / 2 = 100.0%) -->
+  <g transform="translate(30, 150)">
+    <text x="0" y="14" class="row-title">GPU Upscaling &amp; Denoising <tspan class="row-sub">FSR 4.1.1 INT8 Vulkan viewport upscaler, Cycles HIP Temporal-OIDN</tspan></text>
+    <text x="800" y="14" text-anchor="end"><tspan class="stat-pct">100.0%</tspan><tspan class="stat-frac"> &#x00B7; 2 / 2</tspan></text>
+    <rect x="0" y="24" width="800" height="5" fill="#13151A" fill-opacity="0.8" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="0.75"/>
+    <rect x="0" y="24" width="800.0" height="5" fill="#DCE0E7" fill-opacity="0.9"/>
   </g>
 
-  <!-- Track 3: Manga Compositor Pipeline (0 done, 4 in progress / 4 total: awaiting final C++ verification) -->
-  <g transform="translate(20, 172)">
-    <rect x="0" y="0" width="820" height="52" fill="#141414" stroke="#303030" stroke-width="1"/>
-    <text x="14" y="20" class="row-title">Manga Compositor Pipeline <tspan class="row-sub">Tone Levels, Ink Line Art, Screentone &amp; Ink, Panel Border (Filter &gt; Manga)</tspan></text>
-    <text x="806" y="20" text-anchor="end"><tspan class="stat-pct">4 in progress</tspan><tspan class="stat-frac"> · 0 / 4 verified</tspan></text>
-    <g transform="translate(14, 30)">
-      <rect x="0" y="0" width="37" height="10" class="seg-prog"/><rect x="40" y="0" width="37" height="10" class="seg-prog"/><rect x="80" y="0" width="37" height="10" class="seg-prog"/><rect x="120" y="0" width="37" height="10" class="seg-prog"/><rect x="160" y="0" width="37" height="10" class="seg-prog"/><rect x="200" y="0" width="37" height="10" class="seg-prog"/><rect x="240" y="0" width="37" height="10" class="seg-prog"/><rect x="280" y="0" width="37" height="10" class="seg-prog"/><rect x="320" y="0" width="37" height="10" class="seg-prog"/><rect x="360" y="0" width="37" height="10" class="seg-prog"/><rect x="400" y="0" width="37" height="10" class="seg-prog"/><rect x="440" y="0" width="37" height="10" class="seg-prog"/><rect x="480" y="0" width="37" height="10" class="seg-prog"/><rect x="520" y="0" width="37" height="10" class="seg-prog"/><rect x="560" y="0" width="37" height="10" class="seg-prog"/><rect x="600" y="0" width="37" height="10" class="seg-prog"/><rect x="640" y="0" width="37" height="10" class="seg-prog"/><rect x="680" y="0" width="37" height="10" class="seg-prog"/><rect x="720" y="0" width="37" height="10" class="seg-prog"/><rect x="760" y="0" width="32" height="10" class="seg-prog"/>
-    </g>
+  <!-- Row 3: Physics & Neural Simulation (1 / 1 = 100.0%) -->
+  <g transform="translate(30, 198)">
+    <text x="0" y="14" class="row-title">Physics &amp; Neural Simulation <tspan class="row-sub">bpp-deform cloth/soft-body solver, DAT contact handling, LearnedOptimizer, .pc2/Shape Key bake</tspan></text>
+    <text x="800" y="14" text-anchor="end"><tspan class="stat-pct">100.0%</tspan><tspan class="stat-frac"> &#x00B7; 1 / 1</tspan></text>
+    <rect x="0" y="24" width="800" height="5" fill="#13151A" fill-opacity="0.8" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="0.75"/>
+    <rect x="0" y="24" width="800.0" height="5" fill="#DCE0E7" fill-opacity="0.9"/>
   </g>
 
-  <!-- Track 4: Native Studio UI Wiring (3/10 = 30.0%, 1 partial: 6 done, 2 prog, 12 rem) -->
-  <g transform="translate(20, 232)">
-    <rect x="0" y="0" width="820" height="52" fill="#141414" stroke="#303030" stroke-width="1"/>
-    <text x="14" y="20" class="row-title">Native Studio UI Wiring <tspan class="row-sub">Updater, Deform, Manga wired; Audio partial; Paint/Matgraph/VSE/Fonts/Bridge queued</tspan></text>
-    <text x="806" y="20" text-anchor="end"><tspan class="stat-pct">30.0%</tspan><tspan class="stat-frac"> · 3 / 10</tspan></text>
-    <g transform="translate(14, 30)">
-      <rect x="0" y="0" width="37" height="10" class="seg-done"/><rect x="40" y="0" width="37" height="10" class="seg-done"/><rect x="80" y="0" width="37" height="10" class="seg-done"/><rect x="120" y="0" width="37" height="10" class="seg-done"/><rect x="160" y="0" width="37" height="10" class="seg-done"/><rect x="200" y="0" width="37" height="10" class="seg-done"/><rect x="240" y="0" width="37" height="10" class="seg-prog"/><rect x="280" y="0" width="37" height="10" class="seg-prog"/><rect x="320" y="0" width="37" height="10" class="seg-rem"/><rect x="360" y="0" width="37" height="10" class="seg-rem"/><rect x="400" y="0" width="37" height="10" class="seg-rem"/><rect x="440" y="0" width="37" height="10" class="seg-rem"/><rect x="480" y="0" width="37" height="10" class="seg-rem"/><rect x="520" y="0" width="37" height="10" class="seg-rem"/><rect x="560" y="0" width="37" height="10" class="seg-rem"/><rect x="600" y="0" width="37" height="10" class="seg-rem"/><rect x="640" y="0" width="37" height="10" class="seg-rem"/><rect x="680" y="0" width="37" height="10" class="seg-rem"/><rect x="720" y="0" width="37" height="10" class="seg-rem"/><rect x="760" y="0" width="32" height="10" class="seg-rem"/>
-    </g>
+  <!-- Row 4: Studio Authoring Crates (5 / 5 = 100.0%) -->
+  <g transform="translate(30, 246)">
+    <text x="0" y="14" class="row-title">Studio Authoring Crates <tspan class="row-sub">bpp-paint, bpp-matgraph, bpp-fonts, bpp-vse, bpp-audio</tspan></text>
+    <text x="800" y="14" text-anchor="end"><tspan class="stat-pct">100.0%</tspan><tspan class="stat-frac"> &#x00B7; 5 / 5</tspan></text>
+    <rect x="0" y="24" width="800" height="5" fill="#13151A" fill-opacity="0.8" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="0.75"/>
+    <rect x="0" y="24" width="800.0" height="5" fill="#DCE0E7" fill-opacity="0.9"/>
   </g>
 
-  <!-- Track 5: Hybrid Renderer (BLENDERPP_HYBRID P0-P5: 1/6 = 16.7%, 1 in progress: 3 done, 3 prog, 14 rem) -->
-  <g transform="translate(20, 292)">
-    <rect x="0" y="0" width="820" height="52" fill="#141414" stroke="#303030" stroke-width="1"/>
-    <text x="14" y="20" class="row-title">Hybrid Renderer (BLENDERPP_HYBRID P0-P5) <tspan class="row-sub">P0 baseline done; P2a diagnostic in tree; P1-P5 open</tspan></text>
-    <text x="806" y="20" text-anchor="end"><tspan class="stat-pct">16.7%</tspan><tspan class="stat-frac"> · 1 / 6</tspan></text>
-    <g transform="translate(14, 30)">
-      <rect x="0" y="0" width="37" height="10" class="seg-done"/><rect x="40" y="0" width="37" height="10" class="seg-done"/><rect x="80" y="0" width="37" height="10" class="seg-done"/><rect x="120" y="0" width="37" height="10" class="seg-prog"/><rect x="160" y="0" width="37" height="10" class="seg-prog"/><rect x="200" y="0" width="37" height="10" class="seg-prog"/><rect x="240" y="0" width="37" height="10" class="seg-rem"/><rect x="280" y="0" width="37" height="10" class="seg-rem"/><rect x="320" y="0" width="37" height="10" class="seg-rem"/><rect x="360" y="0" width="37" height="10" class="seg-rem"/><rect x="400" y="0" width="37" height="10" class="seg-rem"/><rect x="440" y="0" width="37" height="10" class="seg-rem"/><rect x="480" y="0" width="37" height="10" class="seg-rem"/><rect x="520" y="0" width="37" height="10" class="seg-rem"/><rect x="560" y="0" width="37" height="10" class="seg-rem"/><rect x="600" y="0" width="37" height="10" class="seg-rem"/><rect x="640" y="0" width="37" height="10" class="seg-rem"/><rect x="680" y="0" width="37" height="10" class="seg-rem"/><rect x="720" y="0" width="37" height="10" class="seg-rem"/><rect x="760" y="0" width="32" height="10" class="seg-rem"/>
-    </g>
+  <!-- Row 5: Manga Compositor & Inference (5 / 5 = 100.0%) -->
+  <g transform="translate(30, 294)">
+    <text x="0" y="14" class="row-title">Manga Compositor &amp; Inference <tspan class="row-sub">bpp-inference, Tone Levels, Ink Line Art, Screentone &amp; Ink, Panel Border</tspan></text>
+    <text x="800" y="14" text-anchor="end"><tspan class="stat-pct">100.0%</tspan><tspan class="stat-frac"> &#x00B7; 5 / 5</tspan></text>
+    <rect x="0" y="24" width="800" height="5" fill="#13151A" fill-opacity="0.8" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="0.75"/>
+    <rect x="0" y="24" width="800.0" height="5" fill="#DCE0E7" fill-opacity="0.9"/>
+  </g>
+
+  <!-- Row 6: Dori Bridge, Updater & Host (2 / 3 = 66.7%) -->
+  <g transform="translate(30, 342)">
+    <text x="0" y="14" class="row-title">D&#x14D;ri Bridge, Updater &amp; Host <tspan class="row-sub">bpp-bridge &amp; bpp-updater landed; bpp-egui-host queued</tspan></text>
+    <text x="800" y="14" text-anchor="end"><tspan class="stat-pct">66.7%</tspan><tspan class="stat-frac"> &#x00B7; 2 / 3</tspan></text>
+    <rect x="0" y="24" width="800" height="5" fill="#13151A" fill-opacity="0.8" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="0.75"/>
+    <rect x="0" y="24" width="533.3" height="5" fill="#DCE0E7" fill-opacity="0.9"/>
+  </g>
+
+  <!-- Row 7: Native Studio UI Wiring (4 / 11 = 36.4%) -->
+  <g transform="translate(30, 390)">
+    <text x="0" y="14" class="row-title">Native Studio UI Wiring <tspan class="row-sub">Updater, Deform, Audio, Manga wired; Paint/MatGraph/VSE/Fonts/Bridge N-panels queued</tspan></text>
+    <text x="800" y="14" text-anchor="end"><tspan class="stat-pct">36.4%</tspan><tspan class="stat-frac"> &#x00B7; 4 / 11</tspan></text>
+    <rect x="0" y="24" width="800" height="5" fill="#13151A" fill-opacity="0.8" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="0.75"/>
+    <rect x="0" y="24" width="290.9" height="5" fill="#DCE0E7" fill-opacity="0.9"/>
+  </g>
+
+  <!-- Row 8: Hybrid Renderer (BLENDERPP_HYBRID P0-P5: 2 / 7 = 28.6%, 1 active) -->
+  <g transform="translate(30, 438)">
+    <text x="0" y="14" class="row-title">Hybrid Renderer (BLENDERPP_HYBRID P0-P5) <tspan class="row-sub">P0 &amp; P2a landed, P1 active; P2-P5, shared DRW upscaling &amp; VK_KHR_ray_query open</tspan></text>
+    <text x="800" y="14" text-anchor="end"><tspan class="stat-pct">28.6%</tspan><tspan class="stat-frac"> &#x00B7; 2 / 7</tspan></text>
+    <rect x="0" y="24" width="800" height="5" fill="#13151A" fill-opacity="0.8" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="0.75"/>
+    <rect x="0" y="24" width="228.6" height="5" fill="#DCE0E7" fill-opacity="0.9"/>
+    <rect x="230.6" y="24" width="114.3" height="5" fill="#6C7483" fill-opacity="0.5"/>
   </g>
 </svg>

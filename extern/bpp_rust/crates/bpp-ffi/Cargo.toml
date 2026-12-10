@@ -18,6 +18,7 @@ bpp-bridge = { path = "../bpp-bridge" }
 bpp-deform = { path = "../bpp-deform" }
 bpp-fonts = { path = "../bpp-fonts" }
 bpp-matgraph = { path = "../bpp-matgraph" }
+bpp-inference = { path = "../bpp-inference" }
 bpp-paint = { path = "../bpp-paint" }
 bpp-upscale = { path = "../bpp-upscale" }
 bpp-vse = { path = "../bpp-vse" }

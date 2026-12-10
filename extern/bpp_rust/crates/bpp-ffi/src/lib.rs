@@ -38,6 +38,7 @@ pub mod deform;
 pub mod depsgraph;
 pub mod font;
 pub mod handle;
+pub mod inference;
 pub mod material;
 pub mod paint;
 pub mod sync;

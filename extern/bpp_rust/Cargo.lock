@@ -548,6 +548,7 @@ dependencies = [
  "bpp-bridge",
  "bpp-deform",
  "bpp-fonts",
+ "bpp-inference",
  "bpp-matgraph",
  "bpp-paint",
  "bpp-upscale",
@@ -568,6 +569,13 @@ dependencies = [
  "tempfile",
  "ttf-parser",
  "unicode-script",
+]
+
+[[package]]
+name = "bpp-inference"
+version = "0.1.0"
+dependencies = [
+ "sha2",
 ]
 
 [[package]]

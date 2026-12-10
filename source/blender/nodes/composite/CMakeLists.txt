@@ -15,6 +15,7 @@ set(INC
   ../../compositor/derived_resources
   ../../compositor/utilities
   ../../sequencer
+  ${CMAKE_SOURCE_DIR}/extern/bpp_rust/include
 
   # RNA_prototypes.hh
   ${CMAKE_BINARY_DIR}/source/blender/makesrna
@@ -79,6 +80,10 @@ set(SRC
   nodes/node_composite_lens_distortion.cc
   nodes/node_composite_levels.cc
   nodes/node_composite_luminance_key.cc
+  nodes/node_composite_manga_finish.cc
+  nodes/node_composite_manga_levels.cc
+  nodes/node_composite_manga_lineart.cc
+  nodes/node_composite_manga_panel.cc
   nodes/node_composite_map_uv.cc
   nodes/node_composite_mask.cc
   nodes/node_composite_mask_to_sdf.cc

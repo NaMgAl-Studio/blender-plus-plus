@@ -547,6 +547,11 @@ if(WITH_ALLOY_STUDIO)
     DESTINATION ${TARGETDIR_VER}/datafiles/models/deform
     COMPONENT AlloyDeform
   )
+  install(
+    DIRECTORY ${CMAKE_SOURCE_DIR}/release/datafiles/models/lineart
+    DESTINATION ${TARGETDIR_VER}/datafiles/models
+    COMPONENT AlloyDeform
+  )
 endif()
 
 # localization

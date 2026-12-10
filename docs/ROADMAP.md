@@ -21,12 +21,12 @@ track.
 
 ## Next-run priorities
 
-### Milestone 1: Reusable NN Runner (`bpp-nn`) & Native Compositor Manga Nodes
+### Milestone 1: Reusable Inference Runner (`bpp-inference`) & Native Compositor Manga Nodes
 
-- [ ] Implement `extern/bpp_rust/crates/bpp-nn` with a SHA-256 verified `.bin` weight loader, resolution-clamped preprocessor, and bounded content-hashed LRU frame cache.
-- [ ] Pair `bpp-nn` with zero-copy Blender Vulkan GLSL compute shaders under `source/blender/gpu/shaders/compositor/` and a CPU fallback (no external ROCm or ONNX Runtime `.so` GPU contexts; respect the `gfx1035` HIP-vs-Vulkan UUID mismatch documented in `IMPLEMENTATION_RESEARCH.md`).
-- [ ] Implement `CompositorNodeMangaFinish` and `CompositorNodeMangaPanel` adapted from `ashukae/ComfyUI-MangaScreen` (`workflows/Manga-Lite.json`), bundling a GPL-compatible line-art model under `release/datafiles/models/lineart/` and updating `THIRD_PARTY_NOTICES.md`.
-- [ ] Apply a scene-linear HDR highlight roll-off (`x / (1.0 + x)` soft-knee) before `MangaLevels` so Cycles and `BLENDERPP_HYBRID` renders preserve highlight gradients instead of clipping flat.
+- [x] Implement `extern/bpp_rust/crates/bpp-inference` with a SHA-256 verified `.bin` weight loader, resolution-clamped preprocessor, and bounded content-hashed LRU frame cache.
+- [x] Pair `bpp-inference` with zero-copy Blender Vulkan GLSL compute shaders under `source/blender/compositor/shaders/` (`compositor_manga_nn_conv.glsl`, `compositor_manga_levels.glsl`, `compositor_manga_finish.glsl`, `compositor_manga_panel.glsl`) and a CPU fallback (no external ROCm or ONNX Runtime `.so` GPU contexts; respect the `gfx1035` HIP-vs-Vulkan UUID mismatch documented in `IMPLEMENTATION_RESEARCH.md`).
+- [x] Implement **Tone Levels** (`CompositorNodeMangaLevels`), **Ink Line Art** (`CompositorNodeMangaLineArt`), **Screentone & Ink** (`CompositorNodeMangaFinish`), and **Panel Border** (`CompositorNodeMangaPanel`) under `Filter > Manga` (plus `node.add_manga_pipeline`), bundling MIT-licensed `Anime2Sketch` weights at `release/datafiles/models/lineart/ink_lineart.bin` and updating `THIRD_PARTY_NOTICES.md`.
+- [x] Apply a scene-linear HDR highlight roll-off (`x / (1.0 + x)` soft-knee) in **Tone Levels** (`HDR Highlight Roll-Off`) so Cycles and `BLENDERPP_HYBRID` renders preserve highlight gradients instead of clipping flat.
 
 ### Milestone 2: UI Wiring Pass for Backend-Complete Subsystems
 

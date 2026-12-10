@@ -98,6 +98,8 @@ typedef struct BppDeformSession BppDeformSession;
 
 typedef struct BppFsrProvider BppFsrProvider;
 
+typedef struct BppInferenceModel BppInferenceModel;
+
 typedef struct BppMaterialCooker BppMaterialCooker;
 
 typedef struct BppSyncClient BppSyncClient;
@@ -191,6 +193,18 @@ typedef struct BppMaterialImage {
   uint32_t height;
   bool non_color;
 } BppMaterialImage;
+
+typedef struct BppInferenceLayerInfo {
+  uint32_t kind;
+  uint32_t in_c;
+  uint32_t out_c;
+  uint32_t k;
+  uint32_t stride;
+  uint32_t pad;
+  uint32_t act;
+  uint32_t norm;
+  size_t weight_count;
+} BppInferenceLayerInfo;
 
 typedef struct BppPaintLayer {
   const float *image;
@@ -473,6 +487,82 @@ struct BppBytes bpp_ffi_material_cook(struct BppMaterialCooker *cooker,
                                       const struct BppMaterialImage *images,
                                       size_t image_count,
                                       uint8_t *error);
+
+/**
+ * Loads a `BPPNN01` tensor pack from disk and verifies its optional SHA-256 hex digest.
+ *
+ * # Safety
+ * - `path` and `expected_sha256_hex` must be valid byte slices when non-null.
+ * - `error`, if non-null, must point to at least 256 writable bytes.
+ */
+struct BppInferenceModel *bpp_inference_open_model(struct BppBytes path,
+                                                   struct BppBytes expected_sha256_hex,
+                                                   char *error);
+
+/**
+ * Closes a model handle previously returned by `bpp_inference_open_model`.
+ *
+ * # Safety
+ * - `model` must be null or a pointer returned by `bpp_inference_open_model` that has not been closed.
+ */
+void bpp_inference_close_model(struct BppInferenceModel *model);
+
+/**
+ * Returns the number of layers in `model`, or `0` if `model` is null.
+ *
+ * # Safety
+ * - `model` must be null or a valid pointer returned by `bpp_inference_open_model`.
+ */
+uint32_t bpp_inference_layer_count(const struct BppInferenceModel *model);
+
+/**
+ * Writes layer metadata for layer `index` into `out_info`.
+ *
+ * # Safety
+ * - `model` must be null or a valid pointer returned by `bpp_inference_open_model`.
+ * - `out_info` must be valid for writes when non-null.
+ */
+bool bpp_inference_layer_info(const struct BppInferenceModel *model,
+                              uint32_t index,
+                              struct BppInferenceLayerInfo *out_info);
+
+/**
+ * Dequantizes and copies layer `index` weights and biases into caller-provided buffers.
+ *
+ * # Safety
+ * - `model` must be null or a valid pointer returned by `bpp_inference_open_model`.
+ * - `out_weights` and `out_biases`, when non-null, must have capacity for `max_weights` and `max_biases` floats.
+ */
+size_t bpp_inference_layer_weights_f32(const struct BppInferenceModel *model,
+                                       uint32_t index,
+                                       float *out_weights,
+                                       size_t max_weights,
+                                       float *out_biases,
+                                       size_t max_biases);
+
+/**
+ * Runs cached line-art extraction (or deterministic DoG fallback when `model` is null).
+ *
+ * # Safety
+ * - `model` must be null or a valid pointer returned by `bpp_inference_open_model`.
+ * - `rgba` must point to `width * height * 4` floats and `out_lines` to `width * height` floats.
+ */
+bool bpp_inference_extract_lineart(const struct BppInferenceModel *model,
+                                   const float *rgba,
+                                   uint32_t width,
+                                   uint32_t height,
+                                   uint32_t target_resolution,
+                                   float *out_lines);
+
+/**
+ * Returns a null-terminated ASCII identifier for the active line-art inference backend.
+ */
+const char *bpp_inference_active_backend(const struct BppInferenceModel *model);
+
+/**
+ * Clears the bounded LRU inference frame cache.
+ */
+void bpp_inference_clear_cache(void);
 
 /**
  * Composite straight RGBA. A null image selects the fill color; a null mask is fully opaque.
