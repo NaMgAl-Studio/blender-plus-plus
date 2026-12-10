@@ -41,6 +41,7 @@
 #include <cassert>
 #include <cinttypes>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <mutex>
@@ -351,6 +352,9 @@ class GHOST_DeviceVK {
 struct GHOST_InstanceVK {
   VkInstance vk_instance = VK_NULL_HANDLE;
   VkPhysicalDevice vk_physical_device = VK_NULL_HANDLE;
+#ifdef WITH_ALLOY_FSR4
+  uint32_t api_version = VK_API_VERSION_1_1;
+#endif
 
   GHOST_ExtensionsVK extensions;
 
@@ -382,6 +386,16 @@ struct GHOST_InstanceVK {
 
   bool create_instance(uint32_t vulkan_api_version)
   {
+#ifdef WITH_ALLOY_FSR4
+    const char *fsr_path = std::getenv("ALLOY_FSR_PROVIDER");
+    uint32_t loader_version = VK_API_VERSION_1_0;
+    if (fsr_path && *fsr_path && vkEnumerateInstanceVersion(&loader_version) == VK_SUCCESS &&
+        loader_version >= VK_API_VERSION_1_3)
+    {
+      vulkan_api_version = std::max(vulkan_api_version, VK_API_VERSION_1_3);
+    }
+    api_version = vulkan_api_version;
+#endif
     VkApplicationInfo vk_application_info = {VK_STRUCTURE_TYPE_APPLICATION_INFO,
                                              nullptr,
                                              "Blender",
@@ -633,6 +647,53 @@ struct GHOST_InstanceVK {
     device_features.samplerAnisotropy = device.features.features.samplerAnisotropy;
     device_features.wideLines = device.features.features.wideLines;
 
+#ifdef WITH_ALLOY_FSR4
+    /* INT8 models use SPIR-V 1.6. Keep the default 1.1 path unchanged. */
+    VkPhysicalDeviceDescriptorBufferFeaturesEXT fsr_descriptor{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT};
+    VkPhysicalDeviceSynchronization2Features fsr_sync{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES, &fsr_descriptor};
+    VkPhysicalDeviceShaderFloat16Int8Features fsr_arithmetic{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES, &fsr_sync};
+    VkPhysicalDevice8BitStorageFeatures fsr_storage{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_8BIT_STORAGE_FEATURES, &fsr_arithmetic};
+    VkPhysicalDeviceShaderIntegerDotProductFeatures fsr_dot{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES, &fsr_storage};
+    VkPhysicalDeviceSubgroupSizeControlFeatures fsr_subgroup{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES, &fsr_dot};
+    VkPhysicalDeviceFeatures2 fsr_features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+                                           &fsr_subgroup};
+    const char *fsr_path = std::getenv("ALLOY_FSR_PROVIDER");
+    const bool probe_fsr = fsr_path && *fsr_path && api_version >= VK_API_VERSION_1_3 &&
+                           device.properties.properties.apiVersion >= VK_API_VERSION_1_3 &&
+                           device.extensions.is_supported(VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME);
+    if (probe_fsr) {
+      vkGetPhysicalDeviceFeatures2(vk_physical_device, &fsr_features);
+    }
+    const bool enable_fsr = probe_fsr && fsr_descriptor.descriptorBuffer &&
+                            fsr_sync.synchronization2 && fsr_arithmetic.shaderFloat16 &&
+                            fsr_arithmetic.shaderInt8 && fsr_storage.storageBuffer8BitAccess &&
+                            fsr_dot.shaderIntegerDotProduct && fsr_subgroup.subgroupSizeControl &&
+                            fsr_subgroup.computeFullSubgroups;
+    if (enable_fsr) {
+      device.extensions.enable(VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME);
+      fsr_descriptor.descriptorBufferCaptureReplay = VK_FALSE;
+      fsr_descriptor.descriptorBufferImageLayoutIgnored = VK_FALSE;
+      fsr_descriptor.descriptorBufferPushDescriptors = VK_FALSE;
+      device_features.shaderInt16 = fsr_features.features.shaderInt16;
+      device_features.shaderInt64 = fsr_features.features.shaderInt64;
+      device_features.shaderStorageImageExtendedFormats =
+          fsr_features.features.shaderStorageImageExtendedFormats;
+      device_features.shaderStorageImageReadWithoutFormat =
+          fsr_features.features.shaderStorageImageReadWithoutFormat;
+      device_features.shaderStorageImageWriteWithoutFormat =
+          fsr_features.features.shaderStorageImageWriteWithoutFormat;
+    }
+    else if (fsr_path && *fsr_path) {
+      CLOG_WARN(&LOG, "FSR 4.1.1 INT8 requires Vulkan 1.3 and optional compute features");
+    }
+#endif
+
     VkDeviceCreateInfo device_create_info = {};
     device_create_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     device_create_info.queueCreateInfoCount = uint32_t(queue_create_infos.size());
@@ -648,6 +709,19 @@ struct GHOST_InstanceVK {
     vulkan_11_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
     vulkan_11_features.shaderDrawParameters = VK_TRUE;
     feature_struct_ptr.push_back(&vulkan_11_features);
+#ifdef WITH_ALLOY_FSR4
+    if (enable_fsr) {
+      vulkan_11_features.storageBuffer16BitAccess = device.features_11.storageBuffer16BitAccess;
+      vulkan_11_features.uniformAndStorageBuffer16BitAccess =
+          device.features_11.uniformAndStorageBuffer16BitAccess;
+      feature_struct_ptr.push_back(&fsr_subgroup);
+      feature_struct_ptr.push_back(&fsr_dot);
+      feature_struct_ptr.push_back(&fsr_storage);
+      feature_struct_ptr.push_back(&fsr_arithmetic);
+      feature_struct_ptr.push_back(&fsr_sync);
+      feature_struct_ptr.push_back(&fsr_descriptor);
+    }
+#endif
 
     VkPhysicalDeviceTimelineSemaphoreFeatures timeline_semaphore_features = {};
     timeline_semaphore_features.sType =

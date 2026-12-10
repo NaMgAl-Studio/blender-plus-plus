@@ -4,10 +4,8 @@
 //! absolute path to [`RuntimeLibrary::load_fsr_provider`]. Neither the input nor the
 //! generated weights, shaders, or provider is shipped by Alloy.
 //!
-//! EEVEE Vulkan dispatch and the Cycles HIP temporal prefilter/OIDN path are design
-//! targets. See `docs/IMPLEMENTATION_RESEARCH.md` for their frame and lifetime contracts.
-
 use libloading::Library;
+use std::ffi::c_void;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -33,6 +31,7 @@ pub enum LoadError {
     NoCandidates,
     Unavailable(String),
     UnsupportedFsrPlatform,
+    MissingFsrExport(&'static str),
     InvalidFsrProviderPath {
         path: PathBuf,
         expected: &'static str,
@@ -49,12 +48,73 @@ impl fmt::Display for LoadError {
             Self::UnsupportedFsrPlatform => {
                 formatter.write_str("FSR provider setup supports x86-64 Linux and Windows only")
             }
+            Self::MissingFsrExport(name) => {
+                write!(formatter, "FSR Vulkan provider is missing {name}")
+            }
             Self::InvalidFsrProviderPath { path, expected } => write!(
                 formatter,
                 "expected an absolute path to the locally built {expected}, got {}",
                 path.display()
             ),
         }
+    }
+}
+
+const FSR_EXPORTS: [&str; 4] = [
+    "ffxCreateContext",
+    "ffxDestroyContext",
+    "ffxQuery",
+    "ffxDispatch",
+];
+
+fn fsr_exports<T>(mut resolve: impl FnMut(&str) -> Option<T>) -> Result<[T; 4], LoadError> {
+    let [create, destroy, query, dispatch] = FSR_EXPORTS;
+    let mut entry = |name| resolve(name).ok_or(LoadError::MissingFsrExport(name));
+    Ok([
+        entry(create)?,
+        entry(destroy)?,
+        entry(query)?,
+        entry(dispatch)?,
+    ])
+}
+
+/// Owns all the symbols used by the native Vulkan adapter as a single unit.
+pub struct FsrProvider {
+    library: RuntimeLibrary,
+    exports: [unsafe extern "C" fn(); 4],
+}
+
+impl fmt::Debug for FsrProvider {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_tuple("FsrProvider")
+            .field(&self.library.name())
+            .finish()
+    }
+}
+
+impl FsrProvider {
+    /// # Safety
+    /// `path` must designate a trusted provider built from the pinned source. Consumers
+    /// must use the matching FidelityFX headers and keep this owner alive.
+    pub unsafe fn open(path: &Path) -> Result<Self, LoadError> {
+        // SAFETY: The caller vouches for the native library and its dependencies.
+        let library = unsafe { RuntimeLibrary::load_fsr_provider(path)? };
+        let exports = fsr_exports(|name| {
+            // SAFETY: Only obtain the address here. The native caller knows each signature.
+            unsafe {
+                library
+                    .library()
+                    .get::<unsafe extern "C" fn()>(name.as_bytes())
+            }
+            .ok()
+            .map(|symbol| *symbol)
+        })?;
+        Ok(Self { library, exports })
+    }
+
+    pub fn entry(&self, index: usize) -> Option<*const c_void> {
+        self.exports.get(index).map(|entry| *entry as *const c_void)
     }
 }
 
@@ -156,5 +216,22 @@ mod tests {
                 Err(LoadError::InvalidFsrProviderPath { .. })
             ));
         }
+    }
+
+    #[test]
+    fn fsr_export_resolution_is_all_or_nothing() {
+        assert!(matches!(
+            fsr_exports(|name| (name != "ffxDispatch").then_some(1)),
+            Err(LoadError::MissingFsrExport("ffxDispatch"))
+        ));
+        let mut index = 0;
+        assert_eq!(
+            fsr_exports(|_| {
+                index += 1;
+                Some(index)
+            })
+            .unwrap(),
+            [1, 2, 3, 4]
+        );
     }
 }

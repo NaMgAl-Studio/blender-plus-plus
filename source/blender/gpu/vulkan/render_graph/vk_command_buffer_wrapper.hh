@@ -61,6 +61,7 @@ class VKCommandBufferInterface {
                         uint32_t group_count_y,
                         uint32_t group_count_z) = 0;
   virtual void dispatch_indirect(VkBuffer buffer, VkDeviceSize offset) = 0;
+  virtual void execute_secondary(VkCommandBuffer command_buffer) = 0;
   virtual void update_buffer(VkBuffer dst_buffer,
                              VkDeviceSize dst_offset,
                              VkDeviceSize data_size,
@@ -195,6 +196,7 @@ class VKCommandBufferWrapper : public VKCommandBufferInterface {
                              uint32_t stride) override;
   void dispatch(uint32_t group_count_x, uint32_t group_count_y, uint32_t group_count_z) override;
   void dispatch_indirect(VkBuffer buffer, VkDeviceSize offset) override;
+  void execute_secondary(VkCommandBuffer command_buffer) override;
   void update_buffer(VkBuffer dst_buffer,
                      VkDeviceSize dst_offset,
                      VkDeviceSize data_size,

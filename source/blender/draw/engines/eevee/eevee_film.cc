@@ -19,6 +19,9 @@
 #include "BKE_compositor.hh"
 #include "BKE_scene.hh"
 
+#include "DEG_depsgraph_query.hh"
+
+#include "GPU_context.hh"
 #include "GPU_framebuffer.hh"
 #include "GPU_texture.hh"
 
@@ -556,6 +559,153 @@ void Film::init(const int2 &extent, const rcti *output_rect)
       cryptomatte_tx_.clear(float4(0.0f));
     }
   }
+  init_fsr();
+}
+
+void Film::init_fsr()
+{
+  const bool was_ready = fsr_ready_;
+  fsr_ready_ = false;
+  constexpr auto output_format = gpu::TextureFormat::SFLOAT_16_16_16_16;
+  if (gpu::FsrViewport::requested() && GPU_backend_get_type() == GPU_BACKEND_VULKAN &&
+      inst_.is_viewport() && !inst_.is_hybrid_query && !inst_.is_image_render &&
+      !inst_.is_viewport_compositor_enabled && inst_.draw_ctx && inst_.v3d &&
+      !inst_.draw_ctx->is_viewport_xr() && !inst_.overlays_enabled() &&
+      !inst_.gpencil_engine_enabled() && inst_.v3d->shading.type == OB_RENDER &&
+      ui_render_pass_ == EEVEE_RENDER_PASS_COMBINED && is_valid_render_extent_ &&
+      data_.scaling_factor == 2 && data_.extent == display_extent && data_.offset == int2(0) &&
+      data_.overscan == 0 && inst_.scene->r.alphamode != R_ALPHAPREMUL &&
+      !(inst_.scene->r.scemode & R_MULTIVIEW) && !(inst_.scene->r.mode & R_MBLUR))
+  {
+    DefaultTextureList *textures = inst_.draw_ctx->viewport_texture_list_get();
+    if (textures && textures->color && GPU_texture_format(textures->color) == output_format &&
+        GPU_texture_width(textures->color) == data_.extent.x &&
+        GPU_texture_height(textures->color) == data_.extent.y)
+    {
+      if (inst_.shaders.static_shaders_wait_ready(FILM_FSR_SHADERS) & FILM_FSR_SHADERS) {
+        fsr_ready_ = fsr_.prepare(data_.render_extent, data_.extent);
+      }
+      else {
+        inst_.info_append_i18n("Could not compile FSR viewport shaders; using native EEVEE");
+      }
+    }
+  }
+  if (fsr_ready_) {
+    const eGPUTextureUsage usage = GPU_TEXTURE_USAGE_SHADER_READ | GPU_TEXTURE_USAGE_SHADER_WRITE;
+    bool resized = fsr_depth_tx_.ensure_2d(
+        gpu::TextureFormat::SFLOAT_32, data_.render_extent, usage);
+    resized |= fsr_motion_tx_.ensure_2d(
+        gpu::TextureFormat::SFLOAT_16_16, data_.render_extent, usage);
+    resized |= fsr_reactive_tx_.ensure_2d(gpu::TextureFormat::UNORM_8, data_.render_extent, usage);
+    resized |= fsr_output_tx_.ensure_2d(output_format, data_.extent, usage);
+    if (!fsr_depth_tx_.is_valid() || !fsr_motion_tx_.is_valid() || !fsr_reactive_tx_.is_valid() ||
+        !fsr_output_tx_.is_valid())
+    {
+      fsr_ready_ = false;
+      inst_.info_append_i18n("Could not allocate FSR viewport textures; using native EEVEE");
+    }
+    const uint64_t eval_count = DEG_get_update_count(inst_.depsgraph);
+    if (resized || fsr_eval_count_ != eval_count) {
+      fsr_eval_count_ = eval_count;
+      fsr_presented_ = false;
+    }
+  }
+  if (!fsr_ready_) {
+    if (was_ready) {
+      fsr_.release();
+    }
+    fsr_presented_ = false;
+  }
+  if (was_ready != fsr_ready_) {
+    inst_.sampling.reset();
+  }
+  if (!fsr_presented_) {
+    fsr_sample_ = 0;
+  }
+}
+
+void Film::sync_fsr()
+{
+  if (!fsr_ready_) {
+    return;
+  }
+  RenderBuffers &buffers = inst_.render_buffers;
+  VelocityModule &velocity = inst_.velocity;
+  fsr_prepare_ps_.init();
+  fsr_prepare_ps_.shader_set(inst_.shaders.static_shader_get(FILM_FSR_PREPARE));
+  fsr_prepare_ps_.bind_ubo("camera_prev", &(*velocity.camera_steps[STEP_PREVIOUS]));
+  fsr_prepare_ps_.bind_ubo("camera_curr", &(*velocity.camera_steps[STEP_CURRENT]));
+  fsr_prepare_ps_.bind_ubo("camera_next", &(*velocity.camera_steps[STEP_PREVIOUS]));
+  fsr_prepare_ps_.bind_texture("depth_tx", &buffers.depth_tx);
+  fsr_prepare_ps_.bind_texture("vector_tx", &buffers.vector_tx);
+  fsr_prepare_ps_.bind_texture("color_tx", &combined_final_tx_);
+  fsr_prepare_ps_.bind_image("out_depth_img", &fsr_depth_tx_);
+  fsr_prepare_ps_.bind_image("out_motion_img", &fsr_motion_tx_);
+  fsr_prepare_ps_.bind_image("out_reactive_img", &fsr_reactive_tx_);
+  fsr_prepare_ps_.barrier(GPU_BARRIER_TEXTURE_FETCH | GPU_BARRIER_SHADER_IMAGE_ACCESS);
+  fsr_prepare_ps_.dispatch(int3(math::divide_ceil(data_.render_extent, int2(FILM_GROUP_SIZE)), 1));
+
+  fsr_display_ps_.init();
+  fsr_display_ps_.state_set(DRW_STATE_WRITE_COLOR | DRW_STATE_WRITE_DEPTH |
+                            DRW_STATE_DEPTH_ALWAYS);
+  fsr_display_ps_.shader_set(inst_.shaders.static_shader_get(FILM_FSR_DISPLAY));
+  fsr_display_ps_.bind_texture("output_tx", &fsr_output_tx_);
+  fsr_display_ps_.bind_texture("input_depth_tx", &fsr_depth_tx_);
+  fsr_display_ps_.draw_procedural(GPU_PRIM_TRIS, 1, 3);
+}
+
+void Film::begin_sample()
+{
+  fsr_jitter_.reset();
+  if (fsr_ready_ && !inst_.camera.is_panoramic() && !inst_.depth_of_field.postfx_enabled() &&
+      !inst_.motion_blur.postfx_enabled() && inst_.camera.data_get().type == CAMERA_PERSP)
+  {
+    fsr_jitter_ = fsr_.jitter(fsr_sample_);
+  }
+}
+
+bool Film::upscale_fsr(View &view, gpu::Texture *color)
+{
+  if (!fsr_jitter_) {
+    return false;
+  }
+  const CameraData &camera = inst_.camera.data_get();
+  const float fov = 2.0f * std::atan(1.0f / std::abs(camera.winmat[1][1]));
+  const auto now = std::chrono::steady_clock::now();
+  const float elapsed_ms =
+      fsr_presented_ ? std::chrono::duration<float, std::milli>(now - fsr_last_dispatch_).count() :
+                       16.667f;
+  const float meters = inst_.scene->unit.scale_length;
+  combined_final_tx_ = color;
+  inst_.manager->submit(fsr_prepare_ps_, view);
+  if (!fsr_.dispatch({color,
+                      fsr_depth_tx_,
+                      fsr_motion_tx_,
+                      fsr_reactive_tx_,
+                      fsr_output_tx_,
+                      *fsr_jitter_,
+                      std::abs(camera.clip_near),
+                      std::abs(camera.clip_far),
+                      fov,
+                      std::isfinite(meters) && meters > 0.0f ? meters : 1.0f,
+                      math::clamp(elapsed_ms, 0.1f, 1000.0f),
+                      !fsr_presented_ || elapsed_ms > 1000.0f}))
+  {
+    return false;
+  }
+  fsr_presented_ = true;
+  fsr_last_dispatch_ = now;
+  fsr_sample_ = (fsr_sample_ + 1) % 65536;
+  display_fsr();
+  return true;
+}
+
+void Film::display_fsr()
+{
+  DefaultFramebufferList *framebuffers = inst_.draw_ctx->viewport_framebuffer_list_get();
+  GPU_framebuffer_bind(framebuffers->default_fb);
+  GPU_framebuffer_viewport_set(framebuffers->default_fb, 0, 0, UNPACK2(data_.extent));
+  DRW_manager_get()->submit(fsr_display_ps_, View::default_get());
 }
 
 void Film::sync()
@@ -615,6 +765,7 @@ void Film::sync()
     cryptomatte_post_ps_.barrier(GPU_BARRIER_SHADER_IMAGE_ACCESS);
     cryptomatte_post_ps_.dispatch(int3(UNPACK2(dispatch_size), 1));
   }
+  sync_fsr();
 }
 
 void Film::init_pass(PassSimple &pass, gpu::Shader *sh)
@@ -686,6 +837,9 @@ void Film::end_sync()
 
 float2 Film::pixel_jitter_get() const
 {
+  if (fsr_jitter_) {
+    return *fsr_jitter_;
+  }
   float2 jitter = inst_.sampling.rng_2d_get(SAMPLING_FILTER_U);
 
   if (!use_box_filter && data_.filter_radius < M_SQRT1_2 && !inst_.camera.is_panoramic() &&
@@ -868,6 +1022,16 @@ void Film::update_sample_table()
 
 void Film::accumulate(View &view, gpu::Texture *combined_final_tx)
 {
+  if (upscale_fsr(view, combined_final_tx)) {
+    data_.use_history = false;
+    return;
+  }
+  if (fsr_presented_) {
+    fsr_presented_ = false;
+    fsr_sample_ = 0;
+    data_.use_history = false;
+    inst_.uniform_data.push_update();
+  }
   /* An adapter-owned query Film has no viewport default framebuffer.
    * It uses the original compute accumulation, never the display pipeline. */
   if (inst_.is_viewport() && !inst_.is_hybrid_query) {
@@ -900,6 +1064,10 @@ void Film::display()
 {
   BLI_assert(inst_.is_viewport());
 
+  if (fsr_presented_) {
+    display_fsr();
+    return;
+  }
   /* Acquire dummy render buffers for correct binding. They will not be used. */
   inst_.render_buffers.acquire(int2(1));
 

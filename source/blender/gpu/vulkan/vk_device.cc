@@ -97,6 +97,9 @@ void VKDevice::deinit()
   }
 
   deinit_submission_pool();
+  for (render_graph::VKRenderGraph *graph : render_graphs_) {
+    graph->clear_external_work();
+  }
 
   dummy_buffer.free();
   samplers_.free();

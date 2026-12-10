@@ -4,6 +4,8 @@
 
 #include "testing/testing.h"
 
+#include <algorithm>
+
 #include "vk_render_graph_test_types.hh"
 
 namespace blender::gpu::render_graph {
@@ -37,6 +39,58 @@ TEST_F(VKRenderGraphTestCompute, dispatch_read_back)
       "p_descriptor_sets=0x4)",
       log[1]);
   EXPECT_EQ("dispatch(group_count_x=1, group_count_y=1, group_count_z=1)", log[2]);
+}
+
+TEST_F(VKRenderGraphTestCompute, external_dispatch_transitions_images_and_invalidates_bindings)
+{
+  VkHandle<VkImage> input(1u);
+  VkHandle<VkImage> output(2u);
+  VkHandle<VkCommandBuffer> secondary(3u);
+  resources.add_image(input, false);
+  resources.add_image(output, false);
+
+  const auto dispatch = [&](VkImage image, VkAccessFlags access) {
+    VKResourceAccessInfo info;
+    info.images.append({image, access, VK_IMAGE_ASPECT_COLOR_BIT, {}});
+    VKDispatchNode::CreateInfo node(info);
+    node.dispatch_node.pipeline_data.vk_pipeline = VkHandle<VkPipeline>(4u);
+    node.dispatch_node.pipeline_data.vk_pipeline_layout = VkHandle<VkPipelineLayout>(5u);
+    node.dispatch_node.pipeline_data.vk_descriptor_set = VkHandle<VkDescriptorSet>(6u);
+    node.dispatch_node.group_count_x = node.dispatch_node.group_count_y =
+        node.dispatch_node.group_count_z = 1;
+    render_graph->add_node(node);
+  };
+  dispatch(input, VK_ACCESS_SHADER_WRITE_BIT);
+
+  VKResourceAccessInfo access;
+  access.images.append({input, VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_ASPECT_COLOR_BIT, {}, true});
+  access.images.append({output, VK_ACCESS_SHADER_WRITE_BIT, VK_IMAGE_ASPECT_COLOR_BIT, {}});
+  auto owner = std::make_shared<int>(0);
+  std::weak_ptr<int> lifetime = owner;
+  auto timeline = std::make_shared<std::atomic<uint64_t>>(0);
+  render_graph->add_node({secondary, access, std::move(owner), timeline});
+  EXPECT_FALSE(lifetime.expired());
+  EXPECT_EQ(timeline->load(), UINT64_MAX);
+
+  dispatch(output, VK_ACCESS_SHADER_READ_BIT);
+  submit(render_graph, command_buffer);
+
+  const auto executed = std::find_if(log.begin(), log.end(), [](const std::string &command) {
+    return command.starts_with("execute_secondary(");
+  });
+  ASSERT_NE(executed, log.end());
+  EXPECT_TRUE(std::any_of(log.begin(), executed, [](const std::string &command) {
+    return command.find("new_layout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, image=0x1") !=
+           std::string::npos;
+  }));
+  EXPECT_TRUE(std::any_of(log.begin(), executed, [](const std::string &command) {
+    return command.find("new_layout=VK_IMAGE_LAYOUT_GENERAL, image=0x2") != std::string::npos;
+  }));
+  EXPECT_TRUE(std::any_of(executed + 1, log.end(), [](const std::string &command) {
+    return command.starts_with("bind_pipeline(pipeline_bind_point=VK_PIPELINE_BIND_POINT_COMPUTE");
+  }));
+  EXPECT_TRUE(lifetime.expired());
+  EXPECT_EQ(timeline->load(), 0);
 }
 
 /**

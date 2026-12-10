@@ -10,9 +10,15 @@
 #  include "device/oneapi/device_impl.h"
 #  include "device/queue.h"
 
+#  include "integrator/temporal_oidn.h"
+#  include "kernel/film/temporal_oidn.h"
 #  include "session/buffers.h"
 
 #  include "util/log.h"
+
+#  if defined(OIDN_DEVICE_HIP) && defined(WITH_HIP) && defined(__linux__)
+#    include "device/hip/device_impl.h"
+#  endif
 
 #  if OIDN_VERSION_MAJOR < 2
 #    define oidnSetFilterBool oidnSetFilter1b
@@ -154,11 +160,65 @@ bool OIDNDenoiserGPU::is_device_supported(const DeviceInfo &device)
 #  endif
 }
 
+class OIDNDenoiserGPU::TemporalBuffers {
+ public:
+#  if defined(OIDN_DEVICE_HIP) && defined(WITH_HIP) && defined(__linux__)
+  explicit TemporalBuffers(HIPDevice &device) : device_(device) {}
+
+  ~TemporalBuffers()
+  {
+    release();
+  }
+
+  bool ensure(const int width, const int height)
+  {
+    if (width_ == width && height_ == height) {
+      return buffers_[0] && buffers_[1];
+    }
+    release();
+    width_ = width;
+    height_ = height;
+    history = {};
+    const size_t bytes = size_t(width) * height * TEMPORAL_OIDN_STRIDE * sizeof(float);
+    if (!device_.alloc_device(buffers_[0], bytes) || !device_.alloc_device(buffers_[1], bytes)) {
+      release();
+      LOG_WARNING << "Cannot allocate Temporal-OIDN history; using native OIDN.";
+      return false;
+    }
+    return true;
+  }
+
+  device_ptr pointer(const int index) const
+  {
+    return (index >= 0) ? reinterpret_cast<device_ptr>(buffers_[index]) : 0;
+  }
+
+  TemporalOIDNHistory history;
+
+ private:
+  void release()
+  {
+    for (void *&buffer : buffers_) {
+      if (buffer) {
+        device_.free_device(buffer);
+        buffer = nullptr;
+      }
+    }
+  }
+
+  HIPDevice &device_;
+  void *buffers_[2] = {};
+  int width_ = 0, height_ = 0;
+#  endif
+};
+
 OIDNDenoiserGPU::OIDNDenoiserGPU(Device *denoiser_device, const DenoiseParams &params)
     : DenoiserGPU(denoiser_device, params), base_(this)
 {
   DCHECK_EQ(params.type, DENOISER_OPENIMAGEDENOISE);
 }
+
+OIDNDenoiserGPU::~OIDNDenoiserGPU() = default;
 
 bool OIDNDenoiserGPU::commit_and_execute_filter(OIDNFilter filter, ExecMode mode)
 {
@@ -269,18 +329,88 @@ bool OIDNDenoiserGPU::denoise_configure_if_needed(DenoiseContext &context)
 
 bool OIDNDenoiserGPU::denoise_run(const DenoiseContext &context, const DenoisePass &pass)
 {
-  /* Color pass. */
-  const int64_t pass_stride_in_bytes = context.buffer_params.pass_stride * sizeof(float);
+  const BufferParams &buffer = context.buffer_params;
+  const int64_t pass_stride_in_bytes = buffer.pass_stride * sizeof(float);
+  const device_ptr render = context.render_buffers->buffer.device_pointer;
+  device_ptr color = render;
+  size_t color_offset = pass.denoised_offset * sizeof(float);
+  size_t color_stride = pass_stride_in_bytes;
+  size_t color_row_stride = color_stride * buffer.stride;
+
+#  if defined(OIDN_DEVICE_HIP) && defined(WITH_HIP) && defined(__linux__)
+  const bool hip_temporal = params_.temporal_prefilter &&
+                            denoiser_device_->info.type == DEVICE_HIP;
+  if (hip_temporal && pass.type == PASS_COMBINED) {
+    HIPDeviceQueue &hip_queue = *static_cast<HIPDeviceQueue *>(denoiser_queue_.get());
+    const int depth = buffer.get_pass_offset(PASS_DEPTH);
+    const int motion = buffer.get_pass_offset(PASS_MOTION);
+    const int weight = buffer.get_pass_offset(PASS_MOTION_WEIGHT);
+    const int normal = context.pass_denoising_normal;
+    const bool eligible = hip_queue.temporal_oidn_available() &&
+                          context.render_buffers->buffer.device == denoiser_device_ &&
+                          params_.upscale_factor == 1.0f && temporal_oidn_supports_buffer(buffer) &&
+                          depth != PASS_UNUSED && motion != PASS_UNUSED && weight != PASS_UNUSED &&
+                          normal != PASS_UNUSED && context.num_samples > 0;
+    if (eligible) {
+      if (!temporal_buffers_) {
+        temporal_buffers_ = make_unique<TemporalBuffers>(
+            *static_cast<HIPDevice *>(denoiser_device_));
+      }
+      if (temporal_buffers_->ensure(buffer.width, buffer.height)) {
+        TemporalOIDNHistory &history = temporal_buffers_->history;
+        history.begin(params_.temporal_history_epoch,
+                      params_.temporal_view_epoch,
+                      params_.temporal_motion_epoch);
+        const device_ptr previous = temporal_buffers_->pointer(history.previous());
+        const device_ptr current = temporal_buffers_->pointer(history.current());
+        const DeviceKernelArguments args(&render,
+                                         &previous,
+                                         &current,
+                                         &buffer.width,
+                                         &buffer.height,
+                                         &buffer.stride,
+                                         &buffer.pass_stride,
+                                         &pass.denoised_offset,
+                                         &pass.noisy_offset,
+                                         &depth,
+                                         &normal,
+                                         &motion,
+                                         &weight,
+                                         &context.pass_sample_count,
+                                         &context.num_samples);
+        if (hip_queue.enqueue_temporal_oidn(buffer.width * buffer.height, args)) {
+          color = current;
+          color_offset = 0;
+          color_stride = TEMPORAL_OIDN_STRIDE * sizeof(float);
+          color_row_stride = color_stride * buffer.width;
+        }
+        else {
+          history = {};
+        }
+      }
+    }
+    else if (temporal_buffers_) {
+      temporal_buffers_->history = {};
+    }
+  }
+  if (hip_temporal && !denoiser_queue_->synchronize()) {
+    /* Native HIP OIDN uses a different stream from the nonblocking Cycles queue. */
+    return false;
+  }
+  if (!hip_temporal && temporal_buffers_) {
+    temporal_buffers_->history = {};
+  }
+#  endif
 
   set_filter_pass(base_.oidn_filter_,
                   "color",
-                  context.render_buffers->buffer.device_pointer,
+                  color,
                   OIDN_FORMAT_FLOAT3,
-                  context.buffer_params.width,
-                  context.buffer_params.height,
-                  pass.denoised_offset * sizeof(float),
-                  pass_stride_in_bytes,
-                  pass_stride_in_bytes * context.buffer_params.stride);
+                  buffer.width,
+                  buffer.height,
+                  color_offset,
+                  color_stride,
+                  color_row_stride);
 
   set_filter_pass(base_.oidn_filter_,
                   "output",
@@ -374,7 +504,13 @@ bool OIDNDenoiserGPU::denoise_run(const DenoiseContext &context, const DenoisePa
   }
 
   oidnSetFilterInt(base_.oidn_filter_, "cleanAux", params_.prefilter != DENOISER_PREFILTER_FAST);
-  return commit_and_execute_filter(base_.oidn_filter_);
+  const bool ok = commit_and_execute_filter(base_.oidn_filter_);
+#  if defined(OIDN_DEVICE_HIP) && defined(WITH_HIP) && defined(__linux__)
+  if (ok && color != render && !is_cancelled()) {
+    temporal_buffers_->history.publish();
+  }
+#  endif
+  return ok;
 }
 
 void OIDNDenoiserGPU::set_filter_pass(OIDNFilter filter,

@@ -8,6 +8,9 @@
 
 #pragma once
 
+#include <atomic>
+#include <memory>
+
 #include "render_graph/vk_render_graph_links.hh"
 #include "render_graph/vk_resource_access_info.hh"
 #include "vk_node_info.hh"
@@ -76,6 +79,43 @@ class VKDispatchNode : public VKNodeInfo<VKNodeType::DISPATCH,
                                     VK_PIPELINE_BIND_POINT_COMPUTE,
                                     VK_SHADER_STAGE_COMPUTE_BIT);
     command_buffer.dispatch(data.group_count_x, data.group_count_y, data.group_count_z);
+  }
+};
+
+struct VKDispatchExternalCreateInfo {
+  VkCommandBuffer command;
+  const VKResourceAccessInfo &resources;
+  std::shared_ptr<void> owner;
+  std::shared_ptr<std::atomic<uint64_t>> timeline;
+};
+
+class VKDispatchExternalNode : public VKNodeInfo<VKNodeType::DISPATCH_EXTERNAL,
+                                                 VKDispatchExternalCreateInfo,
+                                                 VkCommandBuffer,
+                                                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                                 VKResourceType::IMAGE | VKResourceType::BUFFER> {
+ public:
+  template<typename Node, typename Storage>
+  static void set_node_data(Node &node, Storage & /*storage*/, const CreateInfo &create_info)
+  {
+    node.dispatch_external = create_info.command;
+  }
+
+  void build_links(VKResourceStateTracker &resources,
+                   VKRenderGraphLinks &links,
+                   const CreateInfo &create_info) override
+  {
+    create_info.resources.build_links(resources, links);
+  }
+
+  void build_commands(VKCommandBufferInterface &command_buffer,
+                      Data &data,
+                      Span<uint8_t> /*storage_push_constants*/,
+                      VKBoundPipelines &r_bound_pipelines) override
+  {
+    command_buffer.execute_secondary(data);
+    /* Secondary command buffers invalidate the primary's bindings and dynamic state. */
+    r_bound_pipelines = {};
   }
 };
 }  // namespace blender::gpu::render_graph

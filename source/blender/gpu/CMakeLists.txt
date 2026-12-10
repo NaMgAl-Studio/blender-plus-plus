@@ -75,6 +75,7 @@ set(SRC
   intern/gpu_context.cc
   intern/gpu_debug.cc
   intern/gpu_framebuffer.cc
+  intern/gpu_fsr.cc
   intern/gpu_immediate.cc
   intern/gpu_immediate_util.cc
   intern/gpu_index_buffer.cc
@@ -138,6 +139,7 @@ set(SRC
   GPU_debug.hh
   GPU_format.hh
   GPU_framebuffer.hh
+  GPU_fsr.hh
   GPU_immediate.hh
   GPU_immediate_util.hh
   GPU_index_buffer.hh
@@ -472,6 +474,15 @@ if(WITH_VULKAN_BACKEND)
   )
 
   add_definitions(-DWITH_VULKAN_BACKEND)
+
+  if(ALLOY_FSR_API_DIR)
+    list(APPEND LIB PRIVATE "$<LINK_ONLY:bpp_studio_ffi>")
+    set_source_files_properties(intern/gpu_fsr.cc PROPERTIES
+      COMPILE_DEFINITIONS WITH_ALLOY_FSR4
+      INCLUDE_DIRECTORIES
+        "${ALLOY_FSR_API_DIR}/api/include;${ALLOY_FSR_API_DIR}/upscalers/include;${CMAKE_SOURCE_DIR}/extern/bpp_rust/include"
+    )
+  endif()
 endif()
 
 set(GLSL_SRC

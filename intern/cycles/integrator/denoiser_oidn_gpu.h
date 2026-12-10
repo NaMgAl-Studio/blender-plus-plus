@@ -18,6 +18,7 @@ class OIDNDenoiserGPU : public DenoiserGPU {
   class State;
 
   OIDNDenoiserGPU(Device *denoiser_device, const DenoiseParams &params);
+  ~OIDNDenoiserGPU() override;
 
   static bool is_device_supported(const DeviceInfo &device);
 
@@ -50,6 +51,8 @@ class OIDNDenoiserGPU : public DenoiserGPU {
                        const size_t pixel_stride_in_bytes,
                        size_t row_stride_in_bytes);
 
+  class TemporalBuffers;
+  unique_ptr<TemporalBuffers> temporal_buffers_;
   OIDNDenoiserBase base_;
 
   /* Filter memory usage limit if we ran out of memory with OIDN's default limit. */

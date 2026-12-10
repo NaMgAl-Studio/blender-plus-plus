@@ -142,6 +142,10 @@ ShaderGroups ShaderModule::static_shaders_load(const ShaderGroups request_bits,
     request(FILM_SHADERS, AS_SPAN(shader_list));
   }
   {
+    const eShaderType shader_list[] = {FILM_FSR_PREPARE, FILM_FSR_DISPLAY};
+    request(FILM_FSR_SHADERS, AS_SPAN(shader_list));
+  }
+  {
     const eShaderType shader_list[] = {DEFERRED_CAPTURE_EVAL};
     request(DEFERRED_CAPTURE_SHADERS, AS_SPAN(shader_list));
   }
@@ -348,6 +352,10 @@ const char *ShaderModule::static_shader_create_info_name_get(eShaderType shader_
       return "eevee_film_cryptomatte_post";
     case FILM_FRAG:
       return "eevee_film_frag";
+    case FILM_FSR_PREPARE:
+      return "eevee_film_fsr_prepare";
+    case FILM_FSR_DISPLAY:
+      return "eevee_film_fsr_display";
     case FILM_PASS_CONVERT_COMBINED:
       return "eevee_film_pass_convert_combined";
     case FILM_PASS_CONVERT_DEPTH:

@@ -47,7 +47,9 @@ class AlloyMaterialTest(unittest.TestCase):
         material_name = self.material.name
         bpy.ops.ed.undo_push(message="Before Alloy material import")
         self.assertEqual(
-            bpy.ops.node.alloy_import_material(filepath=self.graph(), resolution=(4, 2), udims="1001,1002"),
+            bpy.ops.node.alloy_import_material(
+                'EXEC_DEFAULT', True, filepath=self.graph(), resolution=(4, 2), udims="1001,1002",
+            ),
             {'FINISHED'},
         )
         self.assertEqual(self.shader.inputs["Base Color"].links[0].from_node, rgb)

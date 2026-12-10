@@ -206,6 +206,7 @@ class Scene : public NodeOwner {
 
   enum MotionType { MOTION_NONE = 0, MOTION_PASS, MOTION_BLUR, MOTION_PASS_INTERACTIVE };
   MotionType need_motion() const;
+  uint64_t interactive_motion_epoch = 0;
   float motion_shutter_time();
 
   bool need_update();

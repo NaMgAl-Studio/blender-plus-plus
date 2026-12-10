@@ -34,6 +34,11 @@ class HIPDeviceQueue : public DeviceQueue {
 
   bool synchronize() override;
 
+#  ifdef __linux__
+  bool temporal_oidn_available() const;
+  bool enqueue_temporal_oidn(int work_size, const DeviceKernelArguments &args);
+#  endif
+
   void zero_to_device(device_memory &mem) override;
   void copy_to_device(device_memory &mem) override;
   void copy_from_device(device_memory &mem) override;
@@ -49,6 +54,10 @@ class HIPDeviceQueue : public DeviceQueue {
  protected:
   HIPDevice *hip_device_;
   hipStream_t hip_stream_;
+
+#  ifdef __linux__
+  bool temporal_oidn_disabled_ = false;
+#  endif
 
   void assert_success(hipError_t result, const char *operation);
 };

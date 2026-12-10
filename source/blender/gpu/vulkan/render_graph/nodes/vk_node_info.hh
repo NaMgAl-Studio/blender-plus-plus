@@ -32,6 +32,7 @@ enum class VKNodeType {
   COPY_IMAGE_TO_BUFFER,
   COPY_BUFFER_TO_IMAGE,
   DISPATCH,
+  DISPATCH_EXTERNAL,
   DISPATCH_INDIRECT,
   DRAW,
   DRAW_INDEXED,
@@ -93,6 +94,9 @@ BLI_INLINE std::ostream &operator<<(std::ostream &os, const VKNodeType node_type
       break;
     case VKNodeType::DISPATCH:
       os << "DISPATCH";
+      break;
+    case VKNodeType::DISPATCH_EXTERNAL:
+      os << "DISPATCH_EXTERNAL";
       break;
     case VKNodeType::DISPATCH_INDIRECT:
       os << "DISPATCH_INDIRECT";

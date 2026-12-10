@@ -28,6 +28,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <string>
 
 #include "BLI_math_vector.hh"
@@ -35,6 +36,7 @@
 
 #include "DNA_scene_types.h"
 #include "DRW_render.hh"
+#include "GPU_fsr.hh"
 
 #include "draw_pass.hh"
 
@@ -70,6 +72,17 @@ class Film {
 
  private:
   Instance &inst_;
+
+  gpu::FsrViewport fsr_;
+  Texture fsr_depth_tx_, fsr_motion_tx_, fsr_reactive_tx_, fsr_output_tx_;
+  PassSimple fsr_prepare_ps_ = {"Film.FSR.Prepare"};
+  PassSimple fsr_display_ps_ = {"Film.FSR.Display"};
+  std::optional<float2> fsr_jitter_;
+  std::chrono::steady_clock::time_point fsr_last_dispatch_;
+  uint64_t fsr_eval_count_ = 0;
+  int fsr_sample_ = 0;
+  bool fsr_ready_ = false;
+  bool fsr_presented_ = false;
 
   /** Incoming combined buffer with post FX applied (motion blur + depth of field). */
   gpu::Texture *combined_final_tx_ = nullptr;
@@ -112,6 +125,11 @@ class Film {
   bool use_reprojection_ = false;
   bool is_valid_render_extent_ = true;
 
+  void init_fsr();
+  void sync_fsr();
+  bool upscale_fsr(View &view, gpu::Texture *color);
+  void display_fsr();
+
  public:
   Film(Instance &inst, FilmData &data) : inst_(inst), data_(data) {};
   ~Film() {};
@@ -120,6 +138,7 @@ class Film {
 
   void sync();
   void end_sync();
+  void begin_sample();
 
   const FilmData &get_data()
   {

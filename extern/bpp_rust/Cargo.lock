@@ -528,6 +528,7 @@ dependencies = [
  "bpp-fonts",
  "bpp-matgraph",
  "bpp-paint",
+ "bpp-upscale",
  "bpp-vse",
  "cxx",
  "cxx-build",

@@ -18,6 +18,7 @@ set(SRC_KERNEL_DEVICE_HIP_HEADERS
   compat.h
   config.h
   globals.h
+  temporal_oidn.h
 )
 
 set(LIB

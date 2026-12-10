@@ -79,6 +79,9 @@ TimelineValue VKDevice::render_graph_submit(render_graph::VKRenderGraph *render_
   {
     std::scoped_lock lock(orphaned_data.mutex_get());
     timeline = submit_task->timeline = submit_to_device ? ++timeline_value_ : timeline_value_ + 1;
+    for (const auto &work : render_graph->external_work()) {
+      work.timeline->store(timeline);
+    }
     orphaned_data.timeline_ = timeline;
     orphaned_data.move_data(context_discard_pool, timeline);
     BLI_thread_queue_push(
@@ -150,6 +153,7 @@ void VKDevice::submission_runner(TaskPool *__restrict pool, void *task_data)
   render_graph::VKCommandBuilder command_builder;
   Vector<VkCommandBuffer> command_buffers_unused;
   TimelineResources<VkCommandBuffer> command_buffers_in_use;
+  TimelineResources<std::shared_ptr<void>> external_work_in_use;
   VkCommandBuffer vk_command_buffer = VK_NULL_HANDLE;
   std::optional<render_graph::VKCommandBufferWrapper> command_buffer;
   uint64_t previous_gc_timeline = 0;
@@ -165,6 +169,7 @@ void VKDevice::submission_runner(TaskPool *__restrict pool, void *task_data)
     uint64_t current_timeline = device->submission_finished_timeline_get();
     if (assign_if_different(previous_gc_timeline, current_timeline)) {
       device->orphaned_data.destroy_discarded_resources(*device, current_timeline);
+      external_work_in_use.remove_old(current_timeline, [](std::shared_ptr<void> &) {});
     }
 
     if (!command_buffer.has_value()) {
@@ -204,6 +209,9 @@ void VKDevice::submission_runner(TaskPool *__restrict pool, void *task_data)
       command_builder.build_nodes(render_graph, *command_buffer, node_handles);
     }
     command_builder.record_commands(render_graph, *command_buffer, node_handles);
+    for (const auto &work : render_graph.external_work()) {
+      external_work_in_use.append_timeline(submit_task->timeline, work.owner);
+    }
     num_nodes += node_handles.size();
 
     if (submit_task->submit_to_device) {

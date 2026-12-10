@@ -914,6 +914,7 @@ void BlenderSession::view_draw(const int w, const int h)
    * we do not get update callbacks for those, we must detect them here */
   if (session->ready_to_reset()) {
     bool reset = false;
+    bool temporal_navigation_reset = false;
 
     /* If dimensions changed, reset. We need to check pixel size here because
      * it's only valid during drawing, as it can change per window. */
@@ -943,10 +944,26 @@ void BlenderSession::view_draw(const int w, const int h)
     else {
       /* update camera from 3d view */
 
+      const Camera &camera = *scene->camera;
+      const bool can_reproject = scene->integrator->get_denoiser_temporal_prefilter() &&
+                                 !dimensions_changed && b_rv3d->persp == blender::RV3D_PERSP &&
+                                 (b_rv3d->rflag & blender::RV3D_NAVIGATING) &&
+                                 !scene->need_reset(false);
+      const Transform previous = camera.get_matrix();
+      const float previous_fov = camera.get_fov();
       sync->sync_view(b_v3d, b_rv3d, width, height);
 
-      if (scene->camera->is_modified()) {
+      if (camera.is_modified()) {
         reset = true;
+        if (can_reproject && previous != camera.get_matrix() && previous_fov == camera.get_fov()) {
+          const Transform &current = camera.get_matrix();
+          const float3 axis = make_float3(0.0f, 0.0f, 1.0f);
+          const float3 displacement = transform_get_column(&current, 3) -
+                                      transform_get_column(&previous, 3);
+          const float angle_cos = dot(transform_direction(&previous, axis),
+                                      transform_direction(&current, axis));
+          temporal_navigation_reset = angle_cos > 0.98f && len(displacement) < 0.2f * b_rv3d->dist;
+        }
       }
 
       session->scene->mutex.unlock();
@@ -956,8 +973,9 @@ void BlenderSession::view_draw(const int w, const int h)
     if (reset) {
       const SessionParams session_params = BlenderSync::get_session_params(
           b_engine, b_userpref, *b_scene, background, pixelsize);
-      const BufferParams buffer_params = BlenderSync::get_buffer_params(
+      BufferParams buffer_params = BlenderSync::get_buffer_params(
           b_v3d, b_rv3d, scene->camera, width, height);
+      buffer_params.temporal_navigation_reset = temporal_navigation_reset;
       const bool session_pause = BlenderSync::get_session_pause(*b_scene, background);
 
       if (session_pause == false) {

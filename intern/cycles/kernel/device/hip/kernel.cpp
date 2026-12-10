@@ -13,4 +13,8 @@
 #  include "kernel/device/gpu/image.h"
 #  include "kernel/device/gpu/kernel.h"
 
+#  ifdef __linux__
+#    include "kernel/device/hip/temporal_oidn.h"
+#  endif
+
 #endif

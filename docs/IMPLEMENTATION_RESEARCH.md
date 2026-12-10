@@ -420,6 +420,18 @@ normal rendering; they can record copies and perform file I/O. Report missing fe
 or context failures and keep the native renderer. The setup command and Rust checks
 do not validate either model on a live Blender device.
 
+The opt-in EEVEE preview needs `ALLOY_FSR_API_DIR` set at CMake configure time to the pinned
+provider's `third_party/fidelityfx-api` directory, and `ALLOY_FSR_PROVIDER` set at launch to
+the absolute path of the locally built provider. Use a Vulkan rendered perspective viewport
+with overlays off and Pixel Size set to 2. It selects the INT8 Performance model on a
+compatible Vulkan 1.3 device. Final renders, hybrid queries, other render passes and
+unsupported viewport configurations keep native EEVEE.
+
+`ALLOY_TEMPORAL_OIDN=1` enables the Cycles prefilter in an eligible Linux single-device
+HIP preview with GPU OpenImageDenoise and both albedo and normal guides. It does not
+change final-render denoising. The preview retains the native Cycles display path; Vulkan
+handoff, FP8 and production image-quality qualification remain separate work.
+
 ### EEVEE: Vulkan render-graph integration
 
 Start with the viewport's single-eye Combined path. Leave final render, passes, panoramic

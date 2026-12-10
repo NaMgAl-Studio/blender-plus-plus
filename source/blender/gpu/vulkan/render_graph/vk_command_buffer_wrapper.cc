@@ -118,6 +118,11 @@ void VKCommandBufferWrapper::dispatch_indirect(VkBuffer buffer, VkDeviceSize off
   vkCmdDispatchIndirect(vk_command_buffer_, buffer, offset);
 }
 
+void VKCommandBufferWrapper::execute_secondary(VkCommandBuffer command_buffer)
+{
+  vkCmdExecuteCommands(vk_command_buffer_, 1, &command_buffer);
+}
+
 void VKCommandBufferWrapper::update_buffer(VkBuffer dst_buffer,
                                            VkDeviceSize dst_offset,
                                            VkDeviceSize data_size,

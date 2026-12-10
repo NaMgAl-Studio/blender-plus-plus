@@ -88,6 +88,12 @@ class DenoiseParams : public Node {
   DenoiserQuality quality = DENOISER_QUALITY_HIGH;
   float upscale_factor = 1.0f;
 
+  /* Interactive-only state; not sockets in saved denoise buffers. */
+  bool temporal_prefilter = false;
+  uint64_t temporal_history_epoch = 0;
+  uint64_t temporal_motion_epoch = 0;
+  uint64_t temporal_view_epoch = 0;
+
   static const NodeEnum *get_type_enum();
   static const NodeEnum *get_prefilter_enum();
   static const NodeEnum *get_quality_enum();

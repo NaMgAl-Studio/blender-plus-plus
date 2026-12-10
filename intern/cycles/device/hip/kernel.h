@@ -34,6 +34,10 @@ class HIPDeviceKernels {
   const HIPDeviceKernel &get(DeviceKernel kernel) const;
   bool available(DeviceKernel kernel) const;
 
+#  ifdef __linux__
+  HIPDeviceKernel temporal_oidn;
+#  endif
+
  protected:
   bool load_kernel(HIPDevice *device, hipModule_t hip_module, DeviceKernel kernel);
 

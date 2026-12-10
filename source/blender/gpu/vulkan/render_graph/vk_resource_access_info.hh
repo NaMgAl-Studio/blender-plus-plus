@@ -38,6 +38,7 @@ struct VKImageAccess {
    * image load/store.
    */
   VKSubImageRange subimage;
+  bool shader_read_only_layout = false;
 
   /** Determine the image layout for the vk_access_flags. */
   VkImageLayout to_vk_image_layout(bool supports_local_read) const;
