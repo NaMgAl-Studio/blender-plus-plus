@@ -537,6 +537,7 @@ dependencies = [
  "egui",
  "image",
  "resvg",
+ "serde",
 ]
 
 [[package]]

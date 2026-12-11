@@ -11,9 +11,13 @@
 #include <algorithm>
 #include <cfloat>
 
+#include "AS_asset_catalog.hh"
 #include "AS_asset_catalog_path.hh"
 #include "AS_asset_library.hh"
 #include "AS_asset_representation.hh"
+#include "BLI_uuid.h"
+
+#include "ED_asset_library.hh"
 
 #include "BLI_function_ref.hh"
 #include "BLI_listbase.h"
@@ -47,6 +51,33 @@
 #include "asset_shelf.hh"
 
 namespace blender::ed::asset::shelf {
+
+static constexpr const char *alloy_paint_catalog_paths[] = {
+    "Alloy Paint/PBR Materials",
+    "Alloy Paint/Smart Materials",
+    "Alloy Paint/Mask Generators",
+    "Alloy Paint/Brushes",
+    "Alloy Paint/Alphas",
+    "Alloy Paint/Gradients",
+};
+
+std::string alloy_paint_catalog_ensure(const Main *bmain, const unsigned int category)
+{
+  if (category >= ARRAY_SIZE(alloy_paint_catalog_paths)) {
+    return {};
+  }
+  asset_system::AssetLibrary *library = AS_asset_library_load(
+      bmain, asset_system::current_file_library_reference());
+  if (!library || library->is_read_only()) {
+    return {};
+  }
+  const asset_system::AssetCatalog &catalog = library_ensure_catalogs_in_path(
+      *library, alloy_paint_catalog_paths[category]);
+  char uuid[UUID_STRING_SIZE];
+  BLI_uuid_format(uuid, catalog.catalog_id);
+  asset_system::all_library_tag_catalogs_dirty();
+  return uuid;
+}
 
 static int asset_shelf_default_tile_height();
 
@@ -182,6 +213,12 @@ AssetShelf *create_shelf_from_type(AssetShelfType &type)
   shelf->type = &type;
   shelf->preferred_row_count = 1;
   STRNCPY_UTF8(shelf->idname, type.idname);
+  if (ELEM(StringRef(type.idname), "VIEW3D_AST_alloy_paint", "IMAGE_AST_alloy_paint")) {
+    shelf->settings.asset_library_reference = asset_system::current_file_library_reference();
+    for (const char *path : alloy_paint_catalog_paths) {
+      settings_set_catalog_path_enabled(*shelf, path);
+    }
+  }
   return shelf;
 }
 

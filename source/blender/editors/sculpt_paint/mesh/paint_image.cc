@@ -11,10 +11,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "MEM_guardedalloc.h"
 
 #include "BLI_listbase.h"
+#include "BLI_rect.h"
 #include "BLI_math_color.h"
 #include "BLI_math_vector.hh"
 #include "BLI_rand.hh"
@@ -36,6 +38,7 @@
 #include "BKE_context.hh"
 #include "BKE_curves.hh"
 #include "BKE_grease_pencil.hh"
+#include "BKE_idprop.hh"
 #include "BKE_image.hh"
 #include "BKE_library.hh"
 #include "BKE_main.hh"
@@ -46,6 +49,9 @@
 #include "BKE_paint.hh"
 #include "BKE_paint_types.hh"
 #include "BKE_scene.hh"
+#include "BKE_undo_system.hh"
+
+#include "CLG_log.h"
 
 #include "NOD_texture.h"
 
@@ -145,11 +151,104 @@ void ED_imapaint_dirty_region(
   BKE_image_mark_dirty(ima, ibuf);
 }
 
+#ifdef WITH_ALLOY_STUDIO
+static CLG_LogRef studio_log = {"studio.paint"};
+
+static void alloy_paint_clip_selection(Image *image, ID *selection, int tile, const rcti &rect)
+{
+  if (!selection || GS(selection->name) != ID_IM) {
+    return;
+  }
+  Image *mask = reinterpret_cast<Image *>(selection);
+  ImageUser user;
+  BKE_imageuser_default(&user);
+  user.tile = tile;
+  ImBuf *source = BKE_image_acquire_ibuf(image, &user, nullptr);
+  ImBuf *selected = BKE_image_acquire_ibuf(mask, &user, nullptr);
+  if (source && selected && source->float_data() && selected->float_data() &&
+      source->x == selected->x && source->y == selected->y &&
+      source->color_mode == ImColorMode::RGBA && selected->color_mode == ImColorMode::RGBA)
+  {
+    const int edge = ED_IMAGE_UNDO_TILE_SIZE;
+    PaintTileMap *undo = ED_image_paint_tile_map_get();
+    float *pixels = source->float_data_for_write();
+    const float *coverage = selected->float_data();
+    for (int y = rect.ymin / edge; y <= (rect.ymax - 1) / edge; y++) {
+      for (int x = rect.xmin / edge; x <= (rect.xmax - 1) / edge; x++) {
+        const ImBuf *original = ED_image_paint_tile_find(
+            undo, image, source, &user, x, y, nullptr, false);
+        if (!original || !original->float_data()) {
+          continue;
+        }
+        for (int iy = std::max(rect.ymin, y * edge); iy < std::min(rect.ymax, (y + 1) * edge); iy++) {
+          for (int ix = std::max(rect.xmin, x * edge); ix < std::min(rect.xmax, (x + 1) * edge); ix++) {
+            const size_t offset = (size_t(iy) * source->x + ix) * 4;
+            if (coverage[offset] < 0.5f) {
+              const int before = ((iy - y * edge) * edge + ix - x * edge) * 4;
+              std::copy_n(original->float_data() + before, 4, pixels + offset);
+            }
+          }
+        }
+      }
+    }
+  }
+  else {
+    CLOG_WARN(&studio_log, "Alloy paint selection does not match the current UDIM");
+  }
+  BKE_image_release_ibuf(mask, selected, nullptr);
+  BKE_image_release_ibuf(image, source, nullptr);
+}
+#endif
+
+void ED_alloy_paint_image_changed(const bContext *C, Image *image, int tile, const rcti &rect)
+{
+#ifdef WITH_ALLOY_STUDIO
+  if (!C || !image || image->source != IMA_SRC_TILED || !image->id.properties ||
+      !IDP_GetPropertyFromGroup(image->id.properties, "alloy_paint_source"))
+  {
+    return;
+  }
+  wmWindowManager *wm = CTX_wm_manager(C);
+  const UndoStack *undo = wm ? wm->runtime->undo_stack : nullptr;
+  if (!undo || !undo->step_init || undo->step_init->type != BKE_UNDOSYS_TYPE_IMAGE) {
+    return;
+  }
+  if (const IDProperty *selection = IDP_GetPropertyTypeFromGroup(
+          image->id.properties, "alloy_paint_selection", IDP_ID))
+  {
+    alloy_paint_clip_selection(image, static_cast<ID *>(selection->data.pointer), tile, rect);
+  }
+  wmOperatorType *ot = WM_operatortype_find("PAINT_OT_alloy_studio_live", true);
+  if (!ot) {
+    CLOG_WARN(&studio_log, "Alloy paint startup scripts are required to update the bound textures");
+    return;
+  }
+  PointerRNA properties = WM_operator_properties_create_ptr(ot);
+  const std::string source_uid = std::to_string(image->id.session_uid);
+  RNA_string_set(&properties, "source_uid", source_uid.c_str());
+  RNA_int_set(&properties, "tile", tile);
+  const int damage[] = {rect.xmin, rect.ymin, BLI_rcti_size_x(&rect), BLI_rcti_size_y(&rect)};
+  RNA_int_set_array(&properties, "rect", damage);
+  WM_operator_name_call_ptr(
+      const_cast<bContext *>(C), ot, wm::OpCallContext::ExecDefault, &properties, nullptr);
+  WM_operator_properties_free(&properties);
+#else
+  UNUSED_VARS(C, image, tile, rect);
+#endif
+}
+
 void imapaint_image_update(
-    SpaceImage *sima, Image *image, ImBuf *ibuf, ImageUser *iuser, short texpaint)
+    const bContext *C, SpaceImage *sima, Image *image, ImBuf *ibuf, ImageUser *iuser, short texpaint)
 {
   if (BLI_rcti_is_empty(&imapaintpartial.dirty_region)) {
     return;
+  }
+  if (ibuf && image->source == IMA_SRC_TILED) {
+    rcti damage = imapaintpartial.dirty_region;
+    const rcti bounds = {0, ibuf->x, 0, ibuf->y};
+    if (BLI_rcti_isect(&damage, &bounds, &damage) && !BLI_rcti_is_empty(&damage)) {
+      ED_alloy_paint_image_changed(C, image, iuser->tile, damage);
+    }
   }
 
   /* When buffer is partial updated the planes should be set to a larger value than 8. This will

@@ -9,6 +9,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 
 namespace blender {
 
@@ -114,6 +115,9 @@ AssetShelf *active_shelf_from_area(const ScrArea *area);
  * Enable catalog path in all shelves visible in all windows.
  */
 void show_catalog_in_visible_shelves(const bContext &C, const StringRefNull catalog_path);
+
+/** Return a current-file studio catalog UUID, or an empty string when unavailable. */
+std::string alloy_paint_catalog_ensure(const Main *bmain, unsigned int category);
 
 int context(const bContext *C, const char *member, bContextDataResult *result);
 

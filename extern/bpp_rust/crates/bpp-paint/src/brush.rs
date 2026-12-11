@@ -131,14 +131,27 @@ impl Stroke {
         color: Pixel,
         pixels: &mut [Pixel],
     ) -> Result<bool, PaintError> {
+        self.apply_stencil(channel, color, pixels, None)
+    }
+
+    pub fn apply_stencil(
+        &self,
+        channel: PbrChannel,
+        color: Pixel,
+        pixels: &mut [Pixel],
+        stencil: Option<&[Pixel]>,
+    ) -> Result<bool, PaintError> {
         let Some(rect) = self.damage else {
             return Ok(false);
         };
         let len = rect.pixel_count(self.resolution)?;
-        if pixels.len() != len {
+        if pixels.len() != len || stencil.is_some_and(|mask| mask.len() != len) {
             return Err(PaintError::Buffer);
         }
-        if !valid_pixel(color) || !pixels.iter().copied().all(valid_pixel) {
+        if !valid_pixel(color)
+            || !pixels.iter().copied().all(valid_pixel)
+            || stencil.is_some_and(|mask| mask.iter().any(|p| !unit(p[0])))
+        {
             return Err(PaintError::Value);
         }
         let mut coverage = vec![0.0_f32; len];
@@ -169,7 +182,8 @@ impl Stroke {
             }
         }
         let mut changed = false;
-        for (pixel, amount) in pixels.iter_mut().zip(coverage) {
+        for (i, (pixel, amount)) in pixels.iter_mut().zip(coverage).enumerate() {
+            let amount = amount * stencil.map_or(1.0, |mask| mask[i][0]);
             if amount * color[3] > 0.0 {
                 let mut painted = *pixel;
                 over(&mut painted, color, amount, Blend::Over);

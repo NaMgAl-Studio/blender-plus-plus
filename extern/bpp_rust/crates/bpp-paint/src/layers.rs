@@ -49,47 +49,155 @@ pub struct Layer<'a> {
     pub blend: Blend,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum StackItem<'a> {
+    Layer(Layer<'a>),
+    Begin {
+        mask: Mask<'a>,
+        opacity: f32,
+        /// None lets the children blend directly with layers below the folder.
+        blend: Option<Blend>,
+    },
+    End,
+}
+
+const MAX_FOLDER_DEPTH: usize = 8;
+
 pub fn compose(
     channel: PbrChannel,
     layers: &[Layer<'_>],
     output: &mut [Pixel],
 ) -> Result<(), PaintError> {
+    if layers.len() > MAX_LAYERS {
+        return Err(PaintError::Limit);
+    }
+    let stack = layers
+        .iter()
+        .copied()
+        .map(StackItem::Layer)
+        .collect::<Vec<_>>();
+    compose_stack(channel, &stack, output)
+}
+
+fn validate_mask(mask: Mask<'_>, opacity: f32, len: usize) -> Result<(), PaintError> {
+    if !unit(opacity) {
+        return Err(PaintError::Value);
+    }
+    match mask {
+        Mask::All => Ok(()),
+        Mask::Image(pixels) if pixels.len() != len => Err(PaintError::Buffer),
+        Mask::Image(pixels) if pixels.iter().any(|pixel| !unit(pixel[0])) => Err(PaintError::Value),
+        Mask::Image(_) => Ok(()),
+    }
+}
+
+fn coverage(mask: Mask<'_>, opacity: f32, index: usize) -> f32 {
+    match mask {
+        Mask::All => opacity,
+        Mask::Image(data) => opacity * data[index][0],
+    }
+}
+
+pub fn compose_stack(
+    channel: PbrChannel,
+    stack: &[StackItem<'_>],
+    output: &mut [Pixel],
+) -> Result<(), PaintError> {
     let len = output.len();
     if len == 0
         || len > MAX_REGION_PIXELS
-        || layers.is_empty()
-        || layers.len() > MAX_LAYERS
-        || len * layers.len() > MAX_PIXEL_VISITS
+        || stack.is_empty()
+        || stack.len() > 2 * MAX_LAYERS
+        || len * stack.len() > MAX_PIXEL_VISITS
     {
         return Err(PaintError::Limit);
     }
-    for layer in layers {
-        let valid = match layer.pixels {
-            Pixels::Fill(color) => valid_pixel(color),
-            Pixels::Image(pixels) if pixels.len() == len => pixels.iter().copied().all(valid_pixel),
-            Pixels::Image(_) => return Err(PaintError::Buffer),
-        };
-        let mask_valid = match layer.mask {
-            Mask::All => true,
-            Mask::Image(pixels) if pixels.len() == len => pixels.iter().all(|pixel| unit(pixel[0])),
-            Mask::Image(_) => return Err(PaintError::Buffer),
-        };
-        if !valid || !mask_valid || !unit(layer.opacity) {
-            return Err(PaintError::Value);
+    let mut layers = 0;
+    let mut depth = 0;
+    for layer in stack {
+        match *layer {
+            StackItem::Layer(layer) => {
+                match layer.pixels {
+                    Pixels::Fill(color) if !valid_pixel(color) => return Err(PaintError::Value),
+                    Pixels::Image(pixels) if pixels.len() != len => return Err(PaintError::Buffer),
+                    Pixels::Image(pixels) if !pixels.iter().copied().all(valid_pixel) => {
+                        return Err(PaintError::Value);
+                    }
+                    _ => {}
+                }
+                validate_mask(layer.mask, layer.opacity, len)?;
+                layers += 1;
+            }
+            StackItem::Begin { mask, opacity, .. } => {
+                validate_mask(mask, opacity, len)?;
+                depth += 1;
+                layers += 1;
+                if depth > MAX_FOLDER_DEPTH {
+                    return Err(PaintError::Limit);
+                }
+            }
+            StackItem::End if depth == 0 => return Err(PaintError::Geometry),
+            StackItem::End => depth -= 1,
         }
+    }
+    if depth != 0 {
+        return Err(PaintError::Geometry);
+    }
+    if layers > MAX_LAYERS {
+        return Err(PaintError::Limit);
     }
     for (i, pixel) in output.iter_mut().enumerate() {
         let mut dst = [0.0; 4];
-        for layer in layers {
-            let source = match layer.pixels {
-                Pixels::Fill(fill) => fill,
-                Pixels::Image(data) => data[i],
-            };
-            let mask = match layer.mask {
-                Mask::All => 1.0,
-                Mask::Image(data) => data[i][0],
-            };
-            over(&mut dst, source, layer.opacity * mask, layer.blend);
+        let mut parents = [([0.0; 4], 0.0, None); MAX_FOLDER_DEPTH];
+        for layer in stack {
+            match *layer {
+                StackItem::Layer(layer) => {
+                    let source = match layer.pixels {
+                        Pixels::Fill(fill) => fill,
+                        Pixels::Image(data) => data[i],
+                    };
+                    over(
+                        &mut dst,
+                        source,
+                        coverage(layer.mask, layer.opacity, i),
+                        layer.blend,
+                    );
+                }
+                StackItem::Begin {
+                    mask,
+                    opacity,
+                    blend,
+                } => {
+                    parents[depth] = (dst, coverage(mask, opacity, i), blend);
+                    depth += 1;
+                    if blend.is_some() {
+                        dst = [0.0; 4];
+                    }
+                }
+                StackItem::End => {
+                    depth -= 1;
+                    let (mut parent, amount, blend) = parents[depth];
+                    if let Some(blend) = blend {
+                        over(&mut parent, dst, amount, blend);
+                        dst = parent;
+                    } else {
+                        let before = (1.0 - amount) * parent[3];
+                        let after = amount * dst[3];
+                        let alpha = before + after;
+                        if alpha > 0.0 {
+                            dst = std::array::from_fn(|c| {
+                                if c == 3 {
+                                    alpha
+                                } else {
+                                    (before * parent[c] + after * dst[c]) / alpha
+                                }
+                            });
+                        } else {
+                            dst = [0.0; 4];
+                        }
+                    }
+                }
+            }
         }
         *pixel = finish(channel, dst);
     }
@@ -203,5 +311,44 @@ mod tests {
         assert_eq!(y, 0.5);
         assert_eq!(x, z);
         assert_eq!(a, 1.0);
+    }
+
+    #[test]
+    fn pass_folder_blends_children_against_the_lower_stack() {
+        let leaf = |gray, blend| {
+            StackItem::Layer(Layer {
+                pixels: Pixels::Fill([gray, gray, gray, 1.0]),
+                mask: Mask::All,
+                opacity: 1.0,
+                blend,
+            })
+        };
+        let group = |blend| {
+            [
+                leaf(0.25, Blend::Over),
+                StackItem::Begin {
+                    mask: Mask::All,
+                    opacity: 0.5,
+                    blend,
+                },
+                leaf(0.5, Blend::Multiply),
+                StackItem::End,
+            ]
+        };
+        let mut result = [[0.0; 4]];
+        compose_stack(PbrChannel::BaseColor, &group(None), &mut result).unwrap();
+        assert_eq!(result, [[0.1875, 0.1875, 0.1875, 1.0]]);
+        compose_stack(
+            PbrChannel::BaseColor,
+            &group(Some(Blend::Over)),
+            &mut result,
+        )
+        .unwrap();
+        assert_eq!(result, [[0.375, 0.375, 0.375, 1.0]]);
+        assert_eq!(
+            compose_stack(PbrChannel::BaseColor, &group(None)[..3], &mut result),
+            Err(PaintError::Geometry)
+        );
+        assert_eq!(result, [[0.375, 0.375, 0.375, 1.0]]);
     }
 }

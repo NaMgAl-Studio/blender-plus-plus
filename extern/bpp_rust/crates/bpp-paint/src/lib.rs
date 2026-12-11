@@ -1,11 +1,17 @@
 //! CPU paint operations on bounded rectangles of straight scene-linear or raw RGBA.
 //! The host owns the image, UV projection, undo, and GPU synchronization.
 
+mod bake;
 mod brush;
 mod layers;
+mod recipes;
+mod selection;
 
+pub use bake::{BakeMap, BakeMesh, BakeTriangle, BakeVertex, MAX_BAKE_TRIANGLES};
 pub use brush::{Brush, Point, Stroke};
-pub use layers::{Blend, Layer, Mask, Pixels, compose};
+pub use layers::{Blend, Layer, Mask, Pixels, StackItem, compose, compose_stack};
+pub use recipes::{Generator, MaskEffect, Material, Patch, generate_mask, generate_material};
+pub use selection::{MAX_SELECTION_POINTS, rasterize_selection};
 
 pub type Pixel = [f32; 4];
 

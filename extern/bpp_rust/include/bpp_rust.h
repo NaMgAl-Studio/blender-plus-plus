@@ -154,6 +154,8 @@ typedef uint32_t BppEguiEventKind;
 
 typedef struct BppAudioSdk BppAudioSdk;
 
+typedef struct BppBakeMesh BppBakeMesh;
+
 /**
  * A single-client worker. No Blender datablock or callback crosses into the worker.
  */
@@ -352,6 +354,24 @@ typedef struct BppMaterialImage {
   bool non_color;
 } BppMaterialImage;
 
+typedef struct BppPaintRect {
+  uint32_t x;
+  uint32_t y;
+  uint32_t width;
+  uint32_t height;
+} BppPaintRect;
+
+typedef struct BppPaintPatch {
+  uint32_t tile;
+  uint32_t width;
+  uint32_t height;
+  struct BppPaintRect rect;
+} BppPaintPatch;
+
+typedef struct BppPaintUv {
+  float uv[2];
+} BppPaintUv;
+
 typedef struct BppPaintLayer {
   const float *image;
   const float *mask;
@@ -360,12 +380,33 @@ typedef struct BppPaintLayer {
   uint32_t blend;
 } BppPaintLayer;
 
-typedef struct BppPaintRect {
-  uint32_t x;
-  uint32_t y;
-  uint32_t width;
-  uint32_t height;
-} BppPaintRect;
+typedef struct BppPaintStackItem {
+  /**
+   * 0 = layer, 1 = begin folder, 2 = end folder.
+   */
+  uint32_t kind;
+  /**
+   * For a folder, blend 4 means Pass.
+   */
+  struct BppPaintLayer layer;
+} BppPaintStackItem;
+
+typedef struct BppPaintEffect {
+  uint32_t generator;
+  float amount;
+  const float *map;
+} BppPaintEffect;
+
+typedef struct BppBakeVertex {
+  float position[3];
+  float normal[3];
+  float uv[2];
+} BppBakeVertex;
+
+typedef struct BppBakeTriangle {
+  struct BppBakeVertex corners[3];
+  uint32_t material;
+} BppBakeTriangle;
 
 typedef struct BppPaintResult {
   enum BppPaintStatus status;
@@ -587,6 +628,30 @@ enum BppEguiStatus bpp_ffi_egui_open(uint32_t abi_version,
                                      struct BppEguiHost **out);
 
 /**
+ * Replace the read-only model for a mounted region. The input is bounded UTF-8 JSON.
+ *
+ * # Safety
+ * `host` must be live and exclusive, and `data` must contain `length` readable bytes.
+ */
+enum BppEguiStatus bpp_ffi_egui_set_model(struct BppEguiHost *host,
+                                          const uint8_t *data,
+                                          size_t length);
+
+/**
+ * Borrow the pending command. The pointer is null if there is no pending command.
+ *
+ * # Safety
+ * `host` is live and `length` is writable. Bytes remain valid only until another host call.
+ */
+const uint8_t *bpp_ffi_egui_command(const struct BppEguiHost *host, size_t *length);
+
+/**
+ * # Safety
+ * `host` must be live and exclusive.
+ */
+void bpp_ffi_egui_command_clear(struct BppEguiHost *host);
+
+/**
  * Release a region host, or do nothing for a null pointer.
  *
  * # Safety
@@ -773,6 +838,19 @@ struct BppBytes bpp_ffi_material_cook(struct BppMaterialCooker *cooker,
                                       uint8_t *error);
 
 /**
+ * # Safety
+ * `points` and `lengths` are readable for their given counts. `output` is an initialized
+ * exclusive RGBA array of `length` pixels, disjoint from the inputs.
+ */
+enum BppPaintStatus bpp_ffi_paint_select(struct BppPaintPatch patch,
+                                         const struct BppPaintUv *points,
+                                         size_t point_count,
+                                         const uint32_t *lengths,
+                                         size_t contour_count,
+                                         float *output,
+                                         size_t length);
+
+/**
  * Composite straight RGBA. A null image selects the fill color; a null mask is fully opaque.
  *
  * # Safety
@@ -787,6 +865,82 @@ enum BppPaintStatus bpp_ffi_paint_compose(uint32_t channel,
                                           size_t pixel_count);
 
 /**
+ * Compose a balanced, bottom-to-top tree of RGBA layers and folder markers.
+ *
+ * # Safety
+ * The inputs and output have the same requirements as in `bpp_ffi_paint_compose`.
+ */
+enum BppPaintStatus bpp_ffi_paint_compose_stack(uint32_t channel,
+                                                const struct BppPaintStackItem *stack,
+                                                size_t count,
+                                                float *output,
+                                                size_t length);
+
+/**
+ * Generate one paint material channel for a UDIM rectangle.
+ *
+ * # Safety
+ * `output` is initialized, exclusive and readable/writable for `length` aligned RGBA pixels.
+ */
+enum BppPaintStatus bpp_ffi_paint_generate_material(struct BppPaintPatch patch,
+                                                    uint32_t material,
+                                                    uint32_t channel,
+                                                    uint32_t seed,
+                                                    float *output,
+                                                    size_t length);
+
+/**
+ * Generate one Non-Color mask from ordered fill, invert and mesh-map effects.
+ *
+ * # Safety
+ * `effects` is readable for `count` aligned entries. Each nonnull map has `length` pixels.
+ * `output` is exclusive and initialized for `length` RGBA pixels and cannot overlap an input.
+ */
+enum BppPaintStatus bpp_ffi_paint_generate_mask(struct BppPaintPatch patch,
+                                                const struct BppPaintEffect *effects,
+                                                size_t count,
+                                                uint32_t seed,
+                                                float *output,
+                                                size_t length);
+
+/**
+ * Render a square sRGB material swatch.
+ *
+ * # Safety
+ * `output` is initialized and writable for `size * size` exclusive, aligned RGBA pixels.
+ */
+enum BppPaintStatus bpp_ffi_paint_preview(uint32_t material,
+                                          uint32_t size,
+                                          uint32_t seed,
+                                          float *output);
+
+/**
+ * Build an immutable mesh snapshot for baking.
+ *
+ * # Safety
+ * `triangles` points to `count` readable aligned triangles. `output` is a separate writable pointer.
+ */
+enum BppPaintStatus bpp_ffi_paint_bake_open(const struct BppBakeTriangle *triangles,
+                                            size_t count,
+                                            struct BppBakeMesh **output);
+
+/**
+ * # Safety
+ * `mesh` is null or the live snapshot returned by `bpp_ffi_paint_bake_open`, closed only once.
+ */
+void bpp_ffi_paint_bake_close(struct BppBakeMesh *mesh);
+
+/**
+ * # Safety
+ * `mesh` is a live mesh snapshot and `output` is initialized, exclusive and aligned for `length` pixels.
+ */
+enum BppPaintStatus bpp_ffi_paint_bake_render(const struct BppBakeMesh *mesh,
+                                              uint32_t map,
+                                              struct BppPaintPatch patch,
+                                              float *output,
+                                              size_t length);
+
+/**
  * Query brush damage with a null output or apply to a straight RGBA buffer for that rectangle.
  *
  * # Safety
@@ -798,6 +952,20 @@ struct BppPaintResult bpp_ffi_paint_stroke(struct BppBrushInput input,
                                            size_t point_count,
                                            float *output,
                                            size_t pixel_count);
+
+/**
+ * Paint through an optional Non-Color stencil (the red component is coverage).
+ *
+ * # Safety
+ * The inputs satisfy `bpp_ffi_paint_stroke`. If nonnull, `stencil` is disjoint from `output`
+ * and has `pixel_count` readable RGBA pixels at the reported damage rectangle.
+ */
+struct BppPaintResult bpp_ffi_paint_stroke_stencil(struct BppBrushInput input,
+                                                   const struct BppBrushPoint *points,
+                                                   size_t point_count,
+                                                   float *output,
+                                                   size_t pixel_count,
+                                                   const float *stencil);
 
 /**
  * Start a worker without performing I/O on the calling thread. An empty path uses Dori's socket.

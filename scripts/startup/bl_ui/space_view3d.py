@@ -4,6 +4,7 @@
 
 import bpy
 from .space_alloy_studio import draw_studio_toggle
+from .space_alloy_paint import draw_brush_controls, studio_shelf_enabled
 from bpy.types import (
     Header,
     Menu,
@@ -336,6 +337,7 @@ class _draw_tool_settings_context_mode:
             return False
 
         brush_basic_texpaint_settings(layout, context, brush, compact=True)
+        draw_brush_controls(layout, context, brush)
 
         return True
 
@@ -9239,7 +9241,7 @@ class VIEW3D_AST_brush_texture_paint(View3DAssetShelf, bpy.types.AssetShelf):
 
     @classmethod
     def poll(cls, context):
-        if not super().poll(context):
+        if not super().poll(context) or studio_shelf_enabled(context):
             return False
         # bl_space_type from #View3DAssetShelf is ignored for popup asset shelves.
         # Avoid this to be called from the Image Editor (both

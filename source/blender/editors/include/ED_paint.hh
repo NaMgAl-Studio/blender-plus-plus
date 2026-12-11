@@ -26,6 +26,7 @@ struct Main;
 struct Object;
 struct PaintModeSettings;
 struct PaintTileMap;
+struct rcti;
 struct ReportList;
 struct Scene;
 struct UndoStep;
@@ -110,6 +111,9 @@ void ED_image_paint_tile_lock_init();
 void ED_image_paint_tile_lock_end();
 
 PaintTileMap *ED_image_paint_tile_map_get();
+
+/** Composite a studio paint source while the existing native image undo step is open. */
+void ED_alloy_paint_image_changed(const bContext *C, Image *image, int tile, const rcti &rect);
 
 #define ED_IMAGE_UNDO_TILE_BITS 6
 #define ED_IMAGE_UNDO_TILE_SIZE (1 << ED_IMAGE_UNDO_TILE_BITS)

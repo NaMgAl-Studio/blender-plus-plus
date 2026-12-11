@@ -154,8 +154,19 @@ bake operators with the 5.3 coverage fixes above. The gap is an editable stack p
 set: paint/fill layers, masks and blend modes that drive multiple PBR channels at once,
 including mesh-map-driven masks across UDIMs.
 Start with `texturecraft/crates/core/src/layer.rs`, `crates/compose/src/texture_layer.rs` and
-`crates/bake/src/bake_paint_map.rs`. Defer `.spp`, bundled smart-material assets and the
-standalone viewport/export shell.
+`crates/bake/src/bake_paint_map.rs`. The pinned checkout does not read Substance Painter
+`.spp` projects; the studio rejects them explicitly. Export individual PBR and mask maps
+instead. No bundled smart-material assets or standalone viewport/export shell are used.
+
+The Texture Paint studio adds Projection/Stencil, Eyedropper, Vector Path, Marquee, Lasso,
+Polygon and UV Island tools alongside Blender's native paint tools. The two native Asset
+Shelves offer current-file catalogs with procedural sphere previews for Cast Iron, Copper,
+Brushed Steel, Rust and Wood. Flow and Spacing sit in the native Tool Header. The hosted
+sidebar manages texture sets, channels, layer folders and ordered mask effects. The seven
+mesh maps, material recipes and masks cook on the CPU into Blender-owned float UDIMs.
+Selecting or creating a set binds its channels to the active material while preserving
+user shader links. Dirty rectangles from paint strokes update those bound images in the
+same native image undo step.
 
 1. Associate layer metadata and the source mesh/UV layer with the original Blender material.
    Store layer inputs as referenced images, not a second scene database. Key dirty rectangles
@@ -171,7 +182,7 @@ standalone viewport/export shell.
    bind those output images to the active material using the managed group contract below.
    See [BKE_image.hh](../source/blender/blenkernel/BKE_image.hh)
    and [paint_image_2d.cc](../source/blender/editors/sculpt_paint/mesh/paint_image_2d.cc).
-3. Move compose and custom bakers to compute jobs on Blender's device after CPU parity.
+3. Future optimization: move compose and custom bakers to compute jobs on Blender's device after CPU parity.
    Adapt `texturecraft/crates/render/src/headless.rs` out of the port. Use Blender-owned
    textures for live preview; a scheduled readback only when committing CPU pixels to
    `ImBuf` for saving/packing is acceptable. Never alias device memory as `ImBuf` pixel data.

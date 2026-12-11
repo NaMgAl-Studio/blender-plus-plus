@@ -228,6 +228,10 @@ if(WITH_TBB AND MSVC_CLANG)
   string(APPEND CMAKE_CXX_FLAGS " /D_LIBCPP_VERSION")
 endif()
 
+if(WITH_ALLOY_STUDIO)
+  set_property(SOURCE mesh/paint_image.cc APPEND PROPERTY COMPILE_DEFINITIONS WITH_ALLOY_STUDIO)
+endif()
+
 blender_add_lib(bf_editor_sculpt_paint "${SRC}" "${INC}" "${INC_SYS}" "${LIB}")
 # RNA_prototypes.hh
 add_dependencies(bf_editor_sculpt_paint bf_rna)

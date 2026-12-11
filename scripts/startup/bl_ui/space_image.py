@@ -10,6 +10,7 @@ from bpy.types import (
     UIList,
 )
 from .space_alloy_studio import draw_studio_toggle
+from .space_alloy_paint import draw_brush_controls, studio_shelf_enabled
 from bl_ui.properties_paint_common import (
     UnifiedPaintPanel,
     brush_texture_settings,
@@ -801,6 +802,7 @@ class _draw_tool_settings_context_mode:
             return
 
         brush_basic_texpaint_settings(layout, context, brush, compact=True)
+        draw_brush_controls(layout, context, brush)
 
 
 class IMAGE_HT_header(Header):
@@ -1838,7 +1840,8 @@ class IMAGE_AST_brush_paint(ImageAssetShelf, AssetShelf):
 
     @classmethod
     def poll(cls, context):
-        return context.space_data and context.space_data.mode == 'PAINT'
+        return (context.space_data and context.space_data.mode == 'PAINT' and
+                not studio_shelf_enabled(context))
 
 
 classes = (

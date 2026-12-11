@@ -5,6 +5,7 @@ use std::ptr;
 use std::slice;
 
 use ::egui::{Event, ImeEvent, Key, Modifiers, MouseWheelUnit, PointerButton, TextureId};
+use bpp_egui_host::paint::{PaintInspector, PaintModel};
 use bpp_egui_host::{BorrowedVulkan, EguiRegionHost, Frame, FrameGeometry, HostError, InputEvent};
 
 pub const BPP_EGUI_ABI_VERSION: u32 = 1;
@@ -214,6 +215,9 @@ pub struct BppEguiHost {
     frees: Vec<u64>,
     sample: ::egui::TextureHandle,
     input_sample: String,
+    paint: PaintInspector,
+    paint_model: Option<PaintModel>,
+    command: Vec<u8>,
 }
 
 impl fmt::Debug for BppEguiHost {
@@ -288,8 +292,73 @@ pub unsafe extern "C" fn bpp_ffi_egui_open(
         frees: Vec::new(),
         sample,
         input_sample: String::new(),
+        paint: PaintInspector::default(),
+        paint_model: None,
+        command: Vec::new(),
     }));
     BppEguiStatus::Ready
+}
+
+/// Replace the read-only model for a mounted region. The input is bounded UTF-8 JSON.
+///
+/// # Safety
+/// `host` must be live and exclusive, and `data` must contain `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bpp_ffi_egui_set_model(
+    host: *mut BppEguiHost,
+    data: *const u8,
+    length: usize,
+) -> BppEguiStatus {
+    if data.is_null() || length == 0 || length > 256 * 1024 {
+        return BppEguiStatus::Limit;
+    }
+    // SAFETY: The caller owns the host and supplies length readable bytes.
+    let (Some(host), data) = (unsafe { host.as_mut() }, unsafe {
+        slice::from_raw_parts(data, length)
+    }) else {
+        return BppEguiStatus::Invalid;
+    };
+    match host.region {
+        BppEguiRegion::PaintInspector => match serde_json::from_slice::<PaintModel>(data) {
+            Ok(model) if model.layers.len() <= 32 && model.sets.len() <= 16 => {
+                host.paint_model = Some(model);
+                BppEguiStatus::Ready
+            }
+            _ => BppEguiStatus::Invalid,
+        },
+        _ => BppEguiStatus::Unavailable,
+    }
+}
+
+/// Borrow the pending command. The pointer is null if there is no pending command.
+///
+/// # Safety
+/// `host` is live and `length` is writable. Bytes remain valid only until another host call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bpp_ffi_egui_command(
+    host: *const BppEguiHost,
+    length: *mut usize,
+) -> *const u8 {
+    // SAFETY: The out parameter is writable and the caller keeps the host alive.
+    let (Some(host), Some(length)) = (unsafe { host.as_ref() }, unsafe { length.as_mut() }) else {
+        return ptr::null();
+    };
+    *length = host.command.len();
+    if *length == 0 {
+        ptr::null()
+    } else {
+        host.command.as_ptr()
+    }
+}
+
+/// # Safety
+/// `host` must be live and exclusive.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bpp_ffi_egui_command_clear(host: *mut BppEguiHost) {
+    // SAFETY: The caller owns the host.
+    if let Some(host) = unsafe { host.as_mut() } {
+        host.command.clear();
+    }
 }
 
 /// Release a region host, or do nothing for a null pointer.
@@ -427,6 +496,19 @@ pub unsafe extern "C" fn bpp_ffi_egui_frame(
                 .fill(ui.visuals().panel_fill)
                 .stroke(ui.visuals().window_stroke);
             ::egui::CentralPanel::default().frame(panel).show(ui, |ui| {
+                if let Some(model) = &host.paint_model {
+                    if let Some(action) = host.paint.show(ui, model)
+                        && host.command.is_empty()
+                    {
+                        host.command = serde_json::json!({
+                            "material": model.material, "object": model.object,
+                            "revision": model.revision, "action": action,
+                        })
+                        .to_string()
+                        .into_bytes();
+                    }
+                    return;
+                }
                 ui.heading(host.region.title());
                 ui.separator();
                 ui.label("Shared Vulkan region");

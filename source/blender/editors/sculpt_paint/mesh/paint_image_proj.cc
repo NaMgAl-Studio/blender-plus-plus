@@ -4928,7 +4928,7 @@ static bool partial_redraw_array_merge(ImagePaintPartialRedraw *pr,
 }
 
 /* Loop over all images on this mesh and update any we have touched */
-static bool project_image_refresh_tagged(ProjPaintState *ps)
+static bool project_image_refresh_tagged(const bContext *C, ProjPaintState *ps)
 {
   ImagePaintPartialRedraw *pr;
   ProjPaintImage *projIma;
@@ -4942,7 +4942,7 @@ static bool project_image_refresh_tagged(ProjPaintState *ps)
         pr = &(projIma->partRedrawRect[i]);
         if (BLI_rcti_is_valid(&pr->dirty_region)) {
           set_imapaintpartial(pr);
-          imapaint_image_update(nullptr, projIma->ima, projIma->ibuf, &projIma->iuser, true);
+          imapaint_image_update(C, nullptr, projIma->ima, projIma->ibuf, &projIma->iuser, true);
           redraw = true;
         }
 
@@ -5983,7 +5983,7 @@ static bool project_paint_op(void *state, const float lastpos[2], const float po
   return touch_any;
 }
 
-static void paint_proj_stroke_ps(const bContext * /*C*/,
+static void paint_proj_stroke_ps(const bContext *C,
                                  void *ps_handle_p,
                                  const float prev_pos[2],
                                  const float pos[2],
@@ -6054,7 +6054,7 @@ static void paint_proj_stroke_ps(const bContext * /*C*/,
 
   if (project_paint_op(ps, prev_pos, pos)) {
     ps_handle->need_redraw = true;
-    project_image_refresh_tagged(ps);
+    project_image_refresh_tagged(C, ps);
   }
 }
 
@@ -6300,7 +6300,7 @@ void *paint_proj_new_stroke(bContext *C,
 
     ps->source = (ps->brush_type == IMAGE_PAINT_BRUSH_TYPE_FILL) ? PROJ_SRC_VIEW_FILL :
                                                                    PROJ_SRC_VIEW;
-    project_image_refresh_tagged(ps);
+    project_image_refresh_tagged(C, ps);
 
     /* re-use! */
     if (i != 0) {
@@ -6475,7 +6475,7 @@ static wmOperatorStatus texture_paint_camera_project_exec(bContext *C, wmOperato
 
   project_paint_op(&ps, lastpos, pos);
 
-  project_image_refresh_tagged(&ps);
+  project_image_refresh_tagged(C, &ps);
 
   for (a = 0; a < ps.image_tot; a++) {
     BKE_image_free_gputextures(ps.projImages[a].ima);

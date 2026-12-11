@@ -672,6 +672,41 @@ static PyObject *studio_region_set(PyObject * /*self*/, PyObject *show)
   Py_RETURN_NONE;
 }
 
+static PyObject *studio_model_set(PyObject * /*self*/, PyObject *value)
+{
+  if (!bpy_alloy_check_main()) {
+    return nullptr;
+  }
+  char *data;
+  Py_ssize_t length;
+  if (PyBytes_AsStringAndSize(value, &data, &length) == -1) {
+    return nullptr;
+  }
+  switch (ED_alloy_studio_model_set(BPY_context_get(), StringRef(data, length))) {
+    case AlloyStudioModelResult::Updated:
+      Py_RETURN_TRUE;
+    case AlloyStudioModelResult::Waiting:
+      Py_RETURN_FALSE;
+    case AlloyStudioModelResult::Rejected:
+      PyErr_SetString(PyExc_ValueError, "The hosted studio rejected its model");
+      return nullptr;
+  }
+  BLI_assert_unreachable();
+  return nullptr;
+}
+
+static PyObject *studio_command_take(PyObject * /*self*/, PyObject * /*unused*/)
+{
+  if (!bpy_alloy_check_main()) {
+    return nullptr;
+  }
+  const std::string command = ED_alloy_studio_command_take(BPY_context_get());
+  if (command.empty()) {
+    Py_RETURN_NONE;
+  }
+  return PyBytes_FromStringAndSize(command.data(), Py_ssize_t(command.size()));
+}
+
 static PyMethodDef alloy_methods[] = {
     {"snapshot", snapshot, METH_O, "Capture a generation-checked original datablock."},
     {"validate_snapshot", validate_snapshot, METH_VARARGS, "Reject stale or noneditable snapshots."},
@@ -680,6 +715,8 @@ static PyMethodDef alloy_methods[] = {
      METH_NOARGS,
      "Return the current editor's studio visibility, or None when unavailable."},
     {"studio_region_set", studio_region_set, METH_O, "Set studio visibility in the current editor."},
+    {"studio_model_set", studio_model_set, METH_O, "Publish a read-only model to the current studio."},
+    {"studio_command_take", studio_command_take, METH_NOARGS, "Take the current region's pending command."},
     {"place_stem", place_stem, METH_VARARGS, "Resolve a BWF timestamp into a scene frame and delay."},
     {"sync_open", sync_open, METH_VARARGS, "Start a local Alloy Sync worker for the current file."},
     {"sync_close", sync_close, METH_O, "Close an Alloy Sync connection."},

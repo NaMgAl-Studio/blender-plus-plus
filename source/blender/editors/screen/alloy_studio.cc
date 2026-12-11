@@ -56,6 +56,7 @@ struct StudioRegion {
   bool opened_sidebar;
   GPUAlloyVulkanContext device = {};
   BppEguiHost *host = nullptr;
+  std::string model;
   gpu::Shader *shader = nullptr;
   Map<uint64_t, gpu::Texture *> textures;
   wmTimer *timer = nullptr;
@@ -77,6 +78,7 @@ struct StudioRegion {
     }
     bpp_ffi_egui_close(host);
     host = nullptr;
+    model.clear();
     drawing = false;
     hovered = false;
     keyboard = false;
@@ -624,6 +626,45 @@ bool ED_alloy_studio_region_set(bContext *C, const bool show)
   }
   ED_area_tag_redraw(area);
   return true;
+}
+
+AlloyStudioModelResult ED_alloy_studio_model_set(const bContext *C, const StringRef model)
+{
+  BppEguiRegion kind{};
+  ARegion *region = region_for_context(C, kind);
+  StudioRegion *studio = region ? mounted_regions.lookup_default(region, nullptr) : nullptr;
+  if (!studio || !studio->host) {
+    return AlloyStudioModelResult::Waiting;
+  }
+  if (StringRef(studio->model) == model) {
+    return AlloyStudioModelResult::Updated;
+  }
+  const BppEguiStatus status = bpp_ffi_egui_set_model(
+      studio->host, reinterpret_cast<const uint8_t *>(model.data()), model.size());
+  if (status != BppEguiStatus_Ready) {
+    return AlloyStudioModelResult::Rejected;
+  }
+  studio->model.assign(model.data(), model.size());
+  ED_region_tag_redraw(region);
+  return AlloyStudioModelResult::Updated;
+}
+
+std::string ED_alloy_studio_command_take(const bContext *C)
+{
+  BppEguiRegion kind{};
+  ARegion *region = region_for_context(C, kind);
+  StudioRegion *studio = region ? mounted_regions.lookup_default(region, nullptr) : nullptr;
+  if (!studio || !studio->host) {
+    return {};
+  }
+  size_t length = 0;
+  const uint8_t *data = bpp_ffi_egui_command(studio->host, &length);
+  if (!data) {
+    return {};
+  }
+  std::string command(reinterpret_cast<const char *>(data), length);
+  bpp_ffi_egui_command_clear(studio->host);
+  return command;
 }
 
 bool ED_alloy_studio_region_draw(bContext *C, ARegion *region)

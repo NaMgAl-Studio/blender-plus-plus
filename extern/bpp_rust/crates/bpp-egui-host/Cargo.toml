@@ -15,6 +15,7 @@ bpp-theme.workspace = true
 egui.workspace = true
 image = { workspace = true, optional = true }
 resvg = { workspace = true, optional = true }
+serde.workspace = true
 
 [features]
 launcher = ["dep:image", "dep:resvg"]

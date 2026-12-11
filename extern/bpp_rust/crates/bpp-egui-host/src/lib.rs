@@ -2,6 +2,7 @@
 
 mod frame;
 mod input;
+pub mod paint;
 mod vulkan;
 
 #[cfg(feature = "launcher")]
