@@ -54,6 +54,7 @@ struct StudioRegion {
   ARegion *region;
   wmWindow *window;
   bool opened_sidebar;
+  bool font_picker;
   GPUAlloyVulkanContext device = {};
   BppEguiHost *host = nullptr;
   std::string model;
@@ -88,11 +89,22 @@ struct StudioRegion {
 /* The region's WM handler owns the state and removes it on region/area exit or hide. */
 Map<const ARegion *, StudioRegion *> mounted_regions;
 
-ARegion *region_for_context(const bContext *C, BppEguiRegion &r_kind)
+ARegion *region_for_context(const bContext *C, BppEguiRegion &r_kind, const bool font_picker = false)
 {
   const ScrArea *area = CTX_wm_area(C);
   if (!area || !area->type || (area->flag & AREA_FLAG_OFFSCREEN)) {
     return nullptr;
+  }
+  if (font_picker) {
+    if (!ELEM(area->spacetype, SPACE_PROPERTIES, SPACE_SEQ)) {
+      return nullptr;
+    }
+    r_kind = BppEguiRegion_FontPicker;
+    ARegion *region = BKE_area_find_region_type(area, RGN_TYPE_WINDOW);
+    if (area->spacetype == SPACE_SEQ && (!region || !region->runtime->visible)) {
+      region = BKE_area_find_region_type(area, RGN_TYPE_PREVIEW);
+    }
+    return region;
   }
   int region_type = RGN_TYPE_UI;
   switch (area->spacetype) {
@@ -132,11 +144,24 @@ ARegion *region_for_context(const bContext *C, BppEguiRegion &r_kind)
   return BKE_area_find_region_type(area, region_type);
 }
 
-BppEguiGeometry geometry_for(const ARegion &region)
+struct StudioCanvas {
+  int x;
+  int y;
+  BppEguiGeometry geometry;
+};
+
+StudioCanvas canvas_for(const StudioRegion &studio)
 {
-  return {uint32_t(std::max(0, int(region.winx))),
-          uint32_t(std::max(0, int(region.winy))),
-          std::clamp(float(UI_SCALE_FAC), 0.25f, 8.0f)};
+  const int width = std::max(0, int(studio.region->winx));
+  const int height = std::max(0, int(studio.region->winy));
+  const float scale = std::clamp(float(UI_SCALE_FAC), 0.25f, 8.0f);
+  if (!studio.font_picker) {
+    return {0, 0, {uint32_t(width), uint32_t(height), scale}};
+  }
+  const int margin = int(8 * scale);
+  const int w = std::clamp(width - 2 * margin, 0, int(560 * scale));
+  const int h = std::clamp(height - 2 * margin, 0, int(600 * scale));
+  return {std::max(0, width - w - margin), margin, {uint32_t(w), uint32_t(h), scale}};
 }
 
 void stop_ime(StudioRegion &studio)
@@ -160,7 +185,7 @@ void leave_region(StudioRegion &studio)
   studio.hovered = studio.keyboard = false;
   BppEguiEvent leave{};
   leave.kind = BppEguiEventKind_Leave;
-  bpp_ffi_egui_event(studio.host, geometry_for(*studio.region), leave);
+  bpp_ffi_egui_event(studio.host, canvas_for(studio).geometry, leave);
   ED_region_tag_redraw(studio.region);
 }
 
@@ -245,7 +270,9 @@ int handle_event(bContext *C, const wmEvent *event, void *data)
   }
   BppEguiRegion kind{};
   ScrArea *area = CTX_wm_area(C);
-  if (region_for_context(C, kind) != region || !ED_region_contains_xy(region, event->xy)) {
+  if (region_for_context(C, kind, studio.font_picker) != region ||
+      !ED_region_contains_xy(region, event->xy))
+  {
     leave_region(studio);
     return WM_UI_HANDLER_CONTINUE;
   }
@@ -253,10 +280,17 @@ int handle_event(bContext *C, const wmEvent *event, void *data)
     leave_region(studio);
     return WM_UI_HANDLER_CONTINUE;
   }
-  const BppEguiGeometry geometry = geometry_for(*region);
+  const StudioCanvas canvas = canvas_for(studio);
+  const BppEguiGeometry geometry = canvas.geometry;
+  const int x = event->xy[0] - region->winrct.xmin - canvas.x;
+  const int y = event->xy[1] - region->winrct.ymin - canvas.y;
+  if (x < 0 || y < 0 || x >= int(geometry.width) || y >= int(geometry.height)) {
+    leave_region(studio);
+    return WM_UI_HANDLER_CONTINUE;
+  }
   BppEguiEvent input{};
-  input.x = float(event->xy[0] - region->winrct.xmin);
-  input.y = float(region->winrct.ymax - event->xy[1]);
+  input.x = float(x);
+  input.y = float(int(geometry.height) - 1 - y);
   input.modifiers = ((event->modifier & KM_SHIFT) ? BPP_EGUI_SHIFT : 0) |
                     ((event->modifier & KM_CTRL) ? BPP_EGUI_CTRL : 0) |
                     ((event->modifier & KM_ALT) ? BPP_EGUI_ALT : 0) |
@@ -346,7 +380,7 @@ int handle_event(bContext *C, const wmEvent *event, void *data)
   if (!ISKEYBOARD(event->type) || !ELEM(event->val, KM_PRESS, KM_RELEASE)) {
     return WM_UI_HANDLER_CONTINUE;
   }
-  if (!studio.keyboard && region->regiontype != RGN_TYPE_WINDOW) {
+  if (!studio.keyboard && (studio.font_picker || region->regiontype != RGN_TYPE_WINDOW)) {
     return WM_UI_HANDLER_CONTINUE;
   }
 #ifdef __APPLE__
@@ -430,8 +464,9 @@ bool upload_atlases(StudioRegion &studio, const BppEguiFrame &frame)
   return true;
 }
 
-bool draw_packets(StudioRegion &studio, const BppEguiFrame &frame, const BppEguiGeometry geometry)
+bool draw_packets(StudioRegion &studio, const BppEguiFrame &frame, const StudioCanvas canvas)
 {
+  const BppEguiGeometry geometry = canvas.geometry;
   if (frame.vertex_count == 0 || frame.index_count == 0 || frame.index_count % 3 != 0 ||
       frame.draw_count == 0)
   {
@@ -472,10 +507,12 @@ bool draw_packets(StudioRegion &studio, const BppEguiFrame &frame, const BppEgui
   GPU_matrix_push();
   GPU_matrix_push_projection();
   GPU_matrix_identity_set();
-  GPU_matrix_ortho_set(0.0f,
-                      float(geometry.width) / frame.pixels_per_point,
-                      float(geometry.height) / frame.pixels_per_point,
-                      0.0f,
+  const float scale = frame.pixels_per_point;
+  const int top = canvas.y + int(geometry.height);
+  GPU_matrix_ortho_set(-float(canvas.x) / scale,
+                      float(studio.region->winx - canvas.x) / scale,
+                      float(top) / scale,
+                      float(top - studio.region->winy) / scale,
                       -1.0f,
                       1.0f);
   GPU_blend(GPU_BLEND_ALPHA_PREMULT);
@@ -486,8 +523,8 @@ bool draw_packets(StudioRegion &studio, const BppEguiFrame &frame, const BppEgui
   gpu::Texture *bound = nullptr;
   for (size_t i = 0; i < frame.draw_count; i++) {
     const BppEguiDraw &packet = frame.draws[i];
-    const int x = int(packet.scissor_min[0]);
-    const int y = int(geometry.height - packet.scissor_min[1] - packet.scissor_size[1]);
+    const int x = canvas.x + int(packet.scissor_min[0]);
+    const int y = canvas.y + int(geometry.height - packet.scissor_min[1] - packet.scissor_size[1]);
     const int x0 = std::max(scissor[0], x);
     const int y0 = std::max(scissor[1], y);
     const int x1 = std::min(scissor[0] + scissor[2], x + int(packet.scissor_size[0]));
@@ -515,10 +552,10 @@ bool draw_packets(StudioRegion &studio, const BppEguiFrame &frame, const BppEgui
   return true;
 }
 
-bool draw_frame(bContext *C, StudioRegion &studio, const BppEguiGeometry geometry)
+bool draw_frame(bContext *C, StudioRegion &studio, const StudioCanvas canvas)
 {
   const BppEguiFrame frame = bpp_ffi_egui_frame(
-      studio.host, geometry, BLI_time_now_seconds(), uint32_t(GPU_max_texture_size()));
+      studio.host, canvas.geometry, BLI_time_now_seconds(), uint32_t(GPU_max_texture_size()));
   if (frame.status != BppEguiStatus_Ready || !upload_atlases(studio, frame)) {
     return false;
   }
@@ -530,7 +567,7 @@ bool draw_frame(bContext *C, StudioRegion &studio, const BppEguiGeometry geometr
     GPU_scissor_test(true);
     GPU_scissor(scissor[0], scissor[1], scissor[2], scissor[3]);
   }
-  if (!draw_packets(studio, frame, geometry)) {
+  if (!draw_packets(studio, frame, canvas)) {
     return false;
   }
   for (size_t i = 0; i < frame.texture_free_count; i++) {
@@ -550,8 +587,9 @@ bool draw_frame(bContext *C, StudioRegion &studio, const BppEguiGeometry geometr
     const rcti &rct = studio.region->winrct;
     const float scale = frame.pixels_per_point;
     wm_window_IME_begin(studio.window,
-                        rct.xmin + int(frame.ime_cursor[0] * scale),
-                        rct.ymax - int((frame.ime_cursor[1] + frame.ime_cursor[3]) * scale),
+                        rct.xmin + canvas.x + int(frame.ime_cursor[0] * scale),
+                        rct.ymin + canvas.y + int(canvas.geometry.height) - 1 -
+                            int((frame.ime_cursor[1] + frame.ime_cursor[3]) * scale),
                         0,
                         0,
                         false);
@@ -574,28 +612,28 @@ bool draw_frame(bContext *C, StudioRegion &studio, const BppEguiGeometry geometr
 
 }  // namespace
 
-AlloyStudioState ED_alloy_studio_region_state(const bContext *C)
+AlloyStudioState ED_alloy_studio_region_state(const bContext *C, const bool font_picker)
 {
   const wmWindow *win = C ? CTX_wm_window(C) : nullptr;
   if (!win || !win->runtime->ghostwin) {
     return AlloyStudioState::Unavailable;
   }
   BppEguiRegion kind{};
-  ARegion *region = region_for_context(C, kind);
+  ARegion *region = region_for_context(C, kind, font_picker);
   if (!region || !GPU_is_init() || GPU_backend_get_type() != GPU_BACKEND_VULKAN) {
     return AlloyStudioState::Unavailable;
   }
   return mounted_regions.contains(region) ? AlloyStudioState::Visible : AlloyStudioState::Hidden;
 }
 
-bool ED_alloy_studio_region_set(bContext *C, const bool show)
+bool ED_alloy_studio_region_set(bContext *C, const bool show, const bool font_picker)
 {
-  if (ED_alloy_studio_region_state(C) == AlloyStudioState::Unavailable) {
+  if (ED_alloy_studio_region_state(C, font_picker) == AlloyStudioState::Unavailable) {
     return false;
   }
   BppEguiRegion kind{};
   ScrArea *area = CTX_wm_area(C);
-  ARegion *region = region_for_context(C, kind);
+  ARegion *region = region_for_context(C, kind, font_picker);
   const ARegion *active = CTX_wm_region(C);
   if (active && (active->runtime->do_draw & RGN_DRAWING)) {
     return false;
@@ -607,7 +645,7 @@ bool ED_alloy_studio_region_set(bContext *C, const bool show)
       region->flag &= ~RGN_FLAG_HIDDEN;
       ED_region_visibility_change_update(C, area, region);
     }
-    studio = MEM_new<StudioRegion>(__func__, region, CTX_wm_window(C), hidden);
+    studio = MEM_new<StudioRegion>(__func__, region, CTX_wm_window(C), hidden, font_picker);
     mounted_regions.add_new(region, studio);
     WM_event_add_ui_handler(nullptr,
                             &region->runtime->handlers,
@@ -628,10 +666,12 @@ bool ED_alloy_studio_region_set(bContext *C, const bool show)
   return true;
 }
 
-AlloyStudioModelResult ED_alloy_studio_model_set(const bContext *C, const StringRef model)
+AlloyStudioModelResult ED_alloy_studio_model_set(const bContext *C,
+                                               const StringRef model,
+                                               const bool font_picker)
 {
   BppEguiRegion kind{};
-  ARegion *region = region_for_context(C, kind);
+  ARegion *region = region_for_context(C, kind, font_picker);
   StudioRegion *studio = region ? mounted_regions.lookup_default(region, nullptr) : nullptr;
   if (!studio || !studio->host) {
     return AlloyStudioModelResult::Waiting;
@@ -649,10 +689,10 @@ AlloyStudioModelResult ED_alloy_studio_model_set(const bContext *C, const String
   return AlloyStudioModelResult::Updated;
 }
 
-std::string ED_alloy_studio_command_take(const bContext *C)
+std::string ED_alloy_studio_command_take(const bContext *C, const bool font_picker)
 {
   BppEguiRegion kind{};
-  ARegion *region = region_for_context(C, kind);
+  ARegion *region = region_for_context(C, kind, font_picker);
   StudioRegion *studio = region ? mounted_regions.lookup_default(region, nullptr) : nullptr;
   if (!studio || !studio->host) {
     return {};
@@ -667,16 +707,17 @@ std::string ED_alloy_studio_command_take(const bContext *C)
   return command;
 }
 
-bool ED_alloy_studio_region_draw(bContext *C, ARegion *region)
+bool ED_alloy_studio_region_draw(bContext *C, ARegion *region, const bool overlay)
 {
   StudioRegion *studio = mounted_regions.lookup_default(region, nullptr);
-  if (!studio) {
+  if (!studio || studio->font_picker != overlay) {
     return false;
   }
   BppEguiRegion kind{};
   GPUAlloyVulkanContext device;
-  const BppEguiGeometry geometry = geometry_for(*region);
-  if (region_for_context(C, kind) != region || geometry.width < 2 || geometry.height < 2 ||
+  const StudioCanvas canvas = canvas_for(*studio);
+  if (region_for_context(C, kind, studio->font_picker) != region || canvas.geometry.width < 2 ||
+      canvas.geometry.height < 2 ||
       !GPU_alloy_studio_context_get(device))
   {
     leave_region(*studio);
@@ -701,7 +742,7 @@ bool ED_alloy_studio_region_draw(bContext *C, ARegion *region)
   if (studio->failed) {
     return false;
   }
-  if (studio->shader && draw_frame(C, *studio, geometry)) {
+  if (studio->shader && draw_frame(C, *studio, canvas)) {
     studio->drawing = true;
     return true;
   }
@@ -723,7 +764,7 @@ void ED_alloy_studio_region_leave(wmWindow *win, ARegion *region)
 bool ED_alloy_studio_region_owns_hit_rect(const ARegion *region)
 {
   const StudioRegion *studio = mounted_regions.lookup_default(region, nullptr);
-  return studio && studio->drawing && region->runtime->visible;
+  return studio && !studio->font_picker && studio->drawing && region->runtime->visible;
 }
 
 }  // namespace blender

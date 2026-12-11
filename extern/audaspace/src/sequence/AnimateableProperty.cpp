@@ -57,6 +57,22 @@ int AnimateableProperty::getCount() const
 	return m_count;
 }
 
+bool AnimateableProperty::snapshotFrom(AnimateableProperty& source, std::size_t& remainingBytes)
+{
+	assert(this != &source && m_count == source.m_count);
+	std::scoped_lock lock(m_mutex, source.m_mutex);
+	const auto size = static_cast<std::size_t>(source.m_isAnimated ? source.getSize() :
+	                                           m_count * sizeof(sample_t));
+	if(size > remainingBytes)
+		return false;
+	resize(size);
+	std::memcpy(Buffer::getBuffer(), source.Buffer::getBuffer(), size);
+	m_isAnimated = source.m_isAnimated;
+	m_unknown = source.m_unknown;
+	remainingBytes -= size;
+	return true;
+}
+
 void AnimateableProperty::write(const float* data)
 {
 	std::lock_guard<std::recursive_mutex> lock(m_mutex);

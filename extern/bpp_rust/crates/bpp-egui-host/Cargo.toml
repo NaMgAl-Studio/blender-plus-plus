@@ -11,7 +11,9 @@ publish = false
 
 [dependencies]
 ash.workspace = true
+bpp-fonts = { path = "../bpp-fonts" }
 bpp-theme.workspace = true
+bpp-vse = { path = "../bpp-vse" }
 egui.workspace = true
 image = { workspace = true, optional = true }
 resvg = { workspace = true, optional = true }

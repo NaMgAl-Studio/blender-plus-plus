@@ -711,6 +711,24 @@ class SpatialSequence final : public aud::Sequence {
     cv_.notify_one();
   }
 
+  const char *status() const
+  {
+    if (failed_.load()) {
+      return "Steam Audio: Failed; using native audio";
+    }
+    if (rejected_geometry_) {
+      return "Steam Audio: Geometry rejected; using native audio";
+    }
+    if (!listener_ || pending_.empty()) {
+      return "Steam Audio: Waiting for a camera and an opt-in mono 48 kHz speaker";
+    }
+    const uint64_t epoch = epoch_.load();
+    const bool ready = std::any_of(pending_.begin(), pending_.end(), [epoch](const auto &route) {
+      return route.second.voice->epoch.load(std::memory_order_acquire) == epoch;
+    });
+    return ready ? "Steam Audio: Spatial response ready" : "Steam Audio: Preparing spatial response";
+  }
+
   void shutdown()
   {
     if (worker_.joinable()) {
@@ -756,6 +774,14 @@ void alloy_audio_scene_shutdown(const AUD_Sequence &sequence)
   if (SpatialSequence *spatial = spatial_sequence(sequence)) {
     spatial->shutdown();
   }
+}
+
+const char *alloy_audio_scene_status(const AUD_Sequence &sequence)
+{
+  if (const SpatialSequence *spatial = spatial_sequence(sequence)) {
+    return spatial->status();
+  }
+  return "Steam Audio: Native audio (spatial SDK not configured for this scene)";
 }
 
 AUD_Sound alloy_audio_speaker_sound(Depsgraph &depsgraph,

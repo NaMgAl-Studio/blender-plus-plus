@@ -283,6 +283,8 @@ class DATA_PT_font(CurveButtonsPanelText, Panel):
     bl_options = {'DEFAULT_CLOSED'}
 
     def draw(self, context):
+        from .space_alloy_fonts import draw_font_picker
+
         layout = self.layout
 
         text = context.curve
@@ -301,6 +303,7 @@ class DATA_PT_font(CurveButtonsPanelText, Panel):
         row = layout.split(factor=0.25)
         row.label(text="Bold & Italic")
         row.template_ID(text, "font_bold_italic", open="font.open", unlink="font.unlink")
+        draw_font_picker(layout, context)
 
         if mode == 'EDIT_TEXT':
             layout.separator()

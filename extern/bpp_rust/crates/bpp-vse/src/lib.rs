@@ -1,9 +1,14 @@
 //! Bounded interchange and finishing math. Blender's native Sequencer owns edits and pixels.
 
+mod captions;
 mod fcpxml;
+mod loudness;
 mod time;
+pub mod velocity;
 
+pub use captions::{Caption, CaptionFormat, MAX_CAPTION_BYTES, write_captions};
 pub use fcpxml::{Clip, Marker, Media, Timeline, read_fcpxml, write_fcpxml};
+pub use loudness::{Loudness, MAX_METER_FRAMES, METER_RATE, Meter};
 pub use time::Time;
 
 use std::fmt;
@@ -16,6 +21,8 @@ pub enum EditError {
     Time,
     Format(String),
     InvalidGrade,
+    InvalidCaption(&'static str),
+    InvalidAudio(&'static str),
 }
 
 impl fmt::Display for EditError {
@@ -27,6 +34,8 @@ impl fmt::Display for EditError {
             Self::InvalidGrade => {
                 f.write_str("grade requires finite exposure and blend values within bounds")
             }
+            Self::InvalidCaption(detail) => write!(f, "Caption export: {detail}"),
+            Self::InvalidAudio(detail) => write!(f, "Role meter: {detail}"),
         }
     }
 }

@@ -27,6 +27,7 @@
 
 #include <mutex>
 #include <list>
+#include <cstddef>
 
 AUD_NAMESPACE_BEGIN
 
@@ -147,6 +148,9 @@ public:
 	 * Returns this object cast as a Buffer.
 	 */
 	const Buffer& getBuffer();
+
+	/** Copy the evaluated data, with an allocation budget shared by the caller. */
+	bool snapshotFrom(AnimateableProperty& source, std::size_t& remainingBytes);
 };
 
 AUD_NAMESPACE_END

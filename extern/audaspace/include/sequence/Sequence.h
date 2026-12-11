@@ -154,6 +154,13 @@ public:
 	std::shared_ptr<SequenceEntry> add(std::shared_ptr<ISound> sound, double begin, double end, double skip);
 
 	/**
+	 * Copies a non-spatial entry and its animation into a separate analysis sequence.
+	 * Returns null if the source has no sound or the animation budget is exhausted.
+	 */
+	std::shared_ptr<SequenceEntry> addSnapshot(const std::shared_ptr<SequenceEntry>& source,
+	                                          std::size_t& remainingBytes);
+
+	/**
 	 * Removes an entry from the scene.
 	 * \param entry The entry to remove.
 	 */

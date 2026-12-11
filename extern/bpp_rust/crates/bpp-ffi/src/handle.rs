@@ -25,6 +25,8 @@ pub enum HandleKind {
     Sequence = 5,
     /// `Speaker` (`DNA_speaker_types.h`).
     Speaker = 6,
+    Action = 7,
+    Curve = 8,
 }
 
 impl HandleKind {
@@ -38,6 +40,8 @@ impl HandleKind {
             4 => Some(Self::Image),
             5 => Some(Self::Sequence),
             6 => Some(Self::Speaker),
+            7 => Some(Self::Action),
+            8 => Some(Self::Curve),
             _ => None,
         }
     }
@@ -51,6 +55,8 @@ impl HandleKind {
             Self::Image => "Image",
             Self::Sequence => "Sequence",
             Self::Speaker => "Speaker",
+            Self::Action => "Action",
+            Self::Curve => "Curve",
         }
     }
 
@@ -63,6 +69,8 @@ impl HandleKind {
             Self::Image => c"Image",
             Self::Sequence => c"Sequence",
             Self::Speaker => c"Speaker",
+            Self::Action => c"Action",
+            Self::Curve => c"Curve",
         }
     }
 }

@@ -63,8 +63,9 @@ PyObject *font_resolve(PyObject *, PyObject *args)
   }
   const BppFontView view = bpp_ffi_font_view(verified.get());
   const std::string filepath(reinterpret_cast<const char *>(view.path.data), view.path.len);
-  VFont *font = BKE_vfont_load_packed(
-      G_MAIN, filepath.c_str(), {view.bytes.data, int64_t(view.bytes.len)});
+  bool exists;
+  VFont *font = BKE_vfont_load_exists(
+      G_MAIN, filepath.c_str(), {view.bytes.data, int64_t(view.bytes.len)}, &exists);
   if (!font) {
     PyErr_SetString(PyExc_ValueError, "Blender could not load the verified packed font");
     return nullptr;
@@ -73,17 +74,23 @@ PyObject *font_resolve(PyObject *, PyObject *args)
   id_us_min(&font->id);
   PyObject *object = pyrna_struct_CreatePyObject(&pointer);
   if (!object) {
-    BKE_id_free(G_MAIN, &font->id);
+    if (!exists) {
+      BKE_id_free(G_MAIN, &font->id);
+    }
     return nullptr;
   }
   PyObject *result = Py_BuildValue(
       "(Oy#)", object, reinterpret_cast<const char *>(view.info.data), Py_ssize_t(view.info.len));
   Py_DECREF(object);
-  if (!result) {
+  if (!result && !exists) {
     BKE_id_free(G_MAIN, &font->id);
+  }
+  if (!result) {
     return nullptr;
   }
-  WM_main_add_notifier(NC_ID | NA_ADDED, nullptr);
+  if (!exists) {
+    WM_main_add_notifier(NC_ID | NA_ADDED, nullptr);
+  }
   return result;
 }
 

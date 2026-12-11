@@ -5,6 +5,8 @@ use std::ptr;
 use std::slice;
 
 use ::egui::{Event, ImeEvent, Key, Modifiers, MouseWheelUnit, PointerButton, TextureId};
+use bpp_egui_host::finishing::{CurveModel, FinishingInspector, FinishingModel, VelocityCanvas};
+use bpp_egui_host::fonts::{FontModel, FontPicker};
 use bpp_egui_host::matgraph::{GraphEditor, GraphModel};
 use bpp_egui_host::paint::{PaintInspector, PaintModel};
 use bpp_egui_host::{BorrowedVulkan, EguiRegionHost, Frame, FrameGeometry, HostError, InputEvent};
@@ -43,6 +45,7 @@ pub enum BppEguiRegion {
     MaterialCanvas = 2,
     VelocityCanvas = 3,
     FinishingInspector = 4,
+    FontPicker = 5,
 }
 
 impl BppEguiRegion {
@@ -52,6 +55,7 @@ impl BppEguiRegion {
             2 => Self::MaterialCanvas,
             3 => Self::VelocityCanvas,
             4 => Self::FinishingInspector,
+            5 => Self::FontPicker,
             _ => return None,
         })
     }
@@ -62,6 +66,7 @@ impl BppEguiRegion {
             Self::MaterialCanvas => "Texture Graph",
             Self::VelocityCanvas => "Velocity Curves",
             Self::FinishingInspector => "Finishing Inspector",
+            Self::FontPicker => "Font Specimens",
         }
     }
 }
@@ -220,6 +225,12 @@ pub struct BppEguiHost {
     paint_model: Option<PaintModel>,
     graph: GraphEditor,
     graph_model: Option<GraphModel>,
+    velocity: VelocityCanvas,
+    curve_model: Option<CurveModel>,
+    finishing: FinishingInspector,
+    finishing_model: Option<FinishingModel>,
+    fonts: FontPicker,
+    font_model: Option<FontModel>,
     command: Vec<u8>,
 }
 
@@ -299,6 +310,12 @@ pub unsafe extern "C" fn bpp_ffi_egui_open(
         paint_model: None,
         graph: GraphEditor::default(),
         graph_model: None,
+        velocity: VelocityCanvas::default(),
+        curve_model: None,
+        finishing: FinishingInspector::default(),
+        finishing_model: None,
+        fonts: FontPicker::default(),
+        font_model: None,
         command: Vec::new(),
     }));
     BppEguiStatus::Ready
@@ -314,15 +331,20 @@ pub unsafe extern "C" fn bpp_ffi_egui_set_model(
     data: *const u8,
     length: usize,
 ) -> BppEguiStatus {
-    if data.is_null() || length == 0 || length > 256 * 1024 {
-        return BppEguiStatus::Limit;
-    }
-    // SAFETY: The caller owns the host and supplies length readable bytes.
-    let (Some(host), data) = (unsafe { host.as_mut() }, unsafe {
-        slice::from_raw_parts(data, length)
-    }) else {
+    // SAFETY: The caller owns the host.
+    let Some(host) = (unsafe { host.as_mut() }) else {
         return BppEguiStatus::Invalid;
     };
+    let limit = if matches!(host.region, BppEguiRegion::FontPicker) {
+        2 * 1024 * 1024
+    } else {
+        256 * 1024
+    };
+    if data.is_null() || length == 0 || length > limit {
+        return BppEguiStatus::Limit;
+    }
+    // SAFETY: The caller supplies length readable bytes.
+    let data = unsafe { slice::from_raw_parts(data, length) };
     match host.region {
         BppEguiRegion::PaintInspector => match serde_json::from_slice::<PaintModel>(data) {
             Ok(model) if model.layers.len() <= 32 && model.sets.len() <= 16 => {
@@ -338,7 +360,27 @@ pub unsafe extern "C" fn bpp_ffi_egui_set_model(
             }
             _ => BppEguiStatus::Invalid,
         },
-        _ => BppEguiStatus::Unavailable,
+        BppEguiRegion::VelocityCanvas => match serde_json::from_slice::<CurveModel>(data) {
+            Ok(model) if model.valid() => {
+                host.curve_model = Some(model);
+                BppEguiStatus::Ready
+            }
+            _ => BppEguiStatus::Invalid,
+        },
+        BppEguiRegion::FinishingInspector => match serde_json::from_slice::<FinishingModel>(data) {
+            Ok(model) if model.valid() => {
+                host.finishing_model = Some(model);
+                BppEguiStatus::Ready
+            }
+            _ => BppEguiStatus::Invalid,
+        },
+        BppEguiRegion::FontPicker => match serde_json::from_slice::<FontModel>(data) {
+            Ok(model) if model.valid() => {
+                host.font_model = Some(model);
+                BppEguiStatus::Ready
+            }
+            _ => BppEguiStatus::Invalid,
+        },
     }
 }
 
@@ -500,51 +542,86 @@ pub unsafe extern "C" fn bpp_ffi_egui_frame(
     host.updates.clear();
     host.frees.clear();
     host.frame = None;
-    let frame = host
-        .ui
-        .run_frame(geometry.into(), time_seconds, texture_limit, |ui| {
-            let panel = ::egui::Frame::new()
-                .inner_margin(8)
-                .fill(ui.visuals().panel_fill)
-                .stroke(ui.visuals().window_stroke);
-            ::egui::CentralPanel::default().frame(panel).show(ui, |ui| {
-                if let Some(model) = &host.paint_model {
-                    if let Some(action) = host.paint.show(ui, model)
-                        && host.command.is_empty()
-                    {
-                        host.command = serde_json::json!({
-                            "material": model.material, "object": model.object,
-                            "revision": model.revision, "action": action,
-                        })
-                        .to_string()
-                        .into_bytes();
+    let frame =
+        host.ui
+            .run_frame(geometry.into(), time_seconds, texture_limit, |ui| {
+                let panel = ::egui::Frame::new()
+                    .inner_margin(8)
+                    .fill(ui.visuals().panel_fill)
+                    .stroke(ui.visuals().window_stroke);
+                ::egui::CentralPanel::default().frame(panel).show(ui, |ui| {
+                    if let Some(model) = &host.paint_model {
+                        if let Some(action) = host.paint.show(ui, model)
+                            && host.command.is_empty()
+                        {
+                            host.command = serde_json::json!({
+                                "material": model.material, "object": model.object,
+                                "revision": model.revision, "action": action,
+                            })
+                            .to_string()
+                            .into_bytes();
+                        }
+                        return;
                     }
-                    return;
-                }
-                if let Some(model) = &host.graph_model {
-                    if let Some(action) = host.graph.show(ui, model)
-                        && host.command.is_empty()
-                    {
-                        host.command = serde_json::json!({
-                            "material": model.material, "object": model.object,
-                            "revision": model.revision, "action": action,
-                        })
-                        .to_string()
-                        .into_bytes();
+                    if let Some(model) = &host.graph_model {
+                        if let Some(action) = host.graph.show(ui, model)
+                            && host.command.is_empty()
+                        {
+                            host.command = serde_json::json!({
+                                "material": model.material, "object": model.object,
+                                "revision": model.revision, "action": action,
+                            })
+                            .to_string()
+                            .into_bytes();
+                        }
+                        return;
                     }
-                    return;
-                }
-                ui.heading(host.region.title());
-                ui.separator();
-                ui.label("Shared Vulkan region");
-                ui.image((host.sample.id(), ::egui::vec2(32.0, 32.0)));
-                ui.add(
-                    ::egui::TextEdit::singleline(&mut host.input_sample)
-                        .hint_text("Keyboard and IME input")
-                        .char_limit(512),
-                );
+                    if let Some(model) = &host.curve_model {
+                        if let Some(action) = host.velocity.show(ui, model)
+                            && host.command.is_empty()
+                        {
+                            host.command = serde_json::json!({
+                                "scene": model.scene, "owner": model.owner,
+                                "revision": model.revision, "action": action,
+                            })
+                            .to_string()
+                            .into_bytes();
+                        }
+                        return;
+                    }
+                    if let Some(model) = &host.finishing_model {
+                        if let Some(action) = host.finishing.show(ui, model)
+                            && host.command.is_empty()
+                        {
+                            host.command = serde_json::json!({
+                                "scene": model.scene, "revision": model.revision, "action": action,
+                            })
+                            .to_string()
+                            .into_bytes();
+                        }
+                        return;
+                    }
+                    if let Some(model) = &host.font_model {
+                        if let Some(action) = host.fonts.show(ui, model)
+                            && host.command.is_empty()
+                        {
+                            host.command = serde_json::json!({
+                            "target": model.target, "revision": model.revision, "action": action,
+                        }).to_string().into_bytes();
+                        }
+                        return;
+                    }
+                    ui.heading(host.region.title());
+                    ui.separator();
+                    ui.label("Shared Vulkan region");
+                    ui.image((host.sample.id(), ::egui::vec2(32.0, 32.0)));
+                    ui.add(
+                        ::egui::TextEdit::singleline(&mut host.input_sample)
+                            .hint_text("Keyboard and IME input")
+                            .char_limit(512),
+                    );
+                });
             });
-        });
     let frame = match frame {
         Ok(frame) => frame,
         Err(error) => return BppEguiFrame::empty(error.into()),

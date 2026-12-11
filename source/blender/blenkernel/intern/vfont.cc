@@ -352,12 +352,28 @@ VFont *BKE_vfont_load(Main *bmain, const char *filepath)
   return vfont;
 }
 
-VFont *BKE_vfont_load_packed(Main *bmain, const char *filepath, const Span<const uint8_t> bytes)
+VFont *BKE_vfont_load_exists(Main *bmain,
+                            const char *filepath,
+                            const Span<const uint8_t> bytes,
+                            bool *r_exists)
 {
+  *r_exists = false;
   if (bytes.is_empty() || bytes.size() > std::numeric_limits<int>::max() ||
       strlen(filepath) >= sizeof(VFont::filepath))
   {
     return nullptr;
+  }
+  /* The path alone cannot identify a verified face: the source may have been replaced. */
+  for (VFont &existing : bmain->fonts) {
+    const PackedFile *packed = existing.packedfile;
+    if (!ID_IS_LINKED(&existing.id) && !ID_IS_OVERRIDE_LIBRARY(&existing.id) && packed &&
+        packed->size == bytes.size() && BLI_path_cmp(existing.filepath, filepath) == 0 &&
+        memcmp(packed->data, bytes.data(), size_t(bytes.size())) == 0)
+    {
+      *r_exists = true;
+      id_us_plus(&existing.id);
+      return &existing;
+    }
   }
   void *copy = MEM_new_uninitialized(size_t(bytes.size()), "Verified font bytes");
   memcpy(copy, bytes.data(), size_t(bytes.size()));

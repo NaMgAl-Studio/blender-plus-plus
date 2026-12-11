@@ -12,5 +12,8 @@ PyMethodDef *bpy_alloy_font_methods();
 PyMethodDef *bpy_alloy_material_methods();
 PyMethodDef *bpy_alloy_paint_methods();
 PyMethodDef *bpy_alloy_vse_methods();
+PyObject *bpy_alloy_meter_start(PyObject *, PyObject *);
+PyObject *bpy_alloy_meter_poll(PyObject *, PyObject *);
+PyObject *bpy_alloy_meter_cancel(PyObject *, PyObject *);
 
 }  // namespace blender

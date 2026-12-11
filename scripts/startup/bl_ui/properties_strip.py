@@ -364,6 +364,8 @@ class STRIP_PT_effect_text_style(StripButtonsPanel, Panel):
         return strip.type == 'TEXT'
 
     def draw(self, context):
+        from .space_alloy_fonts import draw_font_picker
+
         strip = context.active_strip
         layout = self.layout
         layout.use_property_split = True
@@ -374,6 +376,7 @@ class STRIP_PT_effect_text_style(StripButtonsPanel, Panel):
         row.template_ID(strip, "font", open="font.open", unlink="font.unlink")
         row.prop(strip, "use_bold", text="", icon='BOLD')
         row.prop(strip, "use_italic", text="", icon='ITALIC')
+        draw_font_picker(col, context)
 
         col.prop(strip, "font_size")
         row = col.row()

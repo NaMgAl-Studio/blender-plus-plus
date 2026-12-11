@@ -16,6 +16,7 @@ track.
 - [x] **Self-updater (`#16`):** `bpp-updater` staged multi-directory swap, rollback, and Topbar/operator integration (`alloy_update.py`).
 - [x] **Dōri live-sync IPC bridge (`#18`):** `bpp-bridge` worker, `bpp_ffi_sync_*` C ABI, `_alloy` bindings, and `tests/python/alloy_bridge.py`.
 - [x] **ArtCraft studio subsystems (`#19`–`#23`):** `bpp-paint` (UDIM/PBR layer stack and brush strokes), `bpp-matgraph` (procedural material graph cooking), `bpp-fonts` (hash-verified multi-script font catalog), `bpp-vse` (FCPXML interchange and scene-linear exposure), and `bpp-audio` (spatial audio simulation and speaker/strip roles).
+- [x] **Shared Vulkan studio and native editor layouts:** Paint uses the native toolbar, Tool Header, and Asset Shelf plus the hosted Texture Sets inspector. Texture Graph mounts in the Node Editor without duplicating shader nodes. VSE Finishing pairs a Graph Editor spline/velocity canvas with Sequencer role meters, caption cues and interchange; Font Specimens opens from native text properties. Hosted writes go through generation-checked commands and native undo.
 - [x] **Opt-in GPU upscaling & temporal denoising (`#25`, open PR on `port/artcraft-upscale`):** `bpp-upscale` dynamic loader, EEVEE Vulkan FSR 4.1.1 INT8 viewport upscaling (`WITH_ALLOY_FSR4`), and Cycles HIP `gfx1035` Temporal-OIDN prefilter (`ALLOY_TEMPORAL_OIDN=1`).
 - [x] **Alloy Deform Rust port (`#26`, open PR on `port/nedo-blender-rust`):** `bpp-deform` cloth/soft-body solver, Divide-and-Truncate contact truncation, SHA-256 verified Apache-2.0 `LearnedOptimizer` `.npz` weights, View3D N-panel UI, `.pc2` and Shape Key baking, and `THIRD_PARTY_NOTICES.md`.
 
@@ -28,9 +29,10 @@ track.
 - [x] Implement **Tone Levels** (`CompositorNodeMangaLevels`), **Ink Line Art** (`CompositorNodeMangaLineArt`), **Screentone & Ink** (`CompositorNodeMangaFinish`), and **Panel Border** (`CompositorNodeMangaPanel`) under `Filter > Manga` (plus `node.add_manga_pipeline`), bundling MIT-licensed `Anime2Sketch` weights at `release/datafiles/models/lineart/ink_lineart.bin` and updating `THIRD_PARTY_NOTICES.md`.
 - [x] Apply a scene-linear HDR highlight roll-off (`x / (1.0 + x)` soft-knee) in **Tone Levels** (`HDR Highlight Roll-Off`) so Cycles and `BLENDERPP_HYBRID` renders preserve highlight gradients instead of clipping flat.
 
-### Milestone 2: UI Wiring Pass for Backend-Complete Subsystems
+### Milestone 2: Studio UI and Device Qualification
 
-- [ ] Add thin native Blender N-panels (standard monochrome Blender icons, zero emojis) exposing existing operators for `Paint` (`bpp-paint`), `Material Graph` (`bpp-matgraph`), and `Audio` (`bpp-audio`), plus Sequencer/Font/Bridge controls where needed.
+- [x] Add editor header toggles and workspace actions for Texture Paint, Material Graph, and VSE Finishing. Add font controls to Text and VSE strip properties and show Steam Audio/Dōri status in Scene and the 3D View.
+- [ ] Qualify native theme parity and hosted input and rendering on the release device/platform matrix.
 - [ ] Verify live EEVEE FSR 4.1.1 INT8 viewport dispatch in GUI mode on the target Vulkan 1.1 device.
 
 ### Milestone 3: EEVEE-Cycles Convergence & `BLENDERPP_HYBRID` Alignment
@@ -43,8 +45,8 @@ track.
 | Track | Sequence | Ready when |
 | --- | --- | --- |
 | Native editing and baking | Take the [5.3 backports](IMPLEMENTATION_RESEARCH.md#blender-53-backport-priorities) for ripple and Blade, conservative UV bake coverage, compositor strip inputs and standard OTIO. | Native undo and older `.blend` files still work; the tests cover actual strip edits, bake margins, effect overrides and interchange losses. |
-| Studio host, paint and materials | Develop the Rust ABI and font catalog in parallel. Reconcile Vulkan before mounting the tool regions. Add the UDIM layer stack and tileable texture cook on Blender's `Image`/`ImBuf` and Principled outputs. | Regions share Blender's device; native UI still works without them. Texture edits survive undo/save/reload and look correct in both preview engines. |
-| VSE finishing and Dōri | After native strip edits and timing tests, add FCPXML, parameter velocity, loudness and caption workflows. Ship role metadata and proxy/BWF round-trip before live sync and Steam Audio. | Fractional and drop-frame timecode align on reimport; ordinary Audaspace playback stays intact without the optional spatial SDK. |
+| Studio host, paint and materials | Shared Vulkan regions, the material-owned UDIM stack, and procedural cooking into Blender images are landed. `.spp` import and full Substance archive compatibility are outside the supported set. | Release qualification covers native fallback, save/reload and undo across both render engines and supported devices. |
+| VSE finishing and Dōri | Native handle and cue editing, stereo role analysis, SRT/WebVTT export, bounded FCPXML exchange and explicit playhead controls are landed. Proxy/BWF automation and continuous transport synchronization remain separate. | Fractional and drop-frame timecode align on reimport; ordinary Audaspace playback stays intact without the optional spatial SDK. |
 | GPU reconstruction | Run the [FSR provider](IMPLEMENTATION_RESEARCH.md#fsr-411-provider-and-setup) on Blender's Vulkan device after the native Vulkan baseline. Start with render-resolution EEVEE inputs and a direct output. Probe Cycles HIP/OIDN interop separately. | Native rendering stays usable without the provider. A GPU capture proves the supported copy-free dispatch path and correct history resets. |
 | Hybrid ray tracing | Use EEVEE HZB and validated off-screen Vulkan ray queries beside Cycles native BVH lookups. Add near-screen and world-probe radiance reuse only after transport ownership and GPU publication are proven. | HZB, ray-query, Cycles BVH and both cache domains pass paired hit, temporal, media, cancellation and stale-publication fixtures; no cache hides P1 transport defects. |
 

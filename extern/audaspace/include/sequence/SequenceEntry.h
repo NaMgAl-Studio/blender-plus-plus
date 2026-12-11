@@ -38,6 +38,7 @@ class ISound;
  */
 class AUD_API SequenceEntry : public ILockable
 {
+	friend class Sequence;
 	friend class SequenceHandle;
 private:
 	/// The status of the entry. Changes every time a non-animated parameter changes.

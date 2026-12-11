@@ -39,32 +39,35 @@ baseline, EEVEE NPR light nodes, and dispersion/anisotropy), `bpp-updater` (`#16
 Dōri live-sync IPC bridge (`#18`), the ArtCraft studio subsystems (`#19`–`#23`), opt-in
 EEVEE FSR 4.1.1 INT8 / Cycles HIP Temporal-OIDN (`#25`), `Alloy Deform` (`#26`), and the
 `bpp-inference` + GPU/CPU Manga compositor pipeline (`Tone Levels`, `Ink Line Art`,
-`Screentone & Ink`, `Panel Border`). Hybrid production rendering (P1–P5), shared DRW
-upscaling, `VK_KHR_ray_query` integration, and thin N-panel UI wiring for backend-complete
-subsystems are tracked in the [roadmap](/docs/ROADMAP.md).
+`Screentone & Ink`, `Panel Border`). The shared Vulkan studio now hosts paint layers,
+procedural texture graphs, finishing panels, and font specimens. Hybrid production
+rendering (P1–P5), shared DRW upscaling, and ray-query integration remain open in the
+[roadmap](/docs/ROADMAP.md).
 
 ## Landed features
 
 | Subsystem | Scope and implementation |
 | --- | --- |
 | Blender 5.3 backports | Native 3D Gaussian Splats (core pointcloud data, Geometry Nodes, importers, EEVEE, Cycles), VSE ripple editing and Blade 2.0, editable compositor effect strips, conservative UV bake margins, OpenTimelineIO import/export, Vulkan 1.1 baseline, EEVEE material lighting nodes, and Principled/Cycles transmission dispersion. |
-| Dōri bridge (`bpp-bridge`) | Live-sync IPC worker, `bpp_ffi_sync_*` C ABI, and `_alloy` Python bindings (`#18`). |
-| Paint (`bpp-paint`) | UDIM/PBR layer stack composition and brush stroke rasterization on Blender `Image` (`ImBuf`) datablocks (`#19`). |
-| Material Graph (`bpp-matgraph`) | Procedural material graph compiler and PBR texture package cooking bound to Principled BSDF sockets (`#20`). |
-| Fonts (`bpp-fonts`) | Multi-script, SHA-256 verified font catalog for 3D text and VSE titles (`#21`). |
-| VSE (`bpp-vse`) | Exact FCPXML interchange and scene-linear exposure grading on compositor modifiers (`#22`). |
-| Audio (`bpp-audio`) | Spatial audio simulation, optional Steam Audio (`libphonon`) loader, and Scene/VSE speaker and strip audio roles (`#23`). |
+| Dōri bridge (`bpp-bridge`) | Local project connection and negotiated playhead exchange, with controls in Finishing and status in Scene and the 3D View (`#18`). |
+| Paint (`bpp-paint`) | Native paint toolbar and Asset Shelf, texture sets, UDIM layers/masks, procedural presets and mesh-map baking. The active texture set binds Blender images to Principled BSDF without replacing user links (`#19`). |
+| Material Graph (`bpp-matgraph`) | Texture Graph mode with procedural nodes, cancelable texture cooking, in-node previews and native PBR output binding. Supports Alloy `.mcmat` packages and a bounded `.sbs` import subset (`#20`). |
+| Fonts (`bpp-fonts`) | Searchable, multi-script font specimens with OpenType and variable-axis previews. SHA-256-verified faces are packed into native 3D text and VSE titles (`#21`). |
+| VSE (`bpp-vse`) | F-Curve splines and velocity in the Graph Editor, Sequencer caption cues with SRT/WebVTT export, and cancelable stereo LUFS/true-peak measurement per role. Includes supported FCPXML interchange and scene-linear exposure grading (`#22`). |
+| Audio (`bpp-audio`) | Spatial audio simulation, optional Steam Audio (`libphonon`) loader and routing status, and speaker/strip audio roles (`#23`). |
 | GPU upscaling (`bpp-upscale`) | Opt-in EEVEE Vulkan FSR 4.1.1 INT8 viewport upscaling (`WITH_ALLOY_FSR4`) and Cycles HIP `gfx1035` Temporal-OIDN prefilter (`ALLOY_TEMPORAL_OIDN=1`) (`#25`). |
 | Alloy Deform (`bpp-deform`) | Rust cloth/soft-body solver, Divide-and-Truncate contact handling, SHA-256 verified Apache-2.0 `LearnedOptimizer` `.npz` weights, material/quality presets, vertex-group maps, View3D N-panel UI, and `.pc2` / Shape Key baking (`#26`). |
 | Neural compositor (`bpp-inference`) | Reusable `BPPNN01` tensor-pack loader with SHA-256 verification and LRU frame cache, bundled MIT-licensed `Anime2Sketch` line-art weights (`ink_lineart.bin`), and native Vulkan GPU / CPU `Tone Levels`, `Ink Line Art`, `Screentone & Ink`, and `Panel Border` compositor nodes (`Filter > Manga`). |
 | Self-updater (`bpp-updater`) | Opt-in release check, archive verification, staged multi-directory swap, and rollback (`#16`). |
 
-The existing Viewport, Outliner, Properties, Node Editors and `scripts/startup/bl_ui/`
-stay in place; the native UI is not being replaced. `egui` is reserved for future studio
-regions mounted into Blender's active Vulkan `VkDevice` and `VkQueue`, where Blender
-still owns frame submission and presentation. A Dōri-derived theme gives native and
-hosted controls the same palette and sharp panel edges (`release/datafiles/userdef/userdef_default_theme.c`
-and `scripts/presets/interface_theme/Douri_Default.xml`).
+Use **Texture Paint**, **Material Graph**, or **VSE Finishing** in the Topbar's studio
+workspace actions. Editor headers toggle the studio regions, and the native font
+properties open Font Specimens for active text. The hosted panels use the sharp-edged
+`bpp-theme` palette and Blender's active Vulkan device and queue. The native editors
+remain available when the host is off or Vulkan is unavailable.
+
+The studio does not import proprietary `.spp` projects. For meter, caption, font,
+and interchange limits, see [implementation research](/docs/IMPLEMENTATION_RESEARCH.md#artcraft-ports-and-the-53-capability-gap).
 
 ## Workspace architecture and P1–P5 roadmap
 

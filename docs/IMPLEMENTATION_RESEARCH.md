@@ -8,9 +8,9 @@ upstream commits identify the changes to evaluate. On `main`, the 10 Blender 5.3
 `bpp-updater`, `bpp-bridge`, the ArtCraft crates (`bpp-paint`, `bpp-matgraph`, `bpp-fonts`,
 `bpp-vse`, `bpp-audio`), `bpp-upscale` (opt-in EEVEE FSR 4.1.1 INT8 & Cycles HIP
 Temporal-OIDN), `bpp-deform`, and `bpp-inference` + the four Manga compositor nodes are
-landed (the `31 / 44` baseline in [status.svg](status.svg)). The Vulkan region host
-is separate from the expanded studio tools it will carry. `BLENDERPP_HYBRID` P1–P5
-production transport remains open.
+landed. The shared Vulkan host and the expanded native studio layouts bring
+[status.svg](status.svg) to `37 / 44` tracks. `BLENDERPP_HYBRID` P1–P5 production
+transport remains open.
 
 The exact landed P1 code, P1-P5 execution map, decision register, and proposed
 EEVEE HZB/Vulkan ray-query/Cycles BVH pipeline are documented in
@@ -235,11 +235,9 @@ material and a missing UDIM.
 Keep the fork's native retiming, F-Curves, scopes, FFmpeg media I/O and Sequencer UI.
 Backport 5.3 ripple editing, Blade 2.0, compositor strip inputs and standard OTIO before
 porting overlapping FilmCraft editing or render code. Keep strip edits in Blender.
-The gap is an integrated FCPXML workflow, strip-focused value *and velocity* controls,
-BS.1770 loudness/true peak, caption generation and finishing effects missing from native VSE.
-Start with FilmCraft's `crates/interchange/src/fcpxml.rs` (1.9–1.11 dialects),
-`crates/audio-dsp/src/loudness.rs` and `crates/time/src/lib.rs`. Defer unsupported interchange
-like `.prproj`, plug-in hosting and any Whisper model distribution.
+The VSE Finishing workspace places the Sequencer and a wide Graph Editor together. The
+engines use FilmCraft's FCPXML dialect, loudness and rational-time contracts as references;
+Blender owns the timeline, F-Curves, undo and playback.
 
 - Map FCPXML assets and connected clips to native movie, image, sound and meta strips using
   the shared implementation behind `SequenceEditor.strips.new_movie/new_image/new_sound`
@@ -256,11 +254,23 @@ like `.prproj`, plug-in hosting and any Whisper model distribution.
   correct premultiplication; keep OCIO display transforms at preview/output. Run surface
   effects on the shared device through Blender's graph. Keep VSE `Strip` and frame caches
   authoritative and invalidate only the changed intervals.
-- Edit native F-Curves from the Graph Editor velocity view by converting slope/influence edits back to
-  keyframe handles. Meter the Audaspace mix and role buses; ordinary peak meters or a waveform
-  are not loudness readings. Run caption inference off the UI/audio threads and convert reviewed
-  cue times to `TextStrip` ranges or `.srt`/`.vtt` export. Compare native VSE and ported output
-  on cuts, retimes and color-managed effects, with one undo step per edit.
+- The Graph Editor's **Velocity Curves** canvas plots the active editable F-Curve and its
+  derivative in value per second. Handle drags and slope/influence edits write to Blender
+  Bezier handles in one undo step. Linear and constant segments are shown; other easing
+  modes, modifiers and drivers are not evaluated in the preview.
+- **Finishing** measures five role buses (Dialogue, Foley, SFX, Score, Ambience) from a
+  bounded, offline 48 kHz stereo Audaspace snapshot. It reports integrated LUFS with
+  BS.1770 K-weighting and absolute/relative gates, plus four-phase Annex 2 estimated true
+  peak. It is a post-strip analysis of the scene range, not a live device meter, surround
+  verifier or spatial mixdown. Driven/NLA volume and pan and pitch-corrected retimes
+  must be baked first. Measurements can be canceled and do not change the audible mix.
+- **Caption Cues** edits unmuted or muted native top-level Text strips through an undoable
+  command and reports locked channels and overlaps. SRT/WebVTT export omits muted cues,
+  keeps exclusive end frames, and uses rational time relative to the scene start. Caption
+  inference and nested-meta authoring are not included.
+- **Interchange** exposes the supported FCPXML subset and the negotiated local Dōri
+  playhead controls. It does not add `.prproj`, plug-in hosting, Whisper models or
+  automatic proxy/BWF exchange.
 
 ### Craft Fonts: reproducible font selection (`bpp-fonts`)
 
@@ -272,13 +282,18 @@ the embed features, bundled fonts, alternate layout engine and upstream test cra
 manifests need a verified file hash, path below the configured font root and a per-family
 license. Honor OFL reserved names if modifying a face.
 
-Resolve the chosen face through `BKE_vfont_load_exists` and assign it through RNA to Blender
-text curve styles or `TextStrip.font`. Blender owns the ID, missing-font diagnostics, packing
-and updates; [effect_text.cc](../source/blender/sequencer/intern/effects/effect_text.cc) already
-bridges `VFont` to BLF for VSE text. Store the catalog key alongside the native assignment for
-interchange. Use the hosted `egui` atlas for picker samples only, on the same Vulkan device;
-the atlas is never the source for a Blender text datablock or an exported title. Test an
-absent font, a substituted file with the same family name and title reload from a packed file.
+Open **Font Specimens** in native Text or VSE strip properties, then choose a local
+manifest and its font root (the checkout root for Craft Fonts). The grid searches family
+and style, intersects selected script filters, and rasterizes live sample text using
+`liga`, `kern`, `smcp`, `tnum`, and supported variable axes. The worker verifies the
+font hash and accompanying license file before building a specimen atlas.
+
+Assignment resolves the verified source bytes through `BKE_vfont_load_exists` and writes
+the packed native `VFont` to the text curve or `TextStrip.font` via RNA. Path matches
+only reuse a font when its packed bytes also match. OpenType feature and axis controls
+affect the specimen, not Blender's title shaping. No catalog assets are bundled.
+Tests cover a substituted file, verified face reuse, save/reload from packed bytes, and
+glyph/outline changes from a ligature switch and weight axis.
 
 ## Gooey reference: compositor and audio features
 
@@ -1058,13 +1073,13 @@ Target development hardware: AMD Ryzen 7 7735HS with Radeon 680M (`gfx1035`), 16
 | --- | --- | --- | --- | --- |
 | Updater (`bpp-updater`) | Complete | `alloy_update.py` | `space_topbar.py` | Wired |
 | Deform (`bpp-deform`) | Complete | `alloy_deform.py` | `space_view3d_alloy_deform.py` | Wired |
-| Audio (`bpp-audio`) | Complete | — | `properties_data_speaker.py`, `properties_strip.py` | Wired (speaker/strip roles; Scene/N-panel spatial routing queued) |
-| Manga Compositor (`bpp-inference`) | Complete | `alloy_manga.py` (`node.add_manga_pipeline`) | `node_add_menu_compositor.py` (`Filter > Manga`) | Wired (`4 / 11` wired subsystems) |
-| VSE (`bpp-vse`) | Complete | `alloy_vse.py` | — | Operators ready (awaiting Sequencer menu/panel UI) |
-| Fonts (`bpp-fonts`) | Complete | `alloy_font.py` | — | Operators ready (awaiting Text/VSE font catalog picker UI) |
-| Material Graph (`bpp-matgraph`) | Bounded importer/cook | `alloy_material.py` | `space_node.py` | Hosted main region; Texture Graph tree mode, palette and interactive cook are Phase 3 |
-| Paint (`bpp-paint`) | Complete | `NODE_OT_alloy_bind_paint_textures` | — | Backend ready (awaiting Image/3D View N-panel layer stack UI) |
-| Bridge (`bpp-bridge`) | Complete | — | — | Backend ready (awaiting thin N-panel / Topbar sync status UI) |
+| Audio (`bpp-audio`) | Optional Steam Audio | — | Speaker/strip properties, Scene and 3D View status | Wired |
+| Manga Compositor (`bpp-inference`) | GPU/CPU pipeline | `alloy_manga.py` (`node.add_manga_pipeline`) | `node_add_menu_compositor.py` (`Filter > Manga`) | Wired |
+| VSE (`bpp-vse`) | FCPXML, velocity, captions, role meters | `alloy_vse.py`, `space_alloy_finishing.py` | Graph Editor canvas and Sequencer inspector | Wired |
+| Fonts (`bpp-fonts`) | Verified local catalog and specimen shaping | `alloy_font.py`, `space_alloy_fonts.py` | Text and VSE font properties | Wired |
+| Material Graph (`bpp-matgraph`) | Bounded importer/cook | `alloy_material.py`, `space_alloy_material.py` | Texture Graph tree mode and hosted canvas | Wired |
+| Paint (`bpp-paint`) | Paint tools, layers, masks, presets, and mesh-map bakes | `space_alloy_paint.py` | Native toolbar, Tool Header, Asset Shelf and hosted Texture Sets sidebar | Wired |
+| Bridge (`bpp-bridge`) | Local IPC and playhead exchange | `space_alloy_finishing.py` | Finishing controls and Scene/3D View status | Wired |
 | Upscale (`bpp-upscale`) | Complete | — | — | Opt-in env/runtime (`WITH_ALLOY_FSR4`, `ALLOY_TEMPORAL_OIDN`); awaiting GUI dispatch verification & UI toggles |
 
 ### Manga Compositor Nodes (`Filter > Manga`)
@@ -1082,11 +1097,10 @@ Four standalone GPU (Vulkan/GLSL compute under `source/blender/compositor/shader
 - **Shared Display-Stage Upscaler:** `bpp-upscale` (`gpu::FsrViewport`) must be lifted from EEVEE's internal render graph to the shared `DRW` / `gpu::Viewport` display stage so EEVEE and Cycles viewports share one upscaler instance.
 - **Locked Resolution, Jitter, and Motion Vectors:** When `BLENDERPP_HYBRID` is active, both EEVEE and Cycles passes must lock to the identical pre-upscale internal resolution (`render_width x render_height`) and share identical per-frame Halton sub-pixel jitter (`taa_jitter`) and motion-vector sign conventions.
 
-### Remaining Open Tracks (`13 / 44` in `docs/status.svg`)
+### Remaining Open Tracks (`7 / 44` in `docs/status.svg`)
 
-1. **Dōri Host:** Shared Vulkan regions and hosted palette are separate from full native `Douri_Default.xml` theme parity (`bpp-bridge` and `bpp-updater` are landed).
-2. **Native Studio UI Wiring:** Tool-specific native and hosted regions for Paint, Texture Graph, VSE and Fonts; Dōri bridge and audio spatial routing status; live GUI FSR 4.1.1 dispatch verification and optional Gooey `TEPD`/`LFGA`/Aubio/TSM ports.
-3. **Hybrid Renderer (`5 / 7` open):** `BLENDERPP_HYBRID` P1–P5 production transport, `P1` E01–E18 interaction matrix, shared `DRW` upscaling, `VK_KHR_ray_query` / Cycles BVH convergence, and P5 signed release packaging.
+1. **Native Studio UI (`2 / 11` open):** Full native theme and platform parity, and live GUI FSR 4.1.1 dispatch verification. Optional Gooey `TEPD`/`LFGA`/Aubio/TSM ports remain proposals.
+2. **Hybrid Renderer (`5 / 7` open):** `BLENDERPP_HYBRID` P1–P5 production transport, `P1` E01–E18 interaction matrix, shared `DRW` upscaling, `VK_KHR_ray_query` / Cycles BVH convergence, and P5 signed release packaging.
 
 ### Licensing & Attribution Architecture
 

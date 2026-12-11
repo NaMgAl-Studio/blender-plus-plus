@@ -687,6 +687,8 @@ class TOPBAR_MT_workspace_menu(Menu):
         from .space_alloy_studio import _alloy
         if _alloy and bpy.ops.screen.alloy_material_workspace.poll():
             layout.operator("screen.alloy_material_workspace")
+        if _alloy and bpy.ops.screen.alloy_finishing_workspace.poll():
+            layout.operator("screen.alloy_finishing_workspace")
         if len(bpy.data.workspaces) <= 1:
             return
 

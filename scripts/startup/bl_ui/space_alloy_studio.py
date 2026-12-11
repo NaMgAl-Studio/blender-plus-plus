@@ -61,19 +61,42 @@ _graph_regions = set()
 
 def _sync():
     from bpy_extras import alloy_matgraph, alloy_paint_studio
+    from bpy_extras import alloy_finishing as finishing
+    from . import space_alloy_finishing, space_alloy_fonts
     from .space_alloy_material import sync_command
 
     active = set()
+    inspectors = set()
     graph_regions = set()
     for window in bpy.context.window_manager.windows:
         for area in window.screen.areas:
-            if area.type not in {'VIEW_3D', 'IMAGE_EDITOR', 'NODE_EDITOR'}:
+            if area.type not in {'VIEW_3D', 'IMAGE_EDITOR', 'NODE_EDITOR',
+                                 'GRAPH_EDITOR', 'SEQUENCE_EDITOR', 'PROPERTIES'}:
                 continue
             region = next((item for item in area.regions if item.type == 'WINDOW'), None)
             if region is None:
                 continue
             with bpy.context.temp_override(window=window, area=area, region=region):
                 key = (window.as_pointer(), area.as_pointer())
+                show_fonts = (area.type in {'PROPERTIES', 'SEQUENCE_EDITOR'} and
+                              _alloy.studio_region_state(True) is True)
+                if show_fonts and space_alloy_fonts.target(bpy.context) is None:
+                    _alloy.studio_region_set(False, True)
+                elif show_fonts:
+                    font_key = (*key, "font")
+                    command = _alloy.studio_command_take(True)
+                    if command is not None:
+                        try:
+                            space_alloy_fonts.sync_command(command.decode("utf-8"))
+                            _messages[font_key] = ""
+                        except finishing.ERRORS as error:
+                            _messages[font_key] = str(error)
+                    if _alloy.studio_region_state(True) is True:
+                        active.add(font_key)
+                        model = space_alloy_fonts.model(bpy.context, _messages.get(font_key, ""))
+                        _alloy.studio_model_set(json.dumps(model, ensure_ascii=False).encode("utf-8"), True)
+                if area.type == 'PROPERTIES':
+                    continue
                 is_graph = area.type == 'NODE_EDITOR' and area.spaces.active.tree_type == alloy_matgraph.TREE_TYPE
                 if area.type == 'NODE_EDITOR' and not is_graph:
                     if key in _graph_regions and _alloy.studio_region_state() is True:
@@ -82,6 +105,7 @@ def _sync():
                 if _alloy.studio_region_state() is not True:
                     continue
                 active.add(key)
+                is_finishing = area.type in {'GRAPH_EDITOR', 'SEQUENCE_EDITOR'}
                 if is_graph:
                     graph_regions.add(key)
                 command = _alloy.studio_command_take()
@@ -90,14 +114,26 @@ def _sync():
                         if is_graph:
                             sync_command(bpy.context, command)
                             _messages[key] = ""
+                        elif is_finishing:
+                            space_alloy_finishing.sync_command(bpy.context, command.decode("utf-8"), key)
+                            _messages[key] = ""
                         else:
                             result = bpy.ops.paint.alloy_studio_edit('EXEC_DEFAULT', True, command=command.decode("utf-8"))
                             _messages[key] = "" if 'FINISHED' in result else "The paint command was not applied."
-                    except alloy_matgraph.ERRORS as error:
+                    except (alloy_matgraph.ERRORS + finishing.ERRORS) as error:
                         _messages[key] = str(error)
-                adapter = alloy_matgraph if is_graph else alloy_paint_studio
-                model = adapter.model(bpy.context, _messages.get(key, ""))
+                message = _messages.get(key, "")
+                if area.type == 'GRAPH_EDITOR':
+                    model = finishing.curve_model(bpy.context, message)
+                elif area.type == 'SEQUENCE_EDITOR':
+                    inspectors.add(key)
+                    state = space_alloy_finishing.inspector(key)
+                    model = finishing.inspector_model(bpy.context, state.meter, state.page, message)
+                else:
+                    adapter = alloy_matgraph if is_graph else alloy_paint_studio
+                    model = adapter.model(bpy.context, message)
                 _alloy.studio_model_set(json.dumps(model, ensure_ascii=False).encode("utf-8"))
+    space_alloy_finishing.prune(inspectors)
     for key in _messages.keys() - active:
         del _messages[key]
     _graph_regions.clear()

@@ -74,6 +74,8 @@ _modules = [
     "space_alloy_studio",
     "space_alloy_paint",
     "space_alloy_material",
+    "space_alloy_finishing",
+    "space_alloy_fonts",
     "space_clip",
     "space_console",
     "space_dopesheet",
@@ -131,6 +133,7 @@ def register():
     properties_paint_common.register()
     space_alloy_paint.register_runtime()
     space_alloy_material.register_runtime()
+    space_alloy_finishing.register_runtime()
 
     from bpy.props import (
         EnumProperty,
@@ -197,6 +200,7 @@ def unregister():
     properties_paint_common.unregister()
     space_alloy_paint.unregister_runtime()
     space_alloy_material.unregister_runtime()
+    space_alloy_finishing.unregister_runtime()
 
     for mod in reversed(_modules_loaded):
         for cls in reversed(mod.classes):

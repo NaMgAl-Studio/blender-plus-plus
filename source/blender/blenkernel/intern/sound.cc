@@ -109,6 +109,19 @@
 
 namespace blender {
 
+const char *BKE_sound_alloy_spatial_status(const Scene *evaluated_scene)
+{
+#ifdef WITH_ALLOY_STEAM_AUDIO
+  if (evaluated_scene && evaluated_scene->runtime->audio.sound_scene) {
+    return bke::alloy_audio_scene_status(evaluated_scene->runtime->audio.sound_scene);
+  }
+  return "Steam Audio: Waiting for scene audio evaluation";
+#else
+  UNUSED_VARS(evaluated_scene);
+  return "Steam Audio: Not available in this build";
+#endif
+}
+
 namespace bke {
 struct SceneAudioRuntime;
 

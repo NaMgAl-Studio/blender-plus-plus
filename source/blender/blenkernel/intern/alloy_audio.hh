@@ -19,6 +19,7 @@ AUD_Sequence alloy_audio_scene_create(aud::Specs specs, float fps, bool muted);
 void alloy_audio_scene_begin(Scene &scene);
 void alloy_audio_scene_submit(Scene &scene);
 void alloy_audio_scene_shutdown(const AUD_Sequence &sequence);
+const char *alloy_audio_scene_status(const AUD_Sequence &sequence);
 AUD_Sound alloy_audio_speaker_sound(Depsgraph &depsgraph,
                                     Scene &scene,
                                     const Object &object,

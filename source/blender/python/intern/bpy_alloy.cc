@@ -41,6 +41,8 @@ enum class AlloyHandleKind : uint32_t {
   Material = 3,
   Image = 4,
   Speaker = 6,
+  Action = 7,
+  Curve = 8,
 };
 
 static short handle_id_type(const uint32_t kind)
@@ -56,6 +58,10 @@ static short handle_id_type(const uint32_t kind)
       return ID_IM;
     case AlloyHandleKind::Speaker:
       return ID_SPK;
+    case AlloyHandleKind::Action:
+      return ID_AC;
+    case AlloyHandleKind::Curve:
+      return ID_CU_LEGACY;
   }
   return 0;
 }
@@ -109,7 +115,9 @@ static PyObject *snapshot(PyObject * /*self*/, PyObject *value)
                                          AlloyHandleKind::Object,
                                          AlloyHandleKind::Material,
                                          AlloyHandleKind::Image,
-                                         AlloyHandleKind::Speaker})
+                                         AlloyHandleKind::Speaker,
+                                         AlloyHandleKind::Action,
+                                         AlloyHandleKind::Curve})
   {
     if (handle_id_type(uint32_t(candidate)) == type) {
       kind = uint32_t(candidate);
@@ -639,12 +647,13 @@ static PyObject *deform_pc2_header(PyObject * /*self*/, PyObject *args)
   return PyBytes_FromStringAndSize(reinterpret_cast<const char *>(header.bytes), sizeof(header.bytes));
 }
 
-static PyObject *studio_region_state(PyObject * /*self*/, PyObject * /*unused*/)
+static PyObject *studio_region_state(PyObject * /*self*/, PyObject *args)
 {
-  if (!bpy_alloy_check_main()) {
+  int font_picker = 0;
+  if (!bpy_alloy_check_main() || !PyArg_ParseTuple(args, "|p:studio_region_state", &font_picker)) {
     return nullptr;
   }
-  switch (ED_alloy_studio_region_state(BPY_context_get())) {
+  switch (ED_alloy_studio_region_state(BPY_context_get(), font_picker)) {
     case AlloyStudioState::Hidden:
       Py_RETURN_FALSE;
     case AlloyStudioState::Visible:
@@ -656,33 +665,37 @@ static PyObject *studio_region_state(PyObject * /*self*/, PyObject * /*unused*/)
   Py_RETURN_NONE;
 }
 
-static PyObject *studio_region_set(PyObject * /*self*/, PyObject *show)
+static PyObject *studio_region_set(PyObject * /*self*/, PyObject *args)
 {
-  if (!bpy_alloy_check_main()) {
+  PyObject *show;
+  int font_picker = 0;
+  if (!bpy_alloy_check_main() ||
+      !PyArg_ParseTuple(args, "O|p:studio_region_set", &show, &font_picker))
+  {
     return nullptr;
   }
   if (!PyBool_Check(show)) {
     PyErr_SetString(PyExc_TypeError, "Expected a boolean studio visibility");
     return nullptr;
   }
-  if (!ED_alloy_studio_region_set(BPY_context_get(), show == Py_True)) {
+  if (!ED_alloy_studio_region_set(BPY_context_get(), show == Py_True, font_picker)) {
     PyErr_SetString(PyExc_RuntimeError, "The Alloy studio requires an active Vulkan editor");
     return nullptr;
   }
   Py_RETURN_NONE;
 }
 
-static PyObject *studio_model_set(PyObject * /*self*/, PyObject *value)
+static PyObject *studio_model_set(PyObject * /*self*/, PyObject *args)
 {
-  if (!bpy_alloy_check_main()) {
-    return nullptr;
-  }
-  char *data;
+  const char *data;
   Py_ssize_t length;
-  if (PyBytes_AsStringAndSize(value, &data, &length) == -1) {
+  int font_picker = 0;
+  if (!bpy_alloy_check_main() ||
+      !PyArg_ParseTuple(args, "y#|p:studio_model_set", &data, &length, &font_picker))
+  {
     return nullptr;
   }
-  switch (ED_alloy_studio_model_set(BPY_context_get(), StringRef(data, length))) {
+  switch (ED_alloy_studio_model_set(BPY_context_get(), StringRef(data, length), font_picker)) {
     case AlloyStudioModelResult::Updated:
       Py_RETURN_TRUE;
     case AlloyStudioModelResult::Waiting:
@@ -695,12 +708,13 @@ static PyObject *studio_model_set(PyObject * /*self*/, PyObject *value)
   return nullptr;
 }
 
-static PyObject *studio_command_take(PyObject * /*self*/, PyObject * /*unused*/)
+static PyObject *studio_command_take(PyObject * /*self*/, PyObject *args)
 {
-  if (!bpy_alloy_check_main()) {
+  int font_picker = 0;
+  if (!bpy_alloy_check_main() || !PyArg_ParseTuple(args, "|p:studio_command_take", &font_picker)) {
     return nullptr;
   }
-  const std::string command = ED_alloy_studio_command_take(BPY_context_get());
+  const std::string command = ED_alloy_studio_command_take(BPY_context_get(), font_picker);
   if (command.empty()) {
     Py_RETURN_NONE;
   }
@@ -712,11 +726,11 @@ static PyMethodDef alloy_methods[] = {
     {"validate_snapshot", validate_snapshot, METH_VARARGS, "Reject stale or noneditable snapshots."},
     {"studio_region_state",
      studio_region_state,
-     METH_NOARGS,
+     METH_VARARGS,
      "Return the current editor's studio visibility, or None when unavailable."},
-    {"studio_region_set", studio_region_set, METH_O, "Set studio visibility in the current editor."},
-    {"studio_model_set", studio_model_set, METH_O, "Publish a read-only model to the current studio."},
-    {"studio_command_take", studio_command_take, METH_NOARGS, "Take the current region's pending command."},
+    {"studio_region_set", studio_region_set, METH_VARARGS, "Set studio visibility in the current editor."},
+    {"studio_model_set", studio_model_set, METH_VARARGS, "Publish a read-only model to the current studio."},
+    {"studio_command_take", studio_command_take, METH_VARARGS, "Take the current region's pending command."},
     {"place_stem", place_stem, METH_VARARGS, "Resolve a BWF timestamp into a scene frame and delay."},
     {"sync_open", sync_open, METH_VARARGS, "Start a local Alloy Sync worker for the current file."},
     {"sync_close", sync_close, METH_O, "Close an Alloy Sync connection."},

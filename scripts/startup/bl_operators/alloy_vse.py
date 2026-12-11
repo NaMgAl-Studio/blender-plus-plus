@@ -44,7 +44,7 @@ class SEQUENCER_OT_alloy_import_fcpxml(Operator, ImportHelper):
         path = bpy.path.abspath(self.filepath)
         root = bpy.path.abspath(self.media_root) if self.media_root else dirname(path)
         try:
-            _created, notes = import_timeline(context.scene, path, media_root=root)
+            _created, notes = import_timeline(context.sequencer_scene or context.scene, path, media_root=root)
         except (OSError, ValueError, RuntimeError) as error:
             self.report({'ERROR'}, str(error))
             return {'CANCELLED'}
@@ -61,14 +61,14 @@ class SEQUENCER_OT_alloy_export_fcpxml(Operator, ExportHelper):
 
     @classmethod
     def poll(cls, context):
-        return bool(context.scene and context.scene.sequence_editor and
-                    context.area and context.area.type == 'SEQUENCE_EDITOR')
+        return bool(context.area and context.area.type == 'SEQUENCE_EDITOR' and
+                    (context.sequencer_scene or context.scene).sequence_editor)
 
     def execute(self, context):
         from bpy_extras.alloy_vse import export_timeline
 
         try:
-            notes = export_timeline(context.scene, bpy.path.abspath(self.filepath))
+            notes = export_timeline(context.sequencer_scene or context.scene, bpy.path.abspath(self.filepath))
         except (OSError, ValueError, RuntimeError) as error:
             self.report({'ERROR'}, str(error))
             return {'CANCELLED'}

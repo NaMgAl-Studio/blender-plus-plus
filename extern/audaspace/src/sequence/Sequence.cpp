@@ -17,6 +17,7 @@
 #include "sequence/Sequence.h"
 #include "sequence/SequenceReader.h"
 #include "sequence/SequenceData.h"
+#include "sequence/SequenceEntry.h"
 
 AUD_NAMESPACE_BEGIN
 
@@ -93,6 +94,25 @@ AnimateableProperty* Sequence::getAnimProperty(AnimateablePropertyType type)
 std::shared_ptr<SequenceEntry> Sequence::add(std::shared_ptr<ISound> sound, double begin, double end, double skip)
 {
 	return m_sequence->add(sound, m_sequence, begin, end, skip);
+}
+
+std::shared_ptr<SequenceEntry> Sequence::addSnapshot(const std::shared_ptr<SequenceEntry>& source,
+                                                     std::size_t& remainingBytes)
+{
+	std::lock_guard<SequenceEntry> lock(*source);
+	if(!source->m_sound || source->m_sequence_data == m_sequence)
+		return {};
+
+	auto copy = add(source->m_sound, source->m_begin, source->m_end, source->m_skip);
+	if(!copy->m_volume.snapshotFrom(source->m_volume, remainingBytes) ||
+	   !copy->m_panning.snapshotFrom(source->m_panning, remainingBytes) ||
+	   !copy->m_pitch.snapshotFrom(source->m_pitch, remainingBytes))
+	{
+		remove(copy);
+		return {};
+	}
+	copy->mute(source->m_muted);
+	return copy;
 }
 
 void Sequence::remove(std::shared_ptr<SequenceEntry> entry)

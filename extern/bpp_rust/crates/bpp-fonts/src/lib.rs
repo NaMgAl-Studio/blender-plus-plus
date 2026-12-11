@@ -1,5 +1,9 @@
-//! Opt-in font catalogs. Verification returns the exact bytes to pack into a native VFont;
-//! glyph layout, fallback policy and drawing belong to Blender.
+//! Opt-in font catalogs and preview specimens. Verification returns the exact bytes to pack
+//! into a native VFont; title layout, fallback policy and drawing belong to Blender.
+
+mod specimen;
+
+pub use specimen::{Axis, Features, SPECIMEN_SIZE, Specimen, render_specimen};
 
 use ring::digest::{SHA256, digest};
 use serde::Serialize;
@@ -52,6 +56,7 @@ pub enum FontError {
     InvalidFace(PathBuf),
     MissingScript(String),
     MissingGlyph(char),
+    Specimen(&'static str),
 }
 
 impl fmt::Display for FontError {
@@ -81,6 +86,7 @@ impl fmt::Display for FontError {
             Self::MissingGlyph(character) => {
                 write!(f, "font has no glyph for U+{:04X}", u32::from(*character))
             }
+            Self::Specimen(detail) => write!(f, "Font specimen: {detail}"),
         }
     }
 }
@@ -383,6 +389,53 @@ mod tests {
         )
         .unwrap();
         directory
+    }
+
+    #[test]
+    fn specimens_use_the_verified_face_and_opentype_ligatures() {
+        let directory = directory();
+        let catalog = FontCatalog::parse(&manifest("Latn, Grek, Cyrl")).unwrap();
+        let render = |liga| {
+            render_specimen(
+                catalog
+                    .resolve(directory.path(), "Roboto", "Regular", "")
+                    .unwrap(),
+                "Office Ελληνικά Текст",
+                Features {
+                    liga,
+                    ..Features::default()
+                },
+                &[],
+            )
+            .unwrap()
+        };
+        let specimen = render(true);
+        assert!(!specimen.missing_glyphs);
+        assert!(specimen.alpha.iter().any(|&alpha| alpha > 127));
+        assert_ne!(specimen.alpha, render(false).alpha);
+    }
+
+    #[test]
+    fn variable_specimens_change_the_outline_without_changing_the_face() {
+        let directory = directory();
+        let catalog = FontCatalog::parse(&manifest("Latn")).unwrap();
+        let render = |axes: &[(String, f32)]| {
+            render_specimen(
+                catalog
+                    .resolve(directory.path(), "Roboto", "Regular", "")
+                    .unwrap(),
+                "Wide 123",
+                Features::default(),
+                axes,
+            )
+            .unwrap()
+        };
+        let normal = render(&[]);
+        let weight = normal.axes.iter().find(|axis| axis.tag == "wght").unwrap();
+        let light = render(&[(weight.tag.clone(), weight.min)]);
+        let heavy = render(&[(weight.tag.clone(), weight.max)]);
+        assert_ne!(light.alpha, heavy.alpha);
+        assert_eq!(normal.alpha, render(&[]).alpha);
     }
 
     #[test]

@@ -153,10 +153,11 @@ if(WITH_ALLOY_STUDIO)
     bpy_alloy.hh
     bpy_alloy_font.cc
     bpy_alloy_material.cc
+    bpy_alloy_meter.cc
     bpy_alloy_paint.cc
     bpy_alloy_vse.cc
   )
-  list(APPEND LIB PRIVATE bpp_studio_ffi bf_editor_screen)
+  list(APPEND LIB PRIVATE bpp_studio_ffi bf::sequencer bf_editor_screen bf_editor_space_graph)
   add_definitions(-DWITH_ALLOY_STUDIO)
 endif()
 
@@ -204,6 +205,12 @@ if(WITH_AUDASPACE)
   if(WITH_PYTHON_NUMPY)
     add_definitions(-DWITH_AUDASPACE_PY)
     list(APPEND LIB bf::dependencies::optional::audaspace)
+  endif()
+  if(WITH_ALLOY_STUDIO AND NOT WITH_SYSTEM_AUDASPACE)
+    set_source_files_properties(bpy_alloy_meter.cc PROPERTIES COMPILE_DEFINITIONS WITH_ALLOY_ROLE_METER)
+    if(NOT WITH_PYTHON_NUMPY)
+      list(APPEND LIB bf::dependencies::optional::audaspace)
+    endif()
   endif()
 endif()
 

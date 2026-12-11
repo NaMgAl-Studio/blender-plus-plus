@@ -241,15 +241,18 @@ def export_timeline(scene, target, *, timecode=Fraction(0), drop_frame=False, fr
     if len(plan["markers"]) != len(scene.timeline_markers):
         notes.append("Omitted timeline markers outside the export range")
     xml = _alloy.vse_fcpxml(1, json.dumps(plan).encode("utf-8"))
-    path = Path(target)
-    with tempfile.NamedTemporaryFile(mode="wb", prefix=".alloy-fcpxml-", dir=path.parent, delete=False) as staged:
+    _write_file(Path(target), xml, ".alloy-fcpxml-")
+    return notes
+
+
+def _write_file(path, payload, prefix):
+    with tempfile.NamedTemporaryFile(mode="wb", prefix=prefix, dir=path.parent, delete=False) as staged:
         try:
-            staged.write(xml)
+            staged.write(payload)
             staged.close()
             os.replace(staged.name, path)
         finally:
             Path(staged.name).unlink(missing_ok=True)
-    return notes
 
 
 def add_exposure(scene, strip, stops, blend):

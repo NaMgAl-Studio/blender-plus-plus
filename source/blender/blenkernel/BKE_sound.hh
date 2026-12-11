@@ -113,6 +113,7 @@ AUD_Device BKE_sound_mixdown(const Scene *scene,
 
 void BKE_sound_create_scene(Scene *scene);
 void BKE_sound_ensure_scene(Scene *scene);
+const char *BKE_sound_alloy_spatial_status(const Scene *evaluated_scene);
 
 void BKE_sound_destroy_scene(Scene *scene);
 

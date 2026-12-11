@@ -1,5 +1,7 @@
 //! UI frames for native Blender regions. The host never owns a Vulkan device or queue.
 
+pub mod finishing;
+pub mod fonts;
 mod frame;
 mod input;
 pub mod matgraph;

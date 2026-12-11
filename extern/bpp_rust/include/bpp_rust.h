@@ -123,6 +123,7 @@ enum BppEguiRegion
   BppEguiRegion_MaterialCanvas = 2,
   BppEguiRegion_VelocityCanvas = 3,
   BppEguiRegion_FinishingInspector = 4,
+  BppEguiRegion_FontPicker = 5,
 };
 #ifndef __cplusplus
 #if __STDC_VERSION__ >= 202311L
@@ -183,6 +184,8 @@ typedef struct BppSyncClient BppSyncClient;
 typedef struct BppVerifiedFont BppVerifiedFont;
 
 typedef struct BppVseBlob BppVseBlob;
+
+typedef struct BppVseMeter BppVseMeter;
 
 typedef struct BppStemPlacement {
   int64_t frame;
@@ -476,6 +479,13 @@ typedef struct BppVseExposure {
   bool valid;
   float effective_stops;
 } BppVseExposure;
+
+typedef struct BppVseLoudness {
+  bool has_lufs;
+  bool has_dbtp;
+  double lufs;
+  double dbtp;
+} BppVseLoudness;
 
 /**
  * C-compatible mirror of the Depsgraph recalc bitmask.
@@ -1112,11 +1122,37 @@ struct BppVsePayload bpp_ffi_vse_fcpxml(uint32_t mode, struct BppBytes input, ui
 
 /**
  * # Safety
+ * `input` and `error` follow the same borrowing contract as `bpp_ffi_vse_fcpxml`.
+ */
+struct BppVsePayload bpp_ffi_vse_captions(uint32_t format, struct BppBytes input, uint8_t *error);
+
+/**
+ * # Safety
  * Free the unique value from `bpp_ffi_vse_fcpxml` after reading the byte view.
  */
 void bpp_ffi_vse_free(struct BppVseBlob *value);
 
 struct BppVseExposure bpp_ffi_vse_exposure(float stops, float blend);
+
+struct BppVseMeter *bpp_ffi_vse_meter_open(uint32_t channels);
+
+/**
+ * # Safety
+ * `meter` is live and exclusive. `pcm` points to `samples` interleaved 48 kHz floats.
+ */
+bool bpp_ffi_vse_meter_push(struct BppVseMeter *meter, const float *pcm, size_t samples);
+
+/**
+ * # Safety
+ * `meter` is a unique, non-null value returned from open. This consumes it.
+ */
+struct BppVseLoudness bpp_ffi_vse_meter_finish(struct BppVseMeter *meter);
+
+/**
+ * # Safety
+ * If non-null, `meter` is a unique, unfinished value returned from open.
+ */
+void bpp_ffi_vse_meter_close(struct BppVseMeter *meter);
 
 #ifdef __cplusplus
 }  // extern "C"

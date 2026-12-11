@@ -15,6 +15,7 @@
 #include "DNA_anim_types.h"
 #include "DNA_object_types.h"
 #include "DNA_scene_types.h"
+#include "DNA_screen_types.h"
 
 #include "MEM_guardedalloc.h"
 
@@ -45,6 +46,7 @@
 #include "RNA_path.hh"
 #include "RNA_prototypes.hh"
 
+#include "ED_alloy_studio.hh"
 #include "ED_anim_api.hh"
 #include "ED_screen.hh"
 #include "ED_undo.hh"
@@ -104,6 +106,27 @@ FCurve *ANIM_graph_context_fcurve(const bContext *C)
   }
 
   return fcu;
+}
+
+PointerRNA ED_alloy_studio_active_curve(const bContext *C)
+{
+  const ScrArea *area = CTX_wm_area(C);
+  if (!area || area->spacetype != SPACE_GRAPH) {
+    return {};
+  }
+  bAnimListElem *element = nullptr;
+  FCurve *curve = nullptr;
+  if (!graph_panel_context(C, &element, &curve)) {
+    return {};
+  }
+  PointerRNA pointer = {};
+  if (curve && element->fcurve_owner_id && element->type == ANIMTYPE_FCURVE && !curve->driver &&
+      !BKE_fcurve_is_protected(*curve))
+  {
+    pointer = RNA_pointer_create_discrete(element->fcurve_owner_id, RNA_FCurve, curve);
+  }
+  MEM_delete(element);
+  return pointer;
 }
 
 static bool graph_panel_poll(const bContext *C, PanelType * /*pt*/)

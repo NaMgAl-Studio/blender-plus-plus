@@ -534,6 +534,9 @@ void ED_region_do_draw(bContext *C, ARegion *region)
   gpu::FrameBuffer *fb = GPU_framebuffer_active_get();
   GPU_framebuffer_bind(fb);
 
+#ifdef WITH_ALLOY_STUDIO
+  ED_alloy_studio_region_draw(C, region, true);
+#endif
   ED_region_draw_cb_draw(C, region, REGION_DRAW_POST_PIXEL);
 
   region_draw_azones(area, region);

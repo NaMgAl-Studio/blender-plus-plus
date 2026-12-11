@@ -36,6 +36,11 @@ impl From<Time> for Parts {
 impl Time {
     pub const ZERO: Self = Self { num: 0, den: 1 };
 
+    pub(crate) fn rounded_millis(self) -> i64 {
+        let den = i128::from(self.den);
+        (i128::from(self.num) * 1000 + den / 2).div_euclid(den) as i64
+    }
+
     pub fn new(num: i64, den: i64) -> Result<Self, EditError> {
         Self::reduce(i128::from(num), i128::from(den))
     }
