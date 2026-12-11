@@ -15,6 +15,7 @@ from bpy.app.translations import (
     contexts as i18n_contexts,
 )
 from bl_ui import anim, node_add_menu
+from .space_alloy_studio import draw_studio_toggle
 from bl_ui.utils import PresetPanel
 from bl_ui.properties_grease_pencil_common import (
     AnnotationDataPanel,
@@ -60,6 +61,7 @@ class NODE_HT_header(Header):
         display_pin = True
         if snode.tree_type == 'ShaderNodeTree':
             layout.prop(snode, "shader_type", text="")
+            draw_studio_toggle(layout, "Texture Graph")
 
             ob = context.object
             if snode.shader_type == 'OBJECT' and ob:

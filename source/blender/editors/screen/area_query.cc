@@ -15,6 +15,9 @@
 #include "BLI_utildefines.h"
 
 #include "ED_screen.hh"
+#ifdef WITH_ALLOY_STUDIO
+#  include "ED_alloy_studio.hh"
+#endif
 
 #include "UI_interface.hh"
 #include "UI_view2d.hh"
@@ -147,6 +150,11 @@ bool ED_region_contains_xy(const ARegion *region, const int event_xy[2])
 {
   /* Only use the margin when inside the region. */
   if (BLI_rcti_isect_pt_v(&region->winrct, event_xy)) {
+#ifdef WITH_ALLOY_STUDIO
+    if (region->overlap && ED_alloy_studio_region_owns_hit_rect(region)) {
+      return true;
+    }
+#endif
     if (region->overlap) {
       const int overlap_margin = UI_REGION_OVERLAP_MARGIN;
       /* Note the View2D.tot isn't reliable for headers with spacers otherwise

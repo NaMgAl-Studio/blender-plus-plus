@@ -21,6 +21,15 @@ namespace blender::gpu {
 
 void VKBatch::draw(int vertex_first, int vertex_count, int instance_first, int instance_count)
 {
+  draw_with_dispatch(vertex_first, vertex_count, instance_first, instance_count, nullptr);
+}
+
+void VKBatch::draw_with_dispatch(int vertex_first,
+                                 int vertex_count,
+                                 int instance_first,
+                                 int instance_count,
+                                 PFN_vkCmdDrawIndexed draw_indexed_proc)
+{
   VKContext &context = *VKContext::get();
   render_graph::VKResourceAccessInfo &resource_access_info = context.reset_and_get_access_info();
   VKVertexAttributeObject vao;
@@ -43,6 +52,7 @@ void VKBatch::draw(int vertex_first, int vertex_count, int instance_first, int i
     draw_indexed.node_data.first_index = index_buffer->index_start_get() + vertex_first;
     draw_indexed.node_data.vertex_offset = index_buffer->index_base_get();
     draw_indexed.node_data.first_instance = instance_first;
+    draw_indexed.node_data.draw_indexed_proc = draw_indexed_proc;
 
     draw_indexed.node_data.index_buffer.buffer = index_buffer->vk_handle();
     draw_indexed.node_data.index_buffer.index_type = index_buffer->vk_index_type();

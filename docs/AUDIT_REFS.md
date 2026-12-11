@@ -20,17 +20,146 @@ CLI shells, web shells, and repository tooling are excluded.
 
 | Reference workspace | Port (Core Engine / Data Model) | Port (Embeddable `ui-egui` Panel/Widget) | Exclude (Standalone App Shell / Tooling) |
 | --- | --- | --- | --- |
-| **FilmCraft** (`crates/*`, `apps/*`, `xtask`) | `audio-dsp`, `automation`, `bitstream`, `captions`, `cfb`, `codecs`, `color`, `dng`, `edit`, `engine`, `export`, `format`, `frame`, `geom`, `gpu`, `interchange`, `isobmff`, `matroska`, `media`, `project`, `render`, `scopes`, `speech`, `text`, `time`, `tts`, `tts-text`. GPU/render pieces require host-context adaptation; automation and speech interfaces need Blender ownership and lifecycle review. | `ui-egui` — selectively reuse individual studio-tool controls; not the FilmCraft app layout, menus, or import/update flows. | `apps/filmcraft`, `apps/filmcraft-cli`, `apps/filmcraft-web`, `platform`, `golden`, `testkit`, `xtask`. |
-| **TextureCraft** (`crates/*`, `apps/*`, `xtask`) | `automation`, `bake`, `compose`, `core`, `engine`, `formats`, `geom`, `paint`, `render`, `texel`. `render` GPU paths must use Blender's Vulkan context rather than create a separate device. | `ui-egui` — select painting/material tool panels and widgets only. | `apps/texturecraft`, `apps/texturecraft-cli`, `apps/texturecraft-web`, `xtask`. |
-| **MaterialCraft** (`crates/*`, `apps/*`, `xtask`) | `automation`, `core`, `engine`, `eval`, `formats`, `geom`, `nodes`, `render`. Validate graph semantics and asset rights before porting; no direct standalone `wgpu::Device` creation was found in the scanned Rust sources. | `ui-egui` — select graph/material panels only. | `apps/materialcraft`, `apps/materialcraft-cli`, `apps/materialcraft-web`, `xtask`. |
+| **FilmCraft** (`crates/*`, `apps/*`, `xtask`) | `audio-dsp`, `captions`, `edit`, `engine`, `interchange`, `project`, `time`: bounded finishing algorithms and interchange, not a parallel project model. | `ui-egui`: velocity control, meter readouts, cues and interchange controls. | Standalone apps, media/render stack, native wrappers and tooling as detailed below. |
+| **TextureCraft** (`crates/*`, `apps/*`, `xtask`) | `bake`, `compose`, `core`, `engine`, `formats`, `geom`, `paint`, `render`, `texel`: portable paint, procedural recipes and bake slices only. | `ui-egui`: texture-set, layer, mask and asset controls; use stock brush properties. | Automation server, standalone apps, `vendor/egui-phosphor`, `xtask`. |
+| **MaterialCraft** (`crates/*`, `apps/*`, `xtask`) | `core`, `engine`, `eval`, `formats`, `geom`, `nodes`, `render`: texture cook, exchange and preview slices only. | `ui-egui`: graph canvas, inline controls and cook previews. | Automation server, standalone apps, `vendor/egui-phosphor`, `xtask`. |
 | **Craft Fonts** (`crates/*`) | `craft-fonts` — catalog, manifest, and metadata logic. Treat the font files as separately licensed assets, not as part of this code classification. | None; it has no `ui-egui` crate. | `craft-fonts-tests` is a test-support crate, not a product dependency. |
 | **Steam Audio 4.8.1** | No Rust workspace or Rust crates. The native C/C++ SDK is an optional runtime integration candidate behind a narrow FFI/dynamic-load boundary. | None. | Unity, Unreal, FMOD, and Wwise integration shells are not Blender UI or plug-in dependencies. Do not vendor the SDK binaries as part of this scaffold. |
 
 The four Rust workspaces declare `MIT OR Apache-2.0` at workspace level; member crates inherit
 that license. FilmCraft has 31 crate members plus three apps and `xtask`; TextureCraft has 11
-crate members plus three apps and `xtask`; MaterialCraft has nine crate members plus three apps
-and `xtask`; Craft Fonts has two crate members. Steam Audio is a native SDK rather than a Rust
-workspace.
+crate members plus three apps and `xtask`; MaterialCraft has nine crate members plus three
+apps and `xtask`; Craft Fonts has two crate members. TextureCraft and MaterialCraft both
+exclude `vendor/` from their Cargo workspaces. The audit still classifies their vendored
+`egui-phosphor` crates below. Steam Audio is a native SDK rather than a Rust workspace.
+
+## Pinned studio port map
+
+| Checkout | Revision | Workspace members |
+| --- | --- | ---: |
+| `texturecraft` | `2502696517356e73d554c8d8e9b015d724ca58c9` | 15 |
+| `materialcraft` | `332f0bdf9524e2fdce917695d60db821b928f754` | 13 |
+| `filmcraft` | `5eced3b361a378f9f5ba71f20bdbf79dbf8521f3` | 35 |
+| `craft-fonts` | `16bbfc3d451fad51971ca3f2a28c1e69e279b67c` | 2 |
+
+The review covers tracked Rust modules, package manifests, UI panel subtrees, roadmaps, and
+license and asset records. Paths below are relative to the pinned checkout. Grouped rows
+cover sibling modules that share one integration decision. Anything not selected in the
+portable slice stays upstream, including app-wide state, test harnesses and supporting assets.
+This map describes scope, not shipped functionality.
+
+### TextureCraft
+
+| Member | Portable slice or exclusion |
+| --- | --- |
+| `crates/automation` | Exclude agent/server/bridge, workspace, security, live and headless shell; Blender's registered operators and snapshots are the automation surface. |
+| `crates/bake` | CPU pass definitions, cage/ray sampling, tile/texel bounds, padding and progress; compare against native Normal, World Normal, ID, AO, Curvature, Position and Thickness outputs. |
+| `crates/compose` | `texture_layer`, `working_field`, `baked_maps`, `generator_*`, `mask_gray`, `wear*`, `tile_pattern`, `timber`, `dripping_rust`, `warp*`, UV seams and sampling; port procedural recipes over Blender-owned tiles, not channel stores or view/environment state. |
+| `crates/core` | Channel types, `layer`, blend, curve, projector, symmetry, map slots and layer/group metadata. Translate to Blender originals; exclude the upstream project/runtime, camera and preset persistence. |
+| `crates/engine` | `painting`, `polygon_fill*`, `quick_mask`, `path_*`, `tool_*`, brush, stencil, symmetry, material, generator, mask, layer, folder, set and UDIM commands as behavior references. Exclude its session, project IO, history/clipboard ownership, logs and viewport state. |
+| `crates/formats` | Readable PBR map/channel conventions and `.mcmat` handoff; use Blender media IO and do not adopt `.tcraft` as a second project. **No `.spp` reader exists**; the upstream roadmap defers even read-only feasibility. Reject `.spp` explicitly rather than inventing compatibility. |
+| `crates/geom` | `bvh`, `mesh`, `gbuffer`, UV charts/seams and triangle partition helpers for original evaluated meshes. Keep Blender mesh import, unwrap, transforms, primitive library and cameras. |
+| `crates/paint` | `brush`, `raster`, `stamp_*`, `stroke`, `pickup`, `path`, `visibility`, `commit` and procedural alpha recipes. Keep Blender's native paint input, brush assets, falloff, image undo and projection when available. |
+| `crates/render` | Compare outputs from the GPU brush/bake/composite/mesh-map/mip/resize modules; retain the math and validation cases, not `headless`, its renderer, GPU resource pools or device/queue creation. Render material thumbnail spheres with Blender resources or bounded CPU recipes. |
+| `crates/texel` | `tile`, `tile_identity`, `colorspace`, `dilate`, `noise`: bounded pixel algorithms; Blender owns allocation, color roles and display transforms. |
+| `crates/ui-egui` | Adopt the widget behavior in the next table, not the shell or the entire crate. |
+| `apps/texturecraft`, `apps/texturecraft-cli`, `apps/texturecraft-web` | Exclude desktop, CLI and web runtimes, updater and setup. |
+| `vendor/egui-phosphor`, `xtask` | Exclude vendor icons and upstream packaging/development tasks. |
+
+| Widget or module family | Blender landing decision |
+| --- | --- |
+| `toolbar`, `rail_popup`, `tool_settings`, `path_hit`, `screen_pick`, `uv_paint_point`, `surface_paint_point` | Narrow native `T` toolbar. Keep Draw, Soften, Smear, Clone, Fill and Mask; integrate Projection/Stencil, Eyedropper, Vector Path and Marquee/Lasso/Polygon/UV Island alongside them. Do not put a searchable grid in `T`. |
+| `paint_section`, `symmetry`, `stencil_sheet`, `brush_sheet`, `brush_stroke_preview`, `control` | Brush flow and spacing in the stock Tool Header, with native strength, blend, symmetry and texture controls. |
+| `shelf*`, `material_sheet`, `smart_mask_menu`, `resource_panel`, `resource_picker*`, `query_field`, `picker_tab`, `grid_tile`, `orb_previews`, `orb_material` | Native Asset Shelf or collapsible Asset Browser: searched and categorized PBR Materials, Smart Materials, Mask Generators, Brushes, Alphas and Gradients, with live material thumbnails. No upstream category files, icons or binary material library. |
+| `texture_set_list`, `texture_set_settings`, `channel_manager`, `uv_tile_grid`, `tile_edits` | Texture Sets and channel switching in the right sidebar; bind the selected set's native UDIM images to the active Principled material. Reuse native UV editing, image and tile operations. |
+| `layer_panel`, `layer_toolbar`, `layer_pick_list`, `list_action`, `folder_properties`, `opacity` controls in `property_sheet` | Hierarchical Paint/Fill/Folder stack, drag order, Pass blending, layer opacity/blend controls and per-channel results in the same inspector. |
+| `mask_fill_panel`, `mask_paint_panel`, `mask_source_choice`, `mask_preview_image`, `generator_*`, `fill_panel`, `fill_material_panel` | Collapsible Mask Effects with Invert, Generator and Fill, including mesh-map-driven curvature, AO, edge wear and dirt; only reuse controls specific to the layer/mask stack. |
+| `property_sheet`, `color_picker`, `alpha_sheet`, `levels_*`, `angle_dial`, `material_orb`, `preview_image` | Reuse native Properties > Active Tool for Brush Asset sphere, color, settings and falloff; use scalar/curve/gradient widget ideas only where a custom effect needs them. |
+| `bake_mode`, `bake_scene`, `bake_job`, `bake_presets`, `bake_report`, `baking_log`, `running_bake`, `high_poly_job` | Native bake selection where possible; expose extra passes as Blender jobs with progress and errors, not a standalone workspace/dialog stack. |
+| `compare_*`, `display_settings`, `environment_picker`, `viewport*`, `render_mode`, `reference`, `frame_gizmo`, `projection_gizmo`, `projection_preview`, `nav_*` | Native Image/3D View, studio lighting, projection gizmos, navigation and color management; do not mount a duplicate viewport. |
+| `dock*`, `layout_dialog`, `named_layout*`, `pane_split`, `menus`, `os_window`, `framework`, `gpu*`, `windows`, `state`, `fonts`, `drawn_icon`, `i18n`, `keymap`, `agents`, import/export dialogs, queries to update servers and all remaining shell widgets | Exclude wholesale. Use Blender's workspace setup, native file selectors, translations, shortcuts, status and GHOST device. |
+
+### MaterialCraft
+
+| Member | Portable slice or exclusion |
+| --- | --- |
+| `crates/automation` | Exclude server, filesystem, live/headless and shell agent endpoints. |
+| `crates/core` | Typed graph/node/value/port/channel schema, links, annotations (frame, reroute, label) and graph overrides; map references to Blender IDs and generations rather than upstream project/preview ownership. |
+| `crates/engine` | `graph_edit`, `graph_validation`, `node_cmds`, `wire_cmds`, `frame_commands`, `exposed_input_commands`, `material_bake`, `snapshot`, preview cook/fingerprint. Keep Blender's undo, asset libraries, session and document lifecycle. |
+| `crates/eval` | `prepared_graph`, `graph_execution`, `node_execution`, cache and fingerprints, resource decoding, scalar/function evaluation and cooked image outputs. Own only cook data, not Blender images or materials. |
+| `crates/formats` | `material/` package IO and reviewed `sbs/` parser/model slices. Import a versioned, fixture-backed subset with unknown-node and missing-resource diagnostics. Exclude unverified standard library and external SBS runtime. |
+| `crates/geom` | Compare preview mesh and UV sampling only; reuse Blender's mesh and scene data. |
+| `crates/nodes` | `atomic` channel operations, `function`, `ops`, `pattern`, `raster`, `random` and `texture_sampler`; implement tileable noise/cellular/ridged recipes, warps, blurs, normals, curvature, levels, gradients and channel blends. No BSDF/lighting palette entries. |
+| `crates/render` | Material/height preview math only. IBL assets, lights, relief renderer and separate look/scene controls remain upstream; Blender shades the result in Principled. |
+| `crates/ui-egui` | Adapt the widgets below to native Node Editor regions. |
+| `apps/materialcraft`, `apps/materialcraft-cli`, `apps/materialcraft-web` | Exclude standalone `.eframe`/desktop, CLI and web shells. |
+| `vendor/egui-phosphor`, `xtask` | Exclude upstream icon package and tooling. |
+
+| Widget or module family | Blender landing decision |
+| --- | --- |
+| `graph/canvas`, `graph_camera`, `grid`, `navigation`, `gesture`, `input`, `graph_drag`, `canvas_geometry` | Infinite pan/zoom inside `NODE_EDITOR` main region as a Texture Graph tree mode. Keep Shader/Geometry/Compositor modes intact. |
+| `graph/node_card`, `node_layout`, `node_style`, `port_hit`, `port_label`, `wire_geometry`, `wire_actions`, `wire_selection`, `node_selection`, `selection_commands` | Inline preview, sockets, cable/reroute edits and selection; issue commands against the current graph generation. |
+| `graph/add_node_menu`, `node_search`, `search`, `library_drag`, `context_menu`, `library`, `node_shortcuts` | Search and add from a procedural texture/filter catalog only; Blender retains BSDF, lights, native shader-tree controls and Asset Browser. |
+| `graph/frames`, `frame_hit`, `annotation*`, `annotation/`, `graph_parent`, `subgraph_navigation` | Frame membership, reroutes and viewport annotations with native graph/undo semantics; no independent package explorer. |
+| `property/node`, `parameter`, `parameter_control`, `input`, `curve`, `gradient`, `value_input_editor`, `value_editor`, `levels_editor` | Compact exposed-value sliders and editable remaps; leave full-screen function/pattern editors upstream, map only supported operations. |
+| `cook`, `graph_preview`, `preview_cache`, `thumbs`, `preview_resolution`, `view2d/{output_choice,histogram,pixel_readout,uv_overlay}`, `view3d` | Progress and cancel plus live 2D intermediate thumbnails. Keep native Image Editor inspectors and 3D material preview instead of extra preview windows. |
+| `function/`, `pattern/`, `explorer/`, `history`, `export/`, `docking`, `state`, `shell`, `framework`, `fonts`, `i18n`, `os_window`, `native_dialogs`, `plugin_manager`, `preferences`, `menu_item`, `menus`, `home_screen`, `updates_ui`, `window_controls` and other app widgets | Exclude shell, plugin and asset management. Material package exchange is a native operator; Blender owns undo, material binding and workspace state. |
+
+### FilmCraft
+
+| Member | Portable slice or exclusion |
+| --- | --- |
+| `crates/audio-dsp` | `loudness`, `biquad`, `channels`, `oversample`: BS.1770 weighting, gating and true peak from PCM. Keep mix/resampling/playback native; do not measure display-waveform envelopes as PCM. |
+| `crates/automation` | Exclude bridge/server/long-job shell; reuse Blender operators and the existing Dōri bridge. |
+| `crates/bitstream` | Defer bit reader/writer and elementary stream work; native FFmpeg owns codecs. |
+| `crates/captions` | Compare cue parsing/export and `burn`; write native Text strips and SRT/VTT, not a separate caption compositor. |
+| `crates/cfb` | Exclude compound-file IO for interchange outside the FCPXML subset. |
+| `crates/codecs` | Exclude audio/video readers, container handlers and hardware wrappers; use Blender media support. |
+| `crates/color` | Grade/LUT/space math is reference-only for this suite; use Blender OCIO and compositor effects. |
+| `crates/dng` | Defer raw decode/demosaic/reference files to the native media path. |
+| `crates/edit` | Caption/cut/trim/range behavior references; Blender operators own timing, linked edits, retiming and native undo. |
+| `crates/engine` | `keyframe_move`, `captions`, `interchange`, `mixer` and `sync` are finishing behavior references. Exclude its project/session/controller/IO/render lifecycle. |
+| `crates/export` | Defer encoders, queue, presets and pipeline; use VSE rendering and native file IO. |
+| `crates/format` | Exclude format and autosave shell; use `.blend` and native exporters. |
+| `crates/frame` | Exclude independent frame pool; Blender caches own frames. |
+| `crates/geom` | No finishing scope; keep native screen transforms. |
+| `crates/golden` | Reference-only test helper, not a runtime crate or license for its fixtures. |
+| `crates/gpu` | Exclude `adapter`, `export_renderer`, GPU pipelines and standalone device ownership. |
+| `crates/interchange` | `fcpxml`, `common`, `xml` and timeline model behavior; retain Blender strip time/rate authority. Exclude AAF/OMF/EDL/FCP7/essence; use native OTIO where supported. |
+| `crates/isobmff` | Exclude MP4 container stack. |
+| `crates/matroska` | Exclude container stack. |
+| `crates/media` | Exclude independent decoder, media library, cache and file-watch pipeline. |
+| `crates/platform` | Exclude hardware encode/decode, platform, cursor and other window wrappers. |
+| `crates/project` | `keyframe`, `caption`, `mixer`, `track` and rate/range conventions as adapters only. Do not make a second strip, project, view or effects authority. |
+| `crates/render` | Keep Blender's audio/render, compositor, color and export path. No standalone film compositor. |
+| `crates/scopes` | Meter calculations are in `audio-dsp`; Blender owns video scopes and color transforms. |
+| `crates/speech` | Defer diarization, Whisper, model loading and inference assets; reviewed captions are the input. |
+| `crates/testkit` | Read time/PCM test patterns; do not import fixtures without rights review. |
+| `crates/text` | Keep Blender `VFont`, BLF and Text strip layout/raster. Compare format behavior only. |
+| `crates/time` | Rational time/timecode helpers with exclusive out points; convert to frames at the native boundary. |
+| `crates/tts`, `crates/tts-text` | Defer voices, samples, models and phonemizers; not required for caption editing. |
+| `crates/ui-egui` | Adapt bounded widgets below, not the timeline editor or shell. |
+| `apps/filmcraft`, `apps/filmcraft-cli`, `apps/filmcraft-web` | Exclude desktop, CLI and web shells and their packaging. |
+| `xtask` | Exclude upstream tools. |
+
+| Widget or module family | Blender landing decision |
+| --- | --- |
+| `panels/effect_controls`, `effect_controls_selection`, `timeline_automation`, `motion_path`, `transform_handles` | Interactive value/velocity spline editor in the Graph Editor main region; translate only supported handle edits to the native F-Curve with a single undo step. No FilmCraft timeline duplicate. |
+| `panels/meters`, `mixer`, `essential_sound`, `timeline_volume`, `audio_fx_editor` | Role-bus integrated LUFS and true-peak indicators in Sequencer sidebar. Sources are Blender/Audaspace mix snapshots; DSP does not execute in the draw callback. Do not port a second mixer or effects rack. |
+| `panels/timeline_captions`, `caption_export`, `text`, `transcript_cache` | Editable cue list, range and text, and SRT/VTT export. The original Text strip is the caption model. Do not ship speech/TTS or transcript assets. |
+| `panels/interchange_export`, `timecode`, `reference`, `import_mode`, `export_mode` | FCPXML/Dōri controls and explicit import/export loss diagnostics in the finishing inspector. Use native selectors, timing and proxy workflows. |
+| `panels/timeline/*`, `timeline_hit`, `slip_monitor`, `trim_monitor`, `source_range`, `tools`, `markers_panel`, `monitor*`, `media_browser`, `scopes`, `multicam`, `graphics/*`, `script/*`, `lumetri`, `masks`, `transitions`, `remix` | Keep native timeline, intervals, selection/blade/retime, markers, monitor, compositing, color, scopes and media browser; these are reference-only, not extra tabs. |
+| `panels/project*`, dialog/settings/preset/workspace/queue modules, `app`, `audio`, `gpu`, `automation`, `dock*`, `brand`, `credits`, `notices`, `capture`, `framework`, `header`, `menus`, `i18n`, `os_window`, `raw_input`, `windows` behavior and remaining UI | Exclude application-wide shell, controls that duplicate native UI and assets. Input/IME is a Blender host contract. |
+
+### Craft Fonts
+
+| Member or asset family | Portable slice or exclusion |
+| --- | --- |
+| `crates/craft-fonts/src/lib.rs` and `parse.rs` | Catalog records and manifest grammar (family, style, path, script tags, license, SHA-256 and source). Resolve user-selected faces inside the approved root; preserve exact-face identity and diagnostic failures. |
+| `crates/craft-fonts/build.rs` and `embed*` features | Exclude embed/build-time asset lookup; a catalog is optional runtime metadata, not a Cargo dependency or binary font bundle. |
+| `crates/craft-fonts-tests` | Study parser/hash/coverage cases; no product dependency or embedded reference faces. |
+| `fonts/manifest.txt`, `latin-manifest.txt`, `simplified-chinese-manifest.txt`, `fonts/<family>/` | Catalog inputs only after review; do not bundle the 75 tracked font files or assume OFL attribution/reserved names transfer from the code license. |
+| Specimen grid, sample text, script filters, `liga`/`kern`/`smcp`/`tnum` and variable axes | No upstream picker or `egui` crate exists. Implement these as new controls in Text/VSE font properties. Apply the chosen verified face through native `VFont`/RNA; axes/features must be previewed only where the actual face and renderer support them. |
 
 ## Maturity and test coverage
 
@@ -62,11 +191,11 @@ Alloy column is from `extern/bpp_rust/Cargo.toml`.
 | MaterialCraft | `0.37` (upstream fork pinned in its workspace) | no direct workspace dependency found | no direct workspace dependency found | no direct workspace dependency found | `0.25` | `2` / none found |
 | Craft Fonts | none | none | none | none | none | none |
 | Steam Audio | no Cargo manifest | no Cargo manifest | no Cargo manifest | no Cargo manifest | no Cargo manifest | no Cargo manifest |
-| **Alloy** | **`0.38`** | **`30`** | **`0.38`** | not a direct dependency | not a direct dependency | neither is a direct dependency |
+| **Alloy** | **`0.38`** | absent from the hosted dependency graph | **`0.38`** | via the egui pixel-view feature | launcher only | neither is a direct dependency |
 
 The upstream `egui 0.37` constraints do not match Alloy `egui 0.38`; port UI code through
-the Alloy version rather than importing a fork or its `eframe 0.37` shell. `wgpu 30` is
-version-aligned, but that does not make an upstream device interchangeable with Blender's.
+the Alloy version rather than importing a fork or its `eframe 0.37` shell. An upstream `wgpu` device is not
+interchangeable with Blender's.
 FilmCraft's `crates/gpu/src/adapter.rs` and `crates/gpu/src/export_renderer.rs` contain
 standalone adapter/device setup; TextureCraft has standalone/headless setup in
 `crates/render/src/headless.rs` and GPU bake modules. Replace those setup paths with handles

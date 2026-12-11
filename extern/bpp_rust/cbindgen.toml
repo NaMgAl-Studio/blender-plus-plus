@@ -30,7 +30,7 @@ header = """
 """
 
 [export]
-include = ["BppStats", "BlenderHandle", "BppDirtyMask"]
+include = ["BppStats", "BlenderHandle", "BppDirtyMask", "BppEguiRegion", "BppEguiEventKind"]
 exclude = []
 
 [export.rename]

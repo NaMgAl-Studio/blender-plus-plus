@@ -17,6 +17,11 @@ namespace blender::gpu {
 class VKBatch : public Batch {
  public:
   void draw(int vertex_first, int vertex_count, int instance_first, int instance_count) override;
+  void draw_with_dispatch(int vertex_first,
+                          int vertex_count,
+                          int instance_first,
+                          int instance_count,
+                          PFN_vkCmdDrawIndexed draw_indexed_proc);
   void draw_indirect(StorageBuf *indirect_buf, intptr_t offset) override;
   void multi_draw_indirect(StorageBuf *indirect_buf,
                            int count,

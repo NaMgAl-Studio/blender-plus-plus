@@ -58,6 +58,16 @@ if(WITH_HEADLESS)
   add_definitions(-DWITH_HEADLESS)
 endif()
 
+if(WITH_ALLOY_STUDIO)
+  list(APPEND SRC alloy_studio.cc ../include/ED_alloy_studio.hh)
+  list(APPEND INC ../../windowmanager)
+  list(APPEND LIB PRIVATE bpp_studio_ffi PRIVATE bf::intern::clog)
+  add_definitions(-DWITH_ALLOY_STUDIO)
+  if(WITH_INPUT_IME)
+    set_source_files_properties(alloy_studio.cc PROPERTIES COMPILE_DEFINITIONS WITH_INPUT_IME)
+  endif()
+endif()
+
 blender_add_lib(bf_editor_screen "${SRC}" "${INC}" "${INC_SYS}" "${LIB}")
 
 # RNA_prototypes.hh

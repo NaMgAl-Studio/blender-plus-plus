@@ -66,6 +66,7 @@ set(INC_SYS
 )
 
 set(SRC
+  intern/gpu_alloy_studio.cc
   intern/gpu_batch.cc
   intern/gpu_batch_presets.cc
   intern/gpu_batch_utils.cc
@@ -127,6 +128,7 @@ set(SRC
   shader_tool/lexit/lexit.cc
 
   GPU_attribute_convert.hh
+  GPU_alloy_studio.hh
   GPU_batch.hh
   GPU_batch_presets.hh
   GPU_batch_utils.hh
@@ -487,6 +489,10 @@ endif()
 
 set(GLSL_SRC
   GPU_shader_shared.hh
+
+  shaders/infos/gpu_shader_alloy_studio_infos.hh
+  shaders/gpu_shader_alloy_studio_vert.glsl
+  shaders/gpu_shader_alloy_studio_frag.glsl
 
   shaders/infos/gpu_clip_planes_infos.hh
   shaders/infos/gpu_index_load_infos.hh

@@ -91,6 +91,8 @@ class VKContext : public Context, NonCopyable {
   VKContext(GHOST_IWindow *ghost_window, GHOST_IContext *ghost_context);
   virtual ~VKContext();
 
+  bool ghost_vulkan_handles_get(GHOST_VulkanHandles &r_handles) const;
+
   void activate() override;
   void deactivate() override;
   void begin_frame() override;

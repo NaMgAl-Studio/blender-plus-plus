@@ -8,6 +8,8 @@
 
 #include "DNA_userdef_types.h"
 
+#include "GHOST_IContext.hh"
+
 #include "GPU_debug.hh"
 
 #include "gpu_capabilities_private.hh"
@@ -62,6 +64,11 @@ VKContext::~VKContext()
   device.context_unregister(*this);
 
   this->process_frame_timings();
+}
+
+bool VKContext::ghost_vulkan_handles_get(GHOST_VulkanHandles &r_handles) const
+{
+  return ghost_context_ && ghost_context_->getVulkanHandles(r_handles) == GHOST_kSuccess;
 }
 
 void VKContext::sync_backbuffer()

@@ -16,18 +16,21 @@
 
 #include "BKE_appdir.hh"
 #include "BKE_callbacks.hh"
+#include "BKE_context.hh"
 #include "BKE_global.hh"
 #include "BKE_lib_id.hh"
 #include "BLI_fileops.h"
 #include "BLI_path_utils.hh"
 #include "BLI_threads.h"
 #include "DNA_ID.h"
+#include "ED_alloy_studio.hh"
 #include "MEM_guardedalloc.h"
 #include "RNA_access.hh"
 #include "RNA_prototypes.hh"
 
 #include "bpp_rust.h"
 #include "bpy_alloy.hh"
+#include "bpy_capi_utils.hh"
 #include "bpy_rna.hh"
 
 namespace blender {
@@ -636,9 +639,47 @@ static PyObject *deform_pc2_header(PyObject * /*self*/, PyObject *args)
   return PyBytes_FromStringAndSize(reinterpret_cast<const char *>(header.bytes), sizeof(header.bytes));
 }
 
+static PyObject *studio_region_state(PyObject * /*self*/, PyObject * /*unused*/)
+{
+  if (!bpy_alloy_check_main()) {
+    return nullptr;
+  }
+  switch (ED_alloy_studio_region_state(BPY_context_get())) {
+    case AlloyStudioState::Hidden:
+      Py_RETURN_FALSE;
+    case AlloyStudioState::Visible:
+      Py_RETURN_TRUE;
+    case AlloyStudioState::Unavailable:
+      Py_RETURN_NONE;
+  }
+  BLI_assert_unreachable();
+  Py_RETURN_NONE;
+}
+
+static PyObject *studio_region_set(PyObject * /*self*/, PyObject *show)
+{
+  if (!bpy_alloy_check_main()) {
+    return nullptr;
+  }
+  if (!PyBool_Check(show)) {
+    PyErr_SetString(PyExc_TypeError, "Expected a boolean studio visibility");
+    return nullptr;
+  }
+  if (!ED_alloy_studio_region_set(BPY_context_get(), show == Py_True)) {
+    PyErr_SetString(PyExc_RuntimeError, "The Alloy studio requires an active Vulkan editor");
+    return nullptr;
+  }
+  Py_RETURN_NONE;
+}
+
 static PyMethodDef alloy_methods[] = {
     {"snapshot", snapshot, METH_O, "Capture a generation-checked original datablock."},
     {"validate_snapshot", validate_snapshot, METH_VARARGS, "Reject stale or noneditable snapshots."},
+    {"studio_region_state",
+     studio_region_state,
+     METH_NOARGS,
+     "Return the current editor's studio visibility, or None when unavailable."},
+    {"studio_region_set", studio_region_set, METH_O, "Set studio visibility in the current editor."},
     {"place_stem", place_stem, METH_VARARGS, "Resolve a BWF timestamp into a scene frame and delay."},
     {"sync_open", sync_open, METH_VARARGS, "Start a local Alloy Sync worker for the current file."},
     {"sync_close", sync_close, METH_O, "Close an Alloy Sync connection."},

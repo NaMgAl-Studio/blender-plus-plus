@@ -8,9 +8,9 @@ upstream commits identify the changes to evaluate. On `main`, the 10 Blender 5.3
 `bpp-updater`, `bpp-bridge`, the ArtCraft crates (`bpp-paint`, `bpp-matgraph`, `bpp-fonts`,
 `bpp-vse`, `bpp-audio`), `bpp-upscale` (opt-in EEVEE FSR 4.1.1 INT8 & Cycles HIP
 Temporal-OIDN), `bpp-deform`, and `bpp-inference` + the four Manga compositor nodes are
-landed (`31 / 44` tracks in [status.svg](status.svg)); `bpp-egui-host`, thin N-panel UI
-wiring for backend-complete crates, and `BLENDERPP_HYBRID` P1–P5 production transport
-remain open.
+landed (the `31 / 44` baseline in [status.svg](status.svg)). The Vulkan region host
+is separate from the expanded studio tools it will carry. `BLENDERPP_HYBRID` P1–P5
+production transport remains open.
 
 The exact landed P1 code, P1-P5 execution map, decision register, and proposed
 EEVEE HZB/Vulkan ray-query/Cycles BVH pipeline are documented in
@@ -133,11 +133,18 @@ Validate the generation, editability and undo scope on Blender's main thread. Ro
 through existing RNA/operator helpers, then let Blender tag the affected IDs and notify
 editors. Discard stale results after undo, reload or datablock deletion.
 
-Use the [reference audit](AUDIT_REFS.md) to choose files and preserve per-file notices. The
-reference renders and tests are fixtures to evaluate before adoption. Leave the app, CLI and
-web entry points, routing, file dialogs, brand assets and patched `eframe`/`egui` shells
-upstream. Port widgets against this workspace's `egui`, and replace standalone GPU device
-creation with the shared host described below.
+Use the [pinned crate and widget audit](AUDIT_REFS.md#pinned-studio-port-map) to choose files
+and preserve per-file notices. Leave the app, CLI and web entry points, routing, file dialogs,
+brand assets and patched `eframe`/`egui` shells upstream. Treat the reference tests and
+renders as evidence to check, not redistributable fixtures. Port against this workspace's
+`egui`, on Blender's device.
+
+| Phase | Native editor surfaces | What the hosted region adds |
+| --- | --- | --- |
+| 1 | Image, 3D View, Shader/Node, Graph and Sequencer headers | Opt-in region renderer, DPI input, text/IME, clipped geometry and managed texture deltas; no datablock mutation in the host smoke UI. |
+| 2 | Texture Paint workspace: narrow native `T` toolbar, Tool Header, bottom Asset Shelf, Properties > Active Tool | Texture Sets, channels, hierarchical layers and mask effects in the `N` sidebar. Asset search stays at the bottom; native Brush Asset, color and falloff stay in Properties. |
+| 3 | `Texture Graph` tree mode in the Node Editor and Material Graph workspace | Procedural texture canvas, frames/reroutes, parameter controls, per-node thumbnails and cancelable cook. No lighting/BSDF palette. |
+| 4 | Graph Editor canvas, Sequencer sidebar, Text/VSE font properties, VSE Finishing workspace | Native F-Curve velocity edits, role meters, captions and interchange, verified face specimens and supported feature/axis preview. |
 
 ### TextureCraft: layered UDIM/PBR painting (`bpp-paint`)
 
@@ -160,7 +167,9 @@ standalone viewport/export shell.
    the `ImBuf` storage with the image's declared color space and alpha convention. Use
    `BKE_image_mark_dirty` and `BKE_image_partial_update_mark_region` (or full update for resize);
    invalidate the display buffer as in `rna_Image_update`. Use the native image paint undo
-   tile-delta path and tag the affected shading IDs. See [BKE_image.hh](../source/blender/blenkernel/BKE_image.hh)
+   tile-delta path and tag the affected shading IDs. On texture-set creation and selection,
+   bind those output images to the active material using the managed group contract below.
+   See [BKE_image.hh](../source/blender/blenkernel/BKE_image.hh)
    and [paint_image_2d.cc](../source/blender/editors/sculpt_paint/mesh/paint_image_2d.cc).
 3. Move compose and custom bakers to compute jobs on Blender's device after CPU parity.
    Adapt `texturecraft/crates/render/src/headless.rs` out of the port. Use Blender-owned
@@ -222,10 +231,10 @@ like `.prproj`, plug-in hosting and any Whisper model distribution.
   correct premultiplication; keep OCIO display transforms at preview/output. Run surface
   effects on the shared device through Blender's graph. Keep VSE `Strip` and frame caches
   authoritative and invalidate only the changed intervals.
-- Edit native F-Curves from the velocity view by converting slope/influence edits back to
+- Edit native F-Curves from the Graph Editor velocity view by converting slope/influence edits back to
   keyframe handles. Meter the Audaspace mix and role buses; ordinary peak meters or a waveform
   are not loudness readings. Run caption inference off the UI/audio threads and convert reviewed
-  cue times to `TextStrip` ranges or subtitle export. Compare native VSE and ported output
+  cue times to `TextStrip` ranges or `.srt`/`.vtt` export. Compare native VSE and ported output
   on cuts, retimes and color-managed effects, with one undo step per edit.
 
 ### Craft Fonts: reproducible font selection (`bpp-fonts`)
@@ -698,32 +707,35 @@ The complete architecture, ownership states and validation matrix are in
 
 ## Minimal egui host and Dōri theme
 
-Use [Blender's region types](../source/blender/blenkernel/BKE_screen.hh) for opt-in studio
-regions: layered painting, graph cooking, VSE finishing and font selection. Upscaler and
-bridge controls belong within those tools. Leave `scripts/startup/bl_ui/`, the window manager,
-editor types and default keymaps intact. Region init creates an `egui::Context`; feed it
-DPI-scaled local input/IME and clip rectangles, consume events only within the region, and
-return platform actions and edit commands to Blender's main thread. Dispose on region
-exit/file reload; no separate main loop, OS window or presentation owner.
+An opt-in uses an existing [ARegion](../source/blender/blenkernel/BKE_screen.hh), not a new
+editor or viewport. The paint headers expose the hosted inspector only in paint mode;
+Sequencer uses its sidebar, and the Node and Graph editors use their main region. The native
+header remains reachable. The current host shell draws a font atlas, a small texture and
+a text field to exercise the boundary. Later phases replace it with tools fed by
+generation-checked Blender snapshots; the host itself does not edit datablocks.
 
-On Vulkan, borrow the physical device, `VkDevice`, `VkQueue`/family and function dispatch
-from `GHOST_ContextVK::getVulkanHandles` via Blender's `VKDevice`. Start with an ash-backed
-renderer for egui meshes/texture deltas. Queue uploads and clipped draw packets for the
-active Blender region framebuffer. Schedule them with `VKContext`'s render graph so the
-same queue and command-buffer lifecycle order atlas uploads, tool compute and drawing before
-the window composite. Do not instantiate a wgpu device for any port or submit directly to
-the queue; GHOST and `VKDevice` own presentation and queue synchronization. Fence atlas,
-descriptor and transient buffers through device/region recreation. Apply sRGB UI colors
-once at the correct compositor stage. If Blender is not running Vulkan (including native
-Metal on macOS), keep the native UI and report the hosted renderer as unavailable.
+`VKContext` obtains borrowed `VkPhysicalDevice`, `VkDevice` and `VkQueue` from
+`GHOST_ContextVK::getVulkanHandles`. `bpp-egui-host` uses ash to resolve `vkCmdDrawIndexed`
+against that device. `bpp_ffi_egui_*` exposes versioned lifecycle, event and frame calls; clip
+rectangles, vertex/index spans and texture deltas are borrowed only until the next frame or
+close. [The native region adapter](../source/blender/editors/screen/alloy_studio.cc) uploads
+font/thumbnail deltas to Blender GPU textures and enqueues clipped indexed draws for the
+bound region framebuffer. Blender's render graph owns geometry uploads, descriptor binding,
+barriers, dispatch recording and GPU retirement. No second device, queue, swapchain,
+window, frame loop or direct queue submission is used.
 
-Take the palette swatches from Dōri's `theme.rs`, `sound_library.rs`, `daw_knob.rs` and
-`widgets.rs` as design inputs: `#6d9ac7` quiet accent, `#1269cc` selection, `#51eefc`
-active/focus, `#ffffff` foreground and `#303030` groove/outline. The Alloy panel
-variant uses alpha 255, radius 0 and a one-pixel monochrome border. This is a new preset;
-some Dōri controls have rounded corners or translucent active fills. Keep knob and
-phosphor-scope metrics in the studio widgets; native Blender only receives the tokens its
-theme schema can express.
+Blender translates events at the region's DPI scale. Region-local pointer, scroll, key
+and UTF-8/IME input stop at its boundary; mouse leave clears pending interaction and
+closes IME. GHOST handles clipboard, IME and redraw timers. The WM handler owns one egui
+context per opt-in region and removes it on hide/exit. `_alloy.studio_region_state()` returns
+unavailable on non-Vulkan and in background mode, leaving native editors untouched;
+`_alloy.studio_region_set()` changes only UI visibility. The fallback, clipping and
+atlas transitions must be checked separately from the feature panels.
+
+`bpp-theme` applies `#141414` panel backgrounds, `#303030` borders (one logical pixel),
+`#1269cc` selection, `#51eefc` active/focus and `#ffffff` foreground, with zero-radius
+corners. These are UI colors, not OCIO changes. Full native Blender preset parity
+is separate from the hosted style.
 
 Make `bpp-theme` the source for both `egui::Visuals` and a complete
 `scripts/presets/interface_theme/Douri_Default.xml` based on `Blender_Dark.xml`. Map
@@ -995,6 +1007,7 @@ The workspace in `extern/bpp_rust/Cargo.toml` (Rust edition 2024, `rust-version 
 | --- | --- | --- | --- |
 | `bpp-updater` | Signed release check, archive verification, staged multi-directory swap, rollback | Standalone binary / helper process | `scripts/startup/bl_operators/alloy_update.py`, `space_topbar.py`, `tests/python/alloy_updater.py` |
 | `bpp-bridge` | Dōri live-sync IPC worker, project/transport interchange | `sync.rs` (`bpp_ffi_sync_open`, `bpp_ffi_sync_close`, `bpp_ffi_sync_poll`, `bpp_ffi_sync_send`) | `bpy_alloy.cc`, `tests/python/alloy_bridge.py` |
+| `bpp-egui-host` | Shared-Vulkan frame packets, texture deltas and region-scoped input | `egui.rs` (`bpp_ffi_egui_open`, `bpp_ffi_egui_close`, `bpp_ffi_egui_event`, `bpp_ffi_egui_frame`, `bpp_ffi_egui_texture_update`, `bpp_ffi_egui_texture_free_id`) | `alloy_studio.cc`, `_alloy.studio_region_*`, `tests/python/alloy_studio_host.py` |
 | `bpp-paint` | UDIM/PBR layer stack composition and brush stroke rasterization | `paint.rs` (`bpp_ffi_paint_compose`, `bpp_ffi_paint_stroke`) | `scripts/modules/bpy_extras/alloy_paint.py`, `tests/python/alloy_paint.py` |
 | `bpp-matgraph` | Procedural material graph compiler and PBR texture package cooking | `material.rs` (`bpp_ffi_material_open`, `bpp_ffi_material_close`, `bpp_ffi_material_outputs`, `bpp_ffi_material_cook`) | `scripts/modules/bpy_extras/alloy_material.py`, `scripts/startup/bl_operators/alloy_material.py`, `tests/python/alloy_material.py` |
 | `bpp-inference` | `BPPNN01` tensor-pack loader, SHA-256 verifier, resolution-clamped preprocessor, LRU frame cache, and DoG fallback | `inference.rs` (`bpp_inference_open_model`, `bpp_inference_close_model`, `bpp_inference_layer_count`, `bpp_inference_layer_info`, `bpp_inference_layer_weights_f32`, `bpp_inference_extract_lineart`, `bpp_inference_active_backend`, `bpp_inference_clear_cache`) | `node_composite_manga_levels.cc`, `node_composite_manga_lineart.cc`, `node_composite_manga_finish.cc`, `node_composite_manga_panel.cc`, `tests/python/alloy_manga_compositor.py` |
@@ -1024,7 +1037,7 @@ Target development hardware: AMD Ryzen 7 7735HS with Radeon 680M (`gfx1035`), 16
 | Manga Compositor (`bpp-inference`) | Complete | `alloy_manga.py` (`node.add_manga_pipeline`) | `node_add_menu_compositor.py` (`Filter > Manga`) | Wired (`4 / 11` wired subsystems) |
 | VSE (`bpp-vse`) | Complete | `alloy_vse.py` | — | Operators ready (awaiting Sequencer menu/panel UI) |
 | Fonts (`bpp-fonts`) | Complete | `alloy_font.py` | — | Operators ready (awaiting Text/VSE font catalog picker UI) |
-| Material Graph (`bpp-matgraph`) | Complete | `alloy_material.py` | — | Operators ready (awaiting Shader Editor N-panel UI) |
+| Material Graph (`bpp-matgraph`) | Bounded importer/cook | `alloy_material.py` | `space_node.py` | Hosted main region; Texture Graph tree mode, palette and interactive cook are Phase 3 |
 | Paint (`bpp-paint`) | Complete | `NODE_OT_alloy_bind_paint_textures` | — | Backend ready (awaiting Image/3D View N-panel layer stack UI) |
 | Bridge (`bpp-bridge`) | Complete | — | — | Backend ready (awaiting thin N-panel / Topbar sync status UI) |
 | Upscale (`bpp-upscale`) | Complete | — | — | Opt-in env/runtime (`WITH_ALLOY_FSR4`, `ALLOY_TEMPORAL_OIDN`); awaiting GUI dispatch verification & UI toggles |
@@ -1046,8 +1059,8 @@ Four standalone GPU (Vulkan/GLSL compute under `source/blender/compositor/shader
 
 ### Remaining Open Tracks (`13 / 44` in `docs/status.svg`)
 
-1. **Dōri Host (`1 / 3` open):** `bpp-egui-host` Vulkan `VkDevice`/`VkQueue` overlay integration and `Douri_Default.xml` theme parity (`bpp-bridge` and `bpp-updater` are landed).
-2. **Native Studio UI Wiring (`7 / 11` open):** Thin monochrome N-panels/menus for `Paint`, `Material Graph`, `VSE`, `Fonts`, `Bridge`, `Upscale`, and Scene/N-panel `Audio` spatial routing, plus live GUI FSR 4.1.1 dispatch verification and optional Gooey `TEPD`/`LFGA`/Aubio/TSM ports.
+1. **Dōri Host:** Shared Vulkan regions and hosted palette are separate from full native `Douri_Default.xml` theme parity (`bpp-bridge` and `bpp-updater` are landed).
+2. **Native Studio UI Wiring:** Tool-specific native and hosted regions for Paint, Texture Graph, VSE and Fonts; Dōri bridge and audio spatial routing status; live GUI FSR 4.1.1 dispatch verification and optional Gooey `TEPD`/`LFGA`/Aubio/TSM ports.
 3. **Hybrid Renderer (`5 / 7` open):** `BLENDERPP_HYBRID` P1–P5 production transport, `P1` E01–E18 interaction matrix, shared `DRW` upscaling, `VK_KHR_ray_query` / Cycles BVH convergence, and P5 signed release packaging.
 
 ### Licensing & Attribution Architecture

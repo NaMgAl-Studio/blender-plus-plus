@@ -22,6 +22,7 @@ from bl_ui.space_toolsystem_common import (
 
 from rna_prop_ui import PropertyPanel
 from bl_ui.space_time import playback_controls
+from .space_alloy_studio import draw_studio_toggle
 from bl_ui.properties_data_camera import DATA_PT_camera_display_composition_guides
 
 
@@ -87,6 +88,8 @@ class SEQUENCER_HT_header(Header):
         layout.template_header()
 
         layout.prop(st, "view_type", text="")
+
+        draw_studio_toggle(layout, "Finishing")
 
         SEQUENCER_MT_editor_menus.draw_collapsible(context, layout)
 

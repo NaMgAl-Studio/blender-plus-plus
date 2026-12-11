@@ -14,7 +14,7 @@ name = "alloy-launcher"
 path = "src/main.rs"
 
 [dependencies]
-bpp-egui-host.workspace = true
+bpp-egui-host = { workspace = true, features = ["launcher"] }
 eframe.workspace = true
 egui.workspace = true
 image.workspace = true

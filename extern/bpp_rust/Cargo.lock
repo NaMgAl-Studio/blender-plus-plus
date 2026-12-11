@@ -533,11 +533,10 @@ name = "bpp-egui-host"
 version = "0.1.0"
 dependencies = [
  "ash",
- "bpp-ffi",
+ "bpp-theme",
  "egui",
  "image",
  "resvg",
- "wgpu",
 ]
 
 [[package]]
@@ -547,6 +546,7 @@ dependencies = [
  "bpp-audio",
  "bpp-bridge",
  "bpp-deform",
+ "bpp-egui-host",
  "bpp-fonts",
  "bpp-inference",
  "bpp-matgraph",
@@ -555,6 +555,7 @@ dependencies = [
  "bpp-vse",
  "cxx",
  "cxx-build",
+ "egui",
  "serde_json",
 ]
 

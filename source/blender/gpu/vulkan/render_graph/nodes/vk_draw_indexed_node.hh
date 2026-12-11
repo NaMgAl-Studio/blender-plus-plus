@@ -25,6 +25,7 @@ struct VKDrawIndexedData {
   uint32_t first_index;
   uint32_t vertex_offset;
   uint32_t first_instance;
+  PFN_vkCmdDrawIndexed draw_indexed_proc;
 };
 
 struct VKDrawIndexedCreateInfo {
@@ -85,11 +86,21 @@ class VKDrawIndexedNode : public VKNodeInfo<VKNodeType::DRAW_INDEXED,
         command_buffer, data.index_buffer, r_bound_pipelines.graphics.index_buffer);
     vk_vertex_buffer_bindings_build_commands(
         command_buffer, data.vertex_buffers, r_bound_pipelines.graphics.vertex_buffers);
-    command_buffer.draw_indexed(data.index_count,
-                                data.instance_count,
-                                data.first_index,
-                                data.vertex_offset,
-                                data.first_instance);
+    if (data.draw_indexed_proc) {
+      command_buffer.draw_indexed_with(data.draw_indexed_proc,
+                                       data.index_count,
+                                       data.instance_count,
+                                       data.first_index,
+                                       data.vertex_offset,
+                                       data.first_instance);
+    }
+    else {
+      command_buffer.draw_indexed(data.index_count,
+                                  data.instance_count,
+                                  data.first_index,
+                                  data.vertex_offset,
+                                  data.first_instance);
+    }
   }
 };
 }  // namespace blender::gpu::render_graph

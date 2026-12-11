@@ -11,11 +11,13 @@ publish = false
 
 [dependencies]
 ash.workspace = true
-bpp-ffi.workspace = true
+bpp-theme.workspace = true
 egui.workspace = true
-image.workspace = true
-resvg.workspace = true
-wgpu.workspace = true
+image = { workspace = true, optional = true }
+resvg = { workspace = true, optional = true }
+
+[features]
+launcher = ["dep:image", "dep:resvg"]
 
 [lints]
 workspace = true

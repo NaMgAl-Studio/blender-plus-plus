@@ -40,6 +40,9 @@
 #include "ED_clip.hh"
 #include "ED_node.hh"
 #include "ED_screen.hh"
+#ifdef WITH_ALLOY_STUDIO
+#  include "ED_alloy_studio.hh"
+#endif
 #include "ED_screen_types.hh"
 #include "ED_sequencer.hh"
 
@@ -1122,6 +1125,9 @@ void ED_screen_set_active_region(bContext *C, wmWindow *win, const int xy[2])
         }
 
         if (&region == region_prev && &region != screen->active_region) {
+#ifdef WITH_ALLOY_STUDIO
+          ED_alloy_studio_region_leave(win, region_prev);
+#endif
           wmGizmoMap *gzmap = region_prev->runtime->gizmo_map;
           if (gzmap) {
             if (WM_gizmo_highlight_set(gzmap, nullptr)) {

@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 import bpy
+from .space_alloy_studio import draw_studio_toggle
 from bpy.types import (
     Header,
     Menu,
@@ -828,6 +829,8 @@ class VIEW3D_HT_header(Header):
         row = layout.row(align=True)
         obj = context.active_object
         mode_string = context.mode
+        if mode_string == 'PAINT_TEXTURE':
+            draw_studio_toggle(layout, "Texture Sets")
         object_mode = 'OBJECT' if obj is None else obj.mode
         has_pose_mode = (
             (object_mode == 'POSE') or

@@ -156,7 +156,7 @@ if(WITH_ALLOY_STUDIO)
     bpy_alloy_paint.cc
     bpy_alloy_vse.cc
   )
-  list(APPEND LIB PRIVATE bpp_studio_ffi)
+  list(APPEND LIB PRIVATE bpp_studio_ffi bf_editor_screen)
   add_definitions(-DWITH_ALLOY_STUDIO)
 endif()
 

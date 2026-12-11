@@ -49,6 +49,15 @@ class VKCommandBufferInterface {
                             uint32_t first_index,
                             int32_t vertex_offset,
                             uint32_t first_instance) = 0;
+  virtual void draw_indexed_with(PFN_vkCmdDrawIndexed /*proc*/,
+                                 uint32_t index_count,
+                                 uint32_t instance_count,
+                                 uint32_t first_index,
+                                 int32_t vertex_offset,
+                                 uint32_t first_instance)
+  {
+    draw_indexed(index_count, instance_count, first_index, vertex_offset, first_instance);
+  }
   virtual void draw_indirect(VkBuffer buffer,
                              VkDeviceSize offset,
                              uint32_t draw_count,
@@ -186,6 +195,12 @@ class VKCommandBufferWrapper : public VKCommandBufferInterface {
                     uint32_t first_index,
                     int32_t vertex_offset,
                     uint32_t first_instance) override;
+  void draw_indexed_with(PFN_vkCmdDrawIndexed proc,
+                         uint32_t index_count,
+                         uint32_t instance_count,
+                         uint32_t first_index,
+                         int32_t vertex_offset,
+                         uint32_t first_instance) override;
   void draw_indirect(VkBuffer buffer,
                      VkDeviceSize offset,
                      uint32_t draw_count,

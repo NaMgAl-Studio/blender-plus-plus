@@ -517,6 +517,10 @@ endif()
 
 if(WITH_ALLOY_STUDIO)
   add_blender_test(
+    script_alloy_studio_host
+    --python ${CMAKE_CURRENT_LIST_DIR}/alloy_studio_host.py
+  )
+  add_blender_test(
     script_alloy_deform
     --python ${CMAKE_CURRENT_LIST_DIR}/alloy_deform.py
   )

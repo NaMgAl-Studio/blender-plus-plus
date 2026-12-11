@@ -43,6 +43,10 @@
 #include "ED_time_scrub_ui.hh"
 #include "ED_userpref.hh"
 
+#ifdef WITH_ALLOY_STUDIO
+#  include "ED_alloy_studio.hh"
+#endif
+
 #include "GPU_framebuffer.hh"
 #include "GPU_immediate.hh"
 #include "GPU_immediate_util.hh"
@@ -513,6 +517,11 @@ void ED_region_do_draw(bContext *C, ARegion *region)
   if (region->runtime->headerstr) {
     region_draw_status_text(area, region);
   }
+#ifdef WITH_ALLOY_STUDIO
+  else if (ED_alloy_studio_region_draw(C, region)) {
+    /* An opt-in studio replaces only this region's contents. */
+  }
+#endif
   else if (at->draw) {
     at->draw(C, region);
   }

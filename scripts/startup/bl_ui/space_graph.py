@@ -12,6 +12,7 @@ from bl_ui.space_dopesheet import (
     dopesheet_filter,
 )
 from bl_ui.space_time import playback_controls
+from .space_alloy_studio import draw_studio_toggle
 
 
 def drivers_editor_footer(layout, context):
@@ -51,6 +52,7 @@ class GRAPH_HT_header(Header):
         st = context.space_data
 
         layout.template_header()
+        draw_studio_toggle(layout, "Velocity Curves")
 
         # Now a exposed as a sub-space type
         # layout.prop(st, "mode", text="")

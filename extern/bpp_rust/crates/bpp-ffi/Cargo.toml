@@ -16,6 +16,7 @@ crate-type = ["staticlib", "rlib"]
 bpp-audio = { path = "../bpp-audio" }
 bpp-bridge = { path = "../bpp-bridge" }
 bpp-deform = { path = "../bpp-deform" }
+bpp-egui-host.workspace = true
 bpp-fonts = { path = "../bpp-fonts" }
 bpp-matgraph = { path = "../bpp-matgraph" }
 bpp-inference = { path = "../bpp-inference" }
@@ -24,6 +25,7 @@ bpp-upscale = { path = "../bpp-upscale" }
 bpp-vse = { path = "../bpp-vse" }
 serde_json.workspace = true
 cxx.workspace = true
+egui = { workspace = true, features = ["bytemuck"] }
 
 [build-dependencies]
 cxx-build.workspace = true

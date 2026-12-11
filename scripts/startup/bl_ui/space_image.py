@@ -9,6 +9,7 @@ from bpy.types import (
     Panel,
     UIList,
 )
+from .space_alloy_studio import draw_studio_toggle
 from bl_ui.properties_paint_common import (
     UnifiedPaintPanel,
     brush_texture_settings,
@@ -871,6 +872,9 @@ class IMAGE_HT_header(Header):
 
         if sima.mode != 'UV':
             layout.prop(sima, "ui_mode", text="")
+
+        if sima.mode == 'PAINT':
+            draw_studio_toggle(layout, "Texture Sets")
 
         # UV editing.
         if show_uvedit:

@@ -71,6 +71,7 @@ _modules = [
     "space_toolsystem_common",
     "space_toolsystem_toolbar",
 
+    "space_alloy_studio",
     "space_clip",
     "space_console",
     "space_dopesheet",

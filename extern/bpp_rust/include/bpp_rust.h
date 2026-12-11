@@ -37,6 +37,16 @@
 
 #define BPP_DEFORM_ERROR_BYTES 512
 
+#define BPP_EGUI_ABI_VERSION 1
+
+#define BPP_EGUI_SHIFT 1
+
+#define BPP_EGUI_CTRL 2
+
+#define BPP_EGUI_ALT 4
+
+#define BPP_EGUI_MAC_CMD 8
+
 #define BPP_FONT_ERROR_BYTES 512
 
 #define BPP_MATERIAL_ERROR_BYTES 512
@@ -67,6 +77,14 @@ typedef enum BppDeformStatus {
   BppDeformStatus_Internal,
 } BppDeformStatus;
 
+typedef enum BppEguiStatus {
+  BppEguiStatus_Ready = 0,
+  BppEguiStatus_Invalid = 1,
+  BppEguiStatus_Unavailable = 2,
+  BppEguiStatus_Outside = 3,
+  BppEguiStatus_Limit = 4,
+} BppEguiStatus;
+
 typedef enum BppPaintStatus {
   BppPaintStatus_Ok,
   BppPaintStatus_NoChange,
@@ -89,12 +107,59 @@ typedef enum BppSyncStatus {
   BppSyncStatus_Unsupported,
 } BppSyncStatus;
 
+enum BppEguiRegion
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+  BppEguiRegion_PaintInspector = 1,
+  BppEguiRegion_MaterialCanvas = 2,
+  BppEguiRegion_VelocityCanvas = 3,
+  BppEguiRegion_FinishingInspector = 4,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum BppEguiRegion BppEguiRegion;
+#else
+typedef uint32_t BppEguiRegion;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
+enum BppEguiEventKind
+#if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+  : uint32_t
+#endif // defined(__cplusplus) || __STDC_VERSION__ >= 202311L
+ {
+  BppEguiEventKind_Move = 1,
+  BppEguiEventKind_Button = 2,
+  BppEguiEventKind_WheelSteps = 3,
+  BppEguiEventKind_WheelPixels = 4,
+  BppEguiEventKind_Key = 5,
+  BppEguiEventKind_Text = 6,
+  BppEguiEventKind_ImePreedit = 7,
+  BppEguiEventKind_ImeCommit = 8,
+  BppEguiEventKind_Leave = 9,
+  BppEguiEventKind_Copy = 10,
+  BppEguiEventKind_Cut = 11,
+  BppEguiEventKind_Paste = 12,
+  BppEguiEventKind_Modifiers = 13,
+};
+#ifndef __cplusplus
+#if __STDC_VERSION__ >= 202311L
+typedef enum BppEguiEventKind BppEguiEventKind;
+#else
+typedef uint32_t BppEguiEventKind;
+#endif // __STDC_VERSION__ >= 202311L
+#endif // __cplusplus
+
 typedef struct BppAudioSdk BppAudioSdk;
 
 /**
  * A single-client worker. No Blender datablock or callback crosses into the worker.
  */
 typedef struct BppDeformSession BppDeformSession;
+
+typedef struct BppEguiHost BppEguiHost;
 
 typedef struct BppFsrProvider BppFsrProvider;
 
@@ -162,6 +227,87 @@ typedef struct BppDeformPc2Header {
   uint8_t bytes[32];
 } BppDeformPc2Header;
 
+typedef struct BppEguiDevice {
+  size_t physical_device;
+  size_t device;
+  size_t queue;
+  size_t get_device_proc_addr;
+} BppEguiDevice;
+
+typedef struct BppEguiGeometry {
+  uint32_t width;
+  uint32_t height;
+  float pixels_per_point;
+} BppEguiGeometry;
+
+typedef struct BppEguiEvent {
+  /**
+   * Raw `BppEguiEventKind` value. Unknown events are rejected.
+   */
+  uint32_t kind;
+  uint32_t modifiers;
+  bool pressed;
+  uint8_t button;
+  /**
+   * Region-relative physical pixels, top-left origin.
+   */
+  float x;
+  float y;
+  float delta_x;
+  float delta_y;
+  /**
+   * Optional UTF-8 bytes. Used for key names, typed text, IME and clipboard text.
+   */
+  const uint8_t *text;
+  size_t text_len;
+} BppEguiEvent;
+
+typedef struct BppEguiVertex {
+  float position[2];
+  float uv[2];
+  uint8_t color[4];
+} BppEguiVertex;
+
+typedef struct BppEguiDraw {
+  uint64_t texture;
+  uint32_t scissor_min[2];
+  uint32_t scissor_size[2];
+  uint32_t index_start;
+  uint32_t index_count;
+} BppEguiDraw;
+
+typedef struct BppEguiFrame {
+  enum BppEguiStatus status;
+  const struct BppEguiVertex *vertices;
+  const uint32_t *indices;
+  const struct BppEguiDraw *draws;
+  size_t vertex_count;
+  size_t index_count;
+  size_t draw_count;
+  size_t texture_update_count;
+  size_t texture_free_count;
+  size_t draw_indexed_proc;
+  float pixels_per_point;
+  bool wants_keyboard;
+  bool has_ime_cursor;
+  float ime_cursor[4];
+  uint32_t repaint_ms;
+  const uint8_t *clipboard;
+  size_t clipboard_len;
+} BppEguiFrame;
+
+typedef struct BppEguiTexture {
+  uint64_t id;
+  uint32_t size[2];
+  uint32_t offset[2];
+  bool full;
+  bool linear;
+  /**
+   * Premultiplied RGBA8, rows ordered from top to bottom.
+   */
+  const uint8_t *rgba;
+} BppEguiTexture;
+
 typedef struct BppFontRequest {
   struct BppBytes manifest;
   struct BppBytes root;
@@ -175,6 +321,18 @@ typedef struct BppFontView {
   struct BppBytes path;
   struct BppBytes info;
 } BppFontView;
+
+typedef struct BppInferenceLayerInfo {
+  uint32_t kind;
+  uint32_t in_c;
+  uint32_t out_c;
+  uint32_t k;
+  uint32_t stride;
+  uint32_t pad;
+  uint32_t act;
+  uint32_t norm;
+  size_t weight_count;
+} BppInferenceLayerInfo;
 
 typedef struct BppMaterialRequest {
   struct BppBytes output;
@@ -193,18 +351,6 @@ typedef struct BppMaterialImage {
   uint32_t height;
   bool non_color;
 } BppMaterialImage;
-
-typedef struct BppInferenceLayerInfo {
-  uint32_t kind;
-  uint32_t in_c;
-  uint32_t out_c;
-  uint32_t k;
-  uint32_t stride;
-  uint32_t pad;
-  uint32_t act;
-  uint32_t norm;
-  size_t weight_count;
-} BppInferenceLayerInfo;
 
 typedef struct BppPaintLayer {
   const float *image;
@@ -429,6 +575,68 @@ struct BppDeformPc2Header bpp_ffi_deform_pc2_header(uint32_t points,
                                                     uint32_t samples);
 
 /**
+ * Open a host against the active GHOST Vulkan handles, without taking ownership.
+ *
+ * # Safety
+ * `out` is writable and the device fields refer to one live context. All host calls must occur
+ * on Blender's main thread. The GPU device must outlive any queued packets using its entry point.
+ */
+enum BppEguiStatus bpp_ffi_egui_open(uint32_t abi_version,
+                                     uint32_t region,
+                                     struct BppEguiDevice device,
+                                     struct BppEguiHost **out);
+
+/**
+ * Release a region host, or do nothing for a null pointer.
+ *
+ * # Safety
+ * A nonnull host must be live and exclusively owned, with no outstanding frame views.
+ */
+void bpp_ffi_egui_close(struct BppEguiHost *host);
+
+/**
+ * Send one region-local event, copying its text before returning.
+ *
+ * # Safety
+ * `host` must be live and exclusive. If nonempty, `text` must address `text_len` readable bytes.
+ */
+enum BppEguiStatus bpp_ffi_egui_event(struct BppEguiHost *host,
+                                      struct BppEguiGeometry geometry,
+                                      struct BppEguiEvent event);
+
+/**
+ * Run the region UI and return borrowed draw packets. Upload changes before recording draws,
+ * and retire textures only after the draw packets that reference them have been recorded.
+ *
+ * # Safety
+ * `host` must be live and exclusive. All views expire at the next `frame` or `close`.
+ */
+struct BppEguiFrame bpp_ffi_egui_frame(struct BppEguiHost *host,
+                                       struct BppEguiGeometry geometry,
+                                       double time_seconds,
+                                       uint32_t texture_limit);
+
+/**
+ * Borrow one atlas update from the current frame.
+ *
+ * # Safety
+ * `host` is live and `out` is writable. The returned bytes expire with the frame.
+ */
+enum BppEguiStatus bpp_ffi_egui_texture_update(const struct BppEguiHost *host,
+                                               size_t index,
+                                               struct BppEguiTexture *out);
+
+/**
+ * Return an atlas ID to retire after drawing the current frame.
+ *
+ * # Safety
+ * `host` is live and `out` is writable.
+ */
+enum BppEguiStatus bpp_ffi_egui_texture_free_id(const struct BppEguiHost *host,
+                                                size_t index,
+                                                uint64_t *out);
+
+/**
  * Resolve a local, single-face font. The caller owns the result until close.
  *
  * # Safety
@@ -448,45 +656,6 @@ struct BppFontView bpp_ffi_font_view(const struct BppVerifiedFont *font);
  * The caller consumes a live, non-null resolve result exactly once after use.
  */
 void bpp_ffi_font_close(struct BppVerifiedFont *font);
-
-/**
- * Open an Alloy JSON (0), SBS (1), or MCMAT (2) package without accessing the filesystem.
- *
- * # Safety
- * Readable input stays live for the call; optional error points to BPP_MATERIAL_ERROR_BYTES
- * writable bytes. The caller owns the returned value and closes it exactly once.
- */
-struct BppMaterialCooker *bpp_ffi_material_open(uint32_t format,
-                                                struct BppBytes input,
-                                                uint8_t *error);
-
-/**
- * # Safety
- * A non-null pointer is owned by the caller, was returned by material_open, and is not in use.
- */
-void bpp_ffi_material_close(struct BppMaterialCooker *cooker);
-
-/**
- * JSON array of output identifiers; view remains readable until the cooker closes.
- *
- * # Safety
- * A non-null cooker is live and no mutating call may run concurrently.
- */
-struct BppBytes bpp_ffi_material_outputs(const struct BppMaterialCooker *cooker);
-
-/**
- * Cook one full tile; the byte view contains native-endian float RGBA until the next cook/close.
- *
- * # Safety
- * The caller exclusively borrows a live cooker and keeps all inputs readable for the call.
- * `images` has `image_count` aligned records. Optional `error` points to
- * BPP_MATERIAL_ERROR_BYTES writable bytes and does not alias the inputs.
- */
-struct BppBytes bpp_ffi_material_cook(struct BppMaterialCooker *cooker,
-                                      struct BppMaterialRequest request,
-                                      const struct BppMaterialImage *images,
-                                      size_t image_count,
-                                      uint8_t *error);
 
 /**
  * Loads a `BPPNN01` tensor pack from disk and verifies its optional SHA-256 hex digest.
@@ -563,6 +732,45 @@ const char *bpp_inference_active_backend(const struct BppInferenceModel *model);
  * Clears the bounded LRU inference frame cache.
  */
 void bpp_inference_clear_cache(void);
+
+/**
+ * Open an Alloy JSON (0), SBS (1), or MCMAT (2) package without accessing the filesystem.
+ *
+ * # Safety
+ * Readable input stays live for the call; optional error points to BPP_MATERIAL_ERROR_BYTES
+ * writable bytes. The caller owns the returned value and closes it exactly once.
+ */
+struct BppMaterialCooker *bpp_ffi_material_open(uint32_t format,
+                                                struct BppBytes input,
+                                                uint8_t *error);
+
+/**
+ * # Safety
+ * A non-null pointer is owned by the caller, was returned by material_open, and is not in use.
+ */
+void bpp_ffi_material_close(struct BppMaterialCooker *cooker);
+
+/**
+ * JSON array of output identifiers; view remains readable until the cooker closes.
+ *
+ * # Safety
+ * A non-null cooker is live and no mutating call may run concurrently.
+ */
+struct BppBytes bpp_ffi_material_outputs(const struct BppMaterialCooker *cooker);
+
+/**
+ * Cook one full tile; the byte view contains native-endian float RGBA until the next cook/close.
+ *
+ * # Safety
+ * The caller exclusively borrows a live cooker and keeps all inputs readable for the call.
+ * `images` has `image_count` aligned records. Optional `error` points to
+ * BPP_MATERIAL_ERROR_BYTES writable bytes and does not alias the inputs.
+ */
+struct BppBytes bpp_ffi_material_cook(struct BppMaterialCooker *cooker,
+                                      struct BppMaterialRequest request,
+                                      const struct BppMaterialImage *images,
+                                      size_t image_count,
+                                      uint8_t *error);
 
 /**
  * Composite straight RGBA. A null image selects the fill color; a null mask is fully opaque.
