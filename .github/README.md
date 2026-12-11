@@ -4,17 +4,22 @@
 
 <p align="center"><b>A Blender fork for painting, stylized rendering, and finishing a shot in the same project.</b></p>
 
+<p align="center">
+  <a href="#landed-features">Landed features</a> ·
+  <a href="#workspace-architecture-and-p1p5-roadmap">P1–P5 roadmap</a> ·
+  <a href="#blender-53-backports">5.3 backports</a> ·
+  <a href="/docs/ROADMAP.md">Roadmap</a> ·
+  <a href="#architecture--build-notes">Architecture &amp; build notes</a> ·
+  <a href="#optional-fsr-setup">Optional FSR setup</a> ·
+  <a href="#credits--upstream-attributions">Credits</a> ·
+  <a href="/docs/HYBRID_ENGINE_ARCHITECTURE.md">Engine architecture</a> ·
+  <a href="/docs/IMPLEMENTATION_RESEARCH.md">Implementation research</a> ·
+  <a href="/docs/AUDIT_REFS.md">Reference audit</a>
+</p>
+
 Alloy keeps `.blend` files, native editors and the C++ core. The goal is to build
 materials across UDIMs, render stylized characters and smoke together, and hand a cut
 to Dōri without losing timecode.
-
-[Landed features](#landed-features) · [P1–P5 roadmap](#workspace-architecture-and-p1p5-roadmap) ·
-[5.3 backports](#blender-53-backports) ·
-[Roadmap](docs/ROADMAP.md) · [Architecture & build notes](#architecture--build-notes) ·
-[Optional FSR setup](#optional-fsr-setup) · [Credits](#credits--upstream-attributions) ·
-[Engine architecture](docs/HYBRID_ENGINE_ARCHITECTURE.md) ·
-[Implementation research](docs/IMPLEMENTATION_RESEARCH.md) ·
-[Reference audit](docs/AUDIT_REFS.md)
 
 ## Status
 
@@ -24,17 +29,6 @@ Tracked across core backports, Rust crates, Manga compositor nodes, native UI wi
 <div align="center">
 
 ![Alloy status](/docs/status.svg)
-
-| Track | Done | In Progress | Total | Done % |
-| --- | ---: | ---: | ---: | ---: |
-| Blender 5.3 Core Backports | 10 | 0 | 10 | 100.0% |
-| GPU Upscaling & Denoising | 2 | 0 | 2 | 100.0% |
-| Physics & Neural Simulation | 1 | 0 | 1 | 100.0% |
-| Studio Authoring Crates | 5 | 0 | 5 | 100.0% |
-| Manga Compositor & Inference | 5 | 0 | 5 | 100.0% |
-| Dōri Bridge, Updater & Host | 2 | 1 | 3 | 66.7% |
-| Native Studio UI Wiring | 4 | 0 | 11 | 36.4% |
-| Hybrid Renderer (`BLENDERPP_HYBRID` P0–P5) | 2 | 1 | 7 | 28.6% |
 
 </div>
 <!-- status:end -->
@@ -47,7 +41,7 @@ EEVEE FSR 4.1.1 INT8 / Cycles HIP Temporal-OIDN (`#25`), `Alloy Deform` (`#26`),
 `bpp-inference` + GPU/CPU Manga compositor pipeline (`Tone Levels`, `Ink Line Art`,
 `Screentone & Ink`, `Panel Border`). Hybrid production rendering (P1–P5), shared DRW
 upscaling, `VK_KHR_ray_query` integration, and thin N-panel UI wiring for backend-complete
-subsystems are tracked in the [roadmap](docs/ROADMAP.md).
+subsystems are tracked in the [roadmap](/docs/ROADMAP.md).
 
 ## Landed features
 
@@ -77,7 +71,7 @@ and `scripts/presets/interface_theme/Douri_Default.xml`).
 The Rust tools extend Blender's existing model and editors; they do not replace native
 panels, create a second project model, or own Blender datablocks. The `bpp-egui-host`
 mounts studio-tool regions into Blender's active Vulkan context. The
-[reference audit](docs/AUDIT_REFS.md) documents upstream crate boundaries and port readiness.
+[reference audit](/docs/AUDIT_REFS.md) documents upstream crate boundaries and port readiness.
 
 | Stage | Scope | Rust workspace alignment |
 | --- | --- | --- |
@@ -91,7 +85,7 @@ The local planning archive records the approved decisions and an incomplete P1 h
 Its historical Windows captures are not verification of the current branch; full mixed
 media, shadow, secondary-path, geometry, shutter/lens, cancellation, quality and formal
 `ALL` acceptance remain explicit gates. See the
-[implementation synthesis](docs/IMPLEMENTATION_RESEARCH.md#p1-p5-roadmap-and-archive-contracts)
+[implementation synthesis](/docs/IMPLEMENTATION_RESEARCH.md#p1-p5-roadmap-and-archive-contracts)
 for the approved decision boundaries and continuation contracts. The roadmap's numeric
 quality/performance values are targets until measured and accepted. Project naming and
 branding remain subject to the open
@@ -107,7 +101,7 @@ compositor strip inputs, OpenTimelineIO import/export, the Vulkan 1.1 baseline, 
 material lighting nodes, scene compositor stack, Principled/Cycles transmission dispersion,
 and 3D Gaussian Splats are landed from Blender 5.3.0. Alloy keeps ArtCraft code for gaps
 such as the UDIM layer stack, tileable texture cooking, and FCPXML. See the
-[ranked backport plan](docs/IMPLEMENTATION_RESEARCH.md#blender-53-backport-priorities)
+[ranked backport plan](/docs/IMPLEMENTATION_RESEARCH.md#blender-53-backport-priorities)
 for upstream commits, dependencies and acceptance tests.
 
 ## Architecture & build notes
@@ -128,6 +122,7 @@ cd extern/bpp_rust
 cargo check --workspace
 cargo test --workspace
 cargo fmt --all -- --check
+
 ```
 
 For C++ and full-binary iteration on resource-constrained hosts, compile scoped `bf_*`
@@ -135,9 +130,9 @@ static libraries (`-j4`) and run Cargo with `CARGO_PROFILE_DEV_DEBUG=0 CARGO_INC
 reserving `--target blender` (`-j1`) and `ctest -R "alloy"` for final verification.
 Use `cargo run -p bpp-xtask -- headers` to regenerate `extern/bpp_rust/include/bpp_rust.h`.
 
-See [Implementation research](docs/IMPLEMENTATION_RESEARCH.md) for the crate/FFI
-inventory, hardware constraints, and UI wiring audit, the [Roadmap](docs/ROADMAP.md)
-for completed and queued milestones, and [Third-party notices](THIRD_PARTY_NOTICES.md)
+See [Implementation research](/docs/IMPLEMENTATION_RESEARCH.md) for the crate/FFI
+inventory, hardware constraints, and UI wiring audit, the [Roadmap](/docs/ROADMAP.md)
+for completed and queued milestones, and [Third-party notices](/THIRD_PARTY_NOTICES.md)
 for bundled weight provenance and licensing.
 
 ## Optional FSR setup
@@ -159,6 +154,7 @@ Linux needs Vulkan development files; on Windows, use a Visual Studio developer 
 ```sh
 cd extern/bpp_rust
 cargo run -p bpp-xtask -- setup-fsr4 "/path/to/amd_fidelityfx_upscaler_dx12.dll"
+
 ```
 
 The command fetches [fsr4-vk at `b0125ea`](https://github.com/Astyyyyy/fsr4-vk/tree/b0125ea9798633750f83ebabbc00279bcb49d8dd)
@@ -198,6 +194,3 @@ for provenance and per-project notices, and [Third-party notices](/THIRD_PARTY_N
 for Alloy Deform's bundled Apache-2.0 checkpoint and reference implementations.
 The reference checkouts live outside this repository; attribution does not imply
 endorsement or grant rights to upstream marks.
-
-Alloy is a working name. The [trademark rename issue #1](https://github.com/NaMgAl-Studio/alloy/issues/1)
-is open.
