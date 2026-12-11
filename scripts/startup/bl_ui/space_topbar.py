@@ -684,6 +684,9 @@ class TOPBAR_MT_workspace_menu(Menu):
         layout.operator("workspace.duplicate", text="Duplicate", icon='DUPLICATE')
         if bpy.ops.screen.alloy_paint_workspace.poll():
             layout.operator("screen.alloy_paint_workspace")
+        from .space_alloy_studio import _alloy
+        if _alloy and bpy.ops.screen.alloy_material_workspace.poll():
+            layout.operator("screen.alloy_material_workspace")
         if len(bpy.data.workspaces) <= 1:
             return
 

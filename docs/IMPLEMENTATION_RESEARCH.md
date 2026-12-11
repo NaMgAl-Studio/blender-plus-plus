@@ -199,11 +199,25 @@ from MaterialCraft. Accept only a tested subset of `.sbs`; report unsupported op
 dependencies with node IDs. Exclude its standalone graph shell, external SBS runtime, and
 library assets whose redistribution has not been reviewed.
 
+The native Node Editor tree switcher includes `Texture Graph`. Its opt-in Vulkan canvas
+shows cooked node thumbnails, editable scalars and colors, wires, reroutes and frames.
+The material owns the graph and layout; the UI emits generation- and revision-checked
+commands. The palette contains texture generators and filters only. It includes periodic
+Perlin, Worley, cellular edges and ridged noise, warp and blur filters, normals, curvature,
+levels, gradients and masked PBR blending.
+
+The SBS subset handles a single root graph with uniform, image-input and output bridges,
+with explicit diagnostics for unsupported nodes, sockets and dependencies. Re-exporting
+an unchanged supported import preserves the v3 `source.sbs` payload. Authored Alloy
+graphs round-trip in an explicitly identified MCMAT extension; they are not portable SBS
+graphs. Blender image inputs and canvas arrangement remain in the `.blend`.
+
 Cook a topologically sorted graph, caching by output socket, inputs, parameters, frame,
-tile, resolution and color role. First run CPU golden tests against a bounded upstream graph
-set; use the same Blender texture/`ImBuf` bridge as painting for GPU cooking. Compile only
-known operations to Blender GPU compute. A canceled or unsupported cook leaves the last
-complete material in place and reports why.
+tile, resolution and color role. The CPU worker reports node progress and can cancel
+before publication. All UDIM tiles must complete before the main-thread operator installs
+packed images and updates shader links in a single undo step. A canceled, stale or
+unsupported cook leaves the last complete material in place and reports why. A GPU cook
+would use the same Blender texture/`ImBuf` bridge as painting.
 
 Share one binding operator between paint and graph output. It creates a managed node group
 around `ShaderNodeTexImage` links into the [Principled BSDF declaration](../source/blender/nodes/shader/nodes/node_shader_bsdf_principled.cc).

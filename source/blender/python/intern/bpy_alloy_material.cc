@@ -18,6 +18,7 @@ namespace blender {
 namespace {
 
 constexpr char cooker_name[] = "alloy.material_cooker";
+constexpr char job_name[] = "alloy.material_job";
 
 BppBytes bytes(const char *data, const Py_ssize_t size)
 {
@@ -34,6 +35,17 @@ void close_cooker(PyObject *capsule)
   auto *cooker = static_cast<BppMaterialCooker *>(PyCapsule_GetPointer(capsule, cooker_name));
   if (cooker) {
     bpp_ffi_material_close(cooker);
+  }
+  else {
+    PyErr_WriteUnraisable(capsule);
+  }
+}
+
+void close_job(PyObject *capsule)
+{
+  auto *job = static_cast<BppMaterialJob *>(PyCapsule_GetPointer(capsule, job_name));
+  if (job) {
+    bpp_ffi_material_job_close(job);
   }
   else {
     PyErr_WriteUnraisable(capsule);
@@ -72,7 +84,36 @@ PyObject *material_outputs(PyObject *, PyObject *capsule)
   return cooker ? bytes_object(bpp_ffi_material_outputs(cooker)) : nullptr;
 }
 
-PyObject *material_cook(PyObject *, PyObject *args)
+PyObject *material_graph(PyObject *, PyObject *capsule)
+{
+  if (!bpy_alloy_check_main()) {
+    return nullptr;
+  }
+  auto *cooker = static_cast<BppMaterialCooker *>(PyCapsule_GetPointer(capsule, cooker_name));
+  return cooker ? bytes_object(bpp_ffi_material_graph(cooker)) : nullptr;
+}
+
+PyObject *material_package(PyObject *, PyObject *capsule)
+{
+  if (!bpy_alloy_check_main()) {
+    return nullptr;
+  }
+  auto *cooker = static_cast<BppMaterialCooker *>(PyCapsule_GetPointer(capsule, cooker_name));
+  if (!cooker) {
+    return nullptr;
+  }
+  uint8_t error[BPP_MATERIAL_ERROR_BYTES]{};
+  const BppBytes archive = bpp_ffi_material_package(cooker, error);
+  if (!archive.data) {
+    PyErr_SetString(PyExc_ValueError, reinterpret_cast<const char *>(error));
+    return nullptr;
+  }
+  return bytes_object(archive);
+}
+
+enum class MaterialCall { Tile, Previews, Job };
+
+template<MaterialCall call> PyObject *material_cook(PyObject *, PyObject *args)
 {
   PyObject *capsule, *output, *params, *settings, *images;
   BppMaterialRequest request{};
@@ -175,7 +216,21 @@ PyObject *material_cook(PyObject *, PyObject *args)
     input.non_color = is_data == Py_True;
   }
   uint8_t error[BPP_MATERIAL_ERROR_BYTES]{};
-  const BppBytes result = bpp_ffi_material_cook(
+  if constexpr (call == MaterialCall::Job) {
+    BppMaterialJob *job = bpp_ffi_material_job_start(
+        cooker, request, inputs.data(), inputs.size(), error);
+    if (!job) {
+      PyErr_SetString(PyExc_ValueError, reinterpret_cast<const char *>(error));
+      return nullptr;
+    }
+    PyObject *result = PyCapsule_New(job, job_name, close_job);
+    if (!result) {
+      bpp_ffi_material_job_close(job);
+    }
+    return result;
+  }
+  const BppBytes result = (call == MaterialCall::Previews ? bpp_ffi_material_previews :
+                                                        bpp_ffi_material_cook)(
       cooker, request, inputs.data(), inputs.size(), error);
   if (!result.data) {
     PyErr_SetString(PyExc_ValueError, reinterpret_cast<const char *>(error));
@@ -189,6 +244,39 @@ PyObject *material_cook(PyObject *, PyObject *args)
   return pixels;
 }
 
+PyObject *material_job_poll(PyObject *, PyObject *capsule)
+{
+  if (!bpy_alloy_check_main()) {
+    return nullptr;
+  }
+  auto *job = static_cast<BppMaterialJob *>(PyCapsule_GetPointer(capsule, job_name));
+  if (!job) {
+    return nullptr;
+  }
+  uint8_t error[BPP_MATERIAL_ERROR_BYTES]{};
+  const BppMaterialJobPoll status = bpp_ffi_material_job_poll(job, error);
+  if (status.state == BppMaterialJobState_Failed) {
+    PyErr_SetString(PyExc_ValueError, reinterpret_cast<const char *>(error));
+    return nullptr;
+  }
+  PyObject *pixels = status.pixels.data ? bytes_object(status.pixels) : Py_NewRef(Py_None);
+  return pixels ? Py_BuildValue("(IIIN)", uint32_t(status.state), status.completed, status.total, pixels) :
+                  nullptr;
+}
+
+PyObject *material_job_cancel(PyObject *, PyObject *capsule)
+{
+  if (!bpy_alloy_check_main()) {
+    return nullptr;
+  }
+  auto *job = static_cast<BppMaterialJob *>(PyCapsule_GetPointer(capsule, job_name));
+  if (!job) {
+    return nullptr;
+  }
+  bpp_ffi_material_job_cancel(job);
+  Py_RETURN_NONE;
+}
+
 }  // namespace
 
 PyMethodDef *bpy_alloy_material_methods()
@@ -196,7 +284,13 @@ PyMethodDef *bpy_alloy_material_methods()
   static PyMethodDef methods[] = {
       {"material_open", material_open, METH_VARARGS, "Compile a bounded Alloy JSON, SBS, or MCMAT graph."},
       {"material_outputs", material_outputs, METH_O, "Read authored output identifiers as JSON."},
-      {"material_cook", material_cook, METH_VARARGS, "Cook a single UDIM output as float RGBA."},
+      {"material_graph", material_graph, METH_O, "Read the normalized procedural texture graph."},
+      {"material_package", material_package, METH_O, "Export a procedural graph as an Alloy MCMAT package."},
+      {"material_cook", material_cook<MaterialCall::Tile>, METH_VARARGS, "Cook a single UDIM output as float RGBA."},
+      {"material_previews", material_cook<MaterialCall::Previews>, METH_VARARGS, "Cook bounded RGB node previews."},
+      {"material_job_start", material_cook<MaterialCall::Job>, METH_VARARGS, "Start a cancellable UDIM cook."},
+      {"material_job_poll", material_job_poll, METH_O, "Return cook state, topological progress, and completed pixels."},
+      {"material_job_cancel", material_job_cancel, METH_O, "Cancel a running cook before publishing pixels."},
       {nullptr, nullptr, 0, nullptr},
   };
   return methods;

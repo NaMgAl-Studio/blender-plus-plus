@@ -1,3 +1,4 @@
+use crate::kernels::{gray, mix, perlin, ridged, worley};
 use crate::{GraphError, MAX_PIXELS, NodeId, Operation, Pixel, Program, valid_name, valid_pixel};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -37,6 +38,8 @@ pub struct CookCache {
     last: Option<(Request, Arc<[Pixel]>)>,
 }
 
+pub type NodeImages = BTreeMap<NodeId, Arc<[Pixel]>>;
+
 impl CookCache {
     pub fn new(program: Program) -> Self {
         Self {
@@ -45,10 +48,23 @@ impl CookCache {
         }
     }
 
+    pub fn program(&self) -> &Program {
+        &self.program
+    }
+
     pub fn cook(
         &mut self,
         request: Request,
+        cancelled: impl FnMut() -> bool,
+    ) -> Result<Arc<[Pixel]>, GraphError> {
+        self.cook_progress(request, cancelled, |_, _| {})
+    }
+
+    pub fn cook_progress(
+        &mut self,
+        request: Request,
         mut cancelled: impl FnMut() -> bool,
+        mut progress: impl FnMut(usize, usize),
     ) -> Result<Arc<[Pixel]>, GraphError> {
         let count = request.validate()?;
         if cancelled() {
@@ -59,7 +75,23 @@ impl CookCache {
         {
             return Ok(Arc::clone(pixels));
         }
-        let pixels = self.program.evaluate(&request, count, &mut cancelled)?;
+        let output = *self
+            .program
+            .graph
+            .outputs
+            .get(&request.output)
+            .ok_or_else(|| GraphError::MissingOutput(request.output.clone()))?;
+        let pixels = self
+            .program
+            .evaluate(
+                &request,
+                count,
+                &BTreeSet::from([output]),
+                &mut cancelled,
+                &mut progress,
+            )?
+            .remove(&output)
+            .ok_or(GraphError::MissingNode(output))?;
         self.last = Some((request, Arc::clone(&pixels)));
         Ok(pixels)
     }
@@ -110,17 +142,28 @@ fn sample_count([width, height]: [u32; 2]) -> Result<usize, GraphError> {
 }
 
 impl Program {
+    pub fn previews(&self, request: &Request) -> Result<NodeImages, GraphError> {
+        let count = request.validate()?;
+        if count > 32 * 32 {
+            return Err(GraphError::Limit);
+        }
+        self.evaluate(
+            request,
+            count,
+            &self.order.iter().copied().collect(),
+            &mut || false,
+            &mut |_, _| {},
+        )
+    }
+
     fn evaluate(
         &self,
         request: &Request,
         count: usize,
+        targets: &BTreeSet<NodeId>,
         cancelled: &mut impl FnMut() -> bool,
-    ) -> Result<Arc<[Pixel]>, GraphError> {
-        let &output = self
-            .graph
-            .outputs
-            .get(&request.output)
-            .ok_or_else(|| GraphError::MissingOutput(request.output.clone()))?;
+        progress: &mut impl FnMut(usize, usize),
+    ) -> Result<NodeImages, GraphError> {
         if request.parameters.keys().any(|key| {
             !self
                 .graph
@@ -130,17 +173,13 @@ impl Program {
         }) {
             return Err(GraphError::InvalidRequest);
         }
-        let mut needed = BTreeSet::from([output]);
+        let mut needed = targets.clone();
         let mut users: BTreeMap<NodeId, usize> = BTreeMap::new();
         let mut weight = 0;
         for &id in self.order.iter().rev() {
             if needed.contains(&id) {
                 let node = self.node(id)?;
-                weight += match node.op {
-                    Operation::Blur { .. } => 9,
-                    Operation::Normal { .. } => 4,
-                    _ => 1,
-                };
+                weight += node.op.weight();
                 for source in node.op.sources().into_iter().flatten() {
                     needed.insert(source);
                     *users.entry(source).or_default() += 1;
@@ -150,7 +189,13 @@ impl Program {
         if count * weight > MAX_SAMPLE_WORK {
             return Err(GraphError::Limit);
         }
-        let mut values = BTreeMap::<NodeId, Arc<[Pixel]>>::new();
+        let mut values = NodeImages::new();
+        progress(0, needed.len());
+        let seed_for_tile = |seed: u32| {
+            let tile = if self.graph.tileable { 0 } else { request.tile };
+            seed ^ tile.wrapping_mul(0x9e37_79b9)
+        };
+        let mut done = 0;
         for &id in &self.order {
             if !needed.contains(&id) {
                 continue;
@@ -177,10 +222,19 @@ impl Program {
                         .ok_or_else(|| GraphError::MissingImage(name.clone()))?,
                 ),
                 Operation::Checker { a, b, cells } => Kernel::Checker(*a, *b, *cells),
-                Operation::Noise { seed, cells } => {
-                    let tile = if self.graph.tileable { 0 } else { request.tile };
-                    Kernel::Noise(*seed ^ tile.wrapping_mul(0x9e37_79b9), *cells)
+                Operation::Noise { seed, cells } => Kernel::Noise(seed_for_tile(*seed), *cells),
+                Operation::Perlin { seed, cells } => Kernel::Perlin(seed_for_tile(*seed), *cells),
+                Operation::Voronoi { seed, cells } => {
+                    Kernel::Cells(seed_for_tile(*seed), *cells, false)
                 }
+                Operation::Cellular { seed, cells } => {
+                    Kernel::Cells(seed_for_tile(*seed), *cells, true)
+                }
+                Operation::Ridged {
+                    seed,
+                    cells,
+                    octaves,
+                } => Kernel::Ridged(seed_for_tile(*seed), *cells, *octaves),
                 Operation::Frame { scale, offset } => {
                     let value = request.frame as f32 * scale + offset;
                     Kernel::Constant([value, value, value, 1.0])
@@ -189,25 +243,62 @@ impl Program {
                 Operation::Multiply { a, b } => Kernel::Multiply(source(*a)?, source(*b)?),
                 Operation::Invert { source: input } => Kernel::Invert(source(*input)?),
                 Operation::Blur { source: input } => Kernel::Blur(source(*input)?),
+                Operation::Warp {
+                    source: input,
+                    field,
+                    amount,
+                } => Kernel::Warp(source(*input)?, source(*field)?, *amount, false),
+                Operation::SlopeBlur {
+                    source: input,
+                    field,
+                    amount,
+                } => Kernel::Warp(source(*input)?, source(*field)?, *amount, true),
+                Operation::DirectionalBlur {
+                    source: input,
+                    angle,
+                    amount,
+                } => {
+                    let (dy, dx) = (angle * std::f32::consts::TAU).sin_cos();
+                    Kernel::DirectionalBlur(source(*input)?, [dx * amount, dy * amount])
+                }
                 Operation::Normal {
                     source: input,
                     strength,
                 } => Kernel::Normal(source(*input)?, *strength),
+                Operation::Curvature {
+                    source: input,
+                    strength,
+                } => Kernel::Curvature(source(*input)?, *strength),
+                Operation::Levels {
+                    source: input,
+                    low,
+                    high,
+                    gamma,
+                } => Kernel::Levels(source(*input)?, *low, *high, gamma.recip()),
+                Operation::GradientMap {
+                    source: input,
+                    low,
+                    high,
+                } => Kernel::GradientMap(source(*input)?, *low, *high),
+                Operation::Weathering { a, b, mask, amount } => {
+                    Kernel::Weathering(source(*a)?, source(*b)?, source(*mask)?, *amount)
+                }
+                Operation::Reroute { source: input } => Kernel::Copy(source(*input)?),
             };
             let pixels = kernel.execute(request.size, self.graph.tileable, cancelled, id)?;
             values.insert(id, pixels.into());
             for source in op.sources().into_iter().flatten() {
                 if let Some(remain) = users.get_mut(&source) {
                     *remain -= 1;
-                    if *remain == 0 {
+                    if *remain == 0 && !targets.contains(&source) {
                         values.remove(&source);
                     }
                 }
             }
+            done += 1;
+            progress(done, needed.len());
         }
-        values
-            .remove(&output)
-            .ok_or(GraphError::MissingNode(output))
+        Ok(values)
     }
 }
 
@@ -216,11 +307,21 @@ enum Kernel<'a> {
     Image(&'a ImageInput),
     Checker(Pixel, Pixel, [u32; 2]),
     Noise(u32, [u32; 2]),
+    Perlin(u32, [u32; 2]),
+    Cells(u32, [u32; 2], bool),
+    Ridged(u32, [u32; 2], u8),
     Mix(&'a [Pixel], &'a [Pixel], f32),
     Multiply(&'a [Pixel], &'a [Pixel]),
     Invert(&'a [Pixel]),
     Blur(&'a [Pixel]),
+    Warp(&'a [Pixel], &'a [Pixel], f32, bool),
+    DirectionalBlur(&'a [Pixel], [f32; 2]),
     Normal(&'a [Pixel], f32),
+    Curvature(&'a [Pixel], f32),
+    Levels(&'a [Pixel], f32, f32, f32),
+    GradientMap(&'a [Pixel], Pixel, Pixel),
+    Weathering(&'a [Pixel], &'a [Pixel], &'a [Pixel], f32),
+    Copy(&'a [Pixel]),
 }
 
 impl Kernel<'_> {
@@ -242,6 +343,27 @@ impl Kernel<'_> {
             };
             bound(y, height) * width as usize + bound(x, width)
         };
+        let sample = |input: &[Pixel], x: f32, y: f32| {
+            let (ix, iy) = (x.floor() as i32, y.floor() as i32);
+            let (u, v) = (x - ix as f32, y - iy as f32);
+            mix(
+                mix(input[index(ix, iy)], input[index(ix + 1, iy)], u),
+                mix(input[index(ix, iy + 1)], input[index(ix + 1, iy + 1)], u),
+                v,
+            )
+        };
+        let blur = |input: &[Pixel], x: f32, y: f32, [dx, dy]: [f32; 2], centered: bool| {
+            let mut sum = [0.0; 4];
+            for tap in 0..7 {
+                let t = tap as f32 / 6.0 - if centered { 0.5 } else { 0.0 };
+                let pixel = sample(input, x + dx * width as f32 * t, y + dy * height as f32 * t);
+                for i in 0..4 {
+                    sum[i] += pixel[i] / 7.0;
+                }
+            }
+            sum[3] = sum[3].min(1.0);
+            sum
+        };
         for y in 0..height {
             if cancelled() {
                 return Err(GraphError::Cancelled);
@@ -249,6 +371,19 @@ impl Kernel<'_> {
             for x in 0..width {
                 let i = (y * width + x) as usize;
                 let cell = |cells: [u32; 2]| (x * cells[0] / width, y * cells[1] / height);
+                let uv = || {
+                    [
+                        (x as f32 + 0.5) / width as f32,
+                        (y as f32 + 0.5) / height as f32,
+                    ]
+                };
+                let (ix, iy) = (x as i32, y as i32);
+                let gradient = |input: &[Pixel]| {
+                    [
+                        input[index(ix + 1, iy)][0] - input[index(ix - 1, iy)][0],
+                        input[index(ix, iy + 1)][0] - input[index(ix, iy - 1)][0],
+                    ]
+                };
                 let pixel = match &self {
                     Self::Constant(color) => *color,
                     Self::Image(image) => {
@@ -268,9 +403,17 @@ impl Kernel<'_> {
                         let gray = ((hash ^ (hash >> 16)) >> 8) as f32 / 16777215.0;
                         [gray, gray, gray, 1.0]
                     }
-                    Self::Mix(a, b, factor) => {
-                        std::array::from_fn(|c| a[i][c] * (1.0 - factor) + b[i][c] * factor)
+                    Self::Perlin(seed, cells) => {
+                        gray((0.5 + perlin(uv(), *cells, *seed) * 0.5).clamp(0.0, 1.0))
                     }
+                    Self::Cells(seed, cells, edge) => {
+                        let [a, b] = worley(uv(), *cells, *seed);
+                        gray(if *edge { (b - a).min(1.0) } else { a.min(1.0) })
+                    }
+                    Self::Ridged(seed, cells, octaves) => {
+                        gray(ridged(uv(), *cells, *seed, *octaves))
+                    }
+                    Self::Mix(a, b, factor) => mix(a[i], b[i], *factor),
                     Self::Multiply(a, b) => std::array::from_fn(|c| a[i][c] * b[i][c]),
                     Self::Invert(input) => {
                         let [r, g, b, a] = input[i];
@@ -289,10 +432,23 @@ impl Kernel<'_> {
                         sum[3] = sum[3].min(1.0);
                         sum
                     }
+                    Self::Warp(input, field, amount, soften) => {
+                        let [dx, dy] = gradient(field).map(|v| v.clamp(-1.0, 1.0) * amount);
+                        if *soften {
+                            blur(input, x as f32, y as f32, [dx, dy], false)
+                        } else {
+                            sample(
+                                input,
+                                x as f32 - dx * width as f32,
+                                y as f32 - dy * height as f32,
+                            )
+                        }
+                    }
+                    Self::DirectionalBlur(input, delta) => {
+                        blur(input, x as f32, y as f32, *delta, true)
+                    }
                     Self::Normal(input, strength) => {
-                        let (x, y) = (x as i32, y as i32);
-                        let dx = (input[index(x - 1, y)][0] - input[index(x + 1, y)][0]) * strength;
-                        let dy = (input[index(x, y - 1)][0] - input[index(x, y + 1)][0]) * strength;
+                        let [dx, dy] = gradient(input).map(|v| -v * strength);
                         let half_inv = 0.5 / (dx * dx + dy * dy + 1.0).sqrt();
                         [
                             0.5 + dx * half_inv,
@@ -301,6 +457,27 @@ impl Kernel<'_> {
                             1.0,
                         ]
                     }
+                    Self::Curvature(input, strength) => {
+                        let sides = input[index(ix - 1, iy)][0]
+                            + input[index(ix + 1, iy)][0]
+                            + input[index(ix, iy - 1)][0]
+                            + input[index(ix, iy + 1)][0];
+                        gray((0.5 + (4.0 * input[i][0] - sides) * strength).clamp(0.0, 1.0))
+                    }
+                    Self::Levels(input, low, high, power) => {
+                        let mut pixel = input[i];
+                        for value in &mut pixel[..3] {
+                            *value = ((*value - low) / (high - low)).clamp(0.0, 1.0).powf(*power);
+                        }
+                        pixel
+                    }
+                    Self::GradientMap(input, low, high) => {
+                        mix(*low, *high, input[i][0].clamp(0.0, 1.0))
+                    }
+                    Self::Weathering(a, b, mask, amount) => {
+                        mix(a[i], b[i], mask[i][0].clamp(0.0, 1.0) * amount)
+                    }
+                    Self::Copy(input) => input[i],
                 };
                 if !valid_pixel(pixel) {
                     return Err(GraphError::InvalidNode(id));
@@ -355,6 +532,52 @@ mod tests {
             program(vec![first, second], true).compile().unwrap_err(),
             GraphError::Cycle(1)
         );
+    }
+
+    #[test]
+    fn previews_the_filter_chain_and_reports_cancelled_topological_cooks() {
+        let graph = crate::read_package(
+            crate::PackageFormat::AlloyJson,
+            br#"{"tileable":true,"nodes":[
+                {"id":1,"op":{"kind":"perlin","seed":12,"cells":[4,4]}},
+                {"id":2,"op":{"kind":"voronoi","seed":34,"cells":[4,4]}},
+                {"id":3,"op":{"kind":"cellular","seed":34,"cells":[4,4]}},
+                {"id":4,"op":{"kind":"ridged","seed":56,"cells":[4,4],"octaves":4}},
+                {"id":5,"op":{"kind":"warp","source":1,"field":2,"amount":0.16}},
+                {"id":6,"op":{"kind":"slope_blur","source":5,"field":4,"amount":0.3}},
+                {"id":7,"op":{"kind":"directional_blur","source":6,"angle":0.3,"amount":0.3}},
+                {"id":8,"op":{"kind":"curvature","source":7,"strength":2.0}},
+                {"id":9,"op":{"kind":"levels","source":3,"low":0.1,"high":0.9,"gamma":2.0}},
+                {"id":10,"op":{"kind":"gradient_map","source":8,"low":[0,0,0,1],"high":[1,0.5,0,1]}},
+                {"id":11,"op":{"kind":"weathering","a":10,"b":7,"mask":9,"amount":0.7}},
+                {"id":12,"op":{"kind":"reroute","source":11}}],
+                "outputs":{"map":12}}"#,
+        )
+        .unwrap();
+        let mut req = request();
+        req.size = [32, 32];
+        let previews = graph.previews(&req).unwrap();
+        assert_ne!(previews[&1], previews[&5]);
+        assert_ne!(previews[&2], previews[&3]);
+        assert_ne!(previews[&5], previews[&6]);
+        assert_ne!(previews[&6], previews[&7]);
+        assert_eq!(previews[&11], previews[&12]);
+        let mut cache = CookCache::new(graph);
+        let done = std::cell::Cell::new(0);
+        assert_eq!(
+            cache.cook_progress(
+                req.clone(),
+                || done.get() == 5,
+                |n, total| {
+                    assert_eq!(total, 12);
+                    done.set(n);
+                }
+            ),
+            Err(GraphError::Cancelled),
+        );
+        assert_eq!(cache.cook(req.clone(), || false).unwrap(), previews[&12]);
+        req.tile = 1002;
+        assert_eq!(cache.cook(req, || false).unwrap(), previews[&12]);
     }
 
     #[test]

@@ -1,10 +1,11 @@
 //! Deterministic, bounded CPU texture cooking; Blender owns the resulting images and shaders.
 
 mod cook;
+mod kernels;
 mod package;
 
 pub use cook::{CookCache, ImageInput, Request, Role};
-pub use package::{PackageFormat, read_package};
+pub use package::{PackageFormat, read_package, write_package};
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,27 +35,136 @@ pub struct Node {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
-    Solid { value: Pixel },
-    Parameter { name: String, default: Pixel },
-    Image { name: String },
-    Checker { a: Pixel, b: Pixel, cells: [u32; 2] },
-    Noise { seed: u32, cells: [u32; 2] },
-    Frame { scale: f32, offset: f32 },
-    Mix { a: NodeId, b: NodeId, factor: f32 },
-    Multiply { a: NodeId, b: NodeId },
-    Invert { source: NodeId },
-    Blur { source: NodeId },
-    Normal { source: NodeId, strength: f32 },
+    Solid {
+        value: Pixel,
+    },
+    Parameter {
+        name: String,
+        default: Pixel,
+    },
+    Image {
+        name: String,
+    },
+    Checker {
+        a: Pixel,
+        b: Pixel,
+        cells: [u32; 2],
+    },
+    Noise {
+        seed: u32,
+        cells: [u32; 2],
+    },
+    Perlin {
+        seed: u32,
+        cells: [u32; 2],
+    },
+    Voronoi {
+        seed: u32,
+        cells: [u32; 2],
+    },
+    Cellular {
+        seed: u32,
+        cells: [u32; 2],
+    },
+    Ridged {
+        seed: u32,
+        cells: [u32; 2],
+        octaves: u8,
+    },
+    Frame {
+        scale: f32,
+        offset: f32,
+    },
+    Mix {
+        a: NodeId,
+        b: NodeId,
+        factor: f32,
+    },
+    Multiply {
+        a: NodeId,
+        b: NodeId,
+    },
+    Invert {
+        source: NodeId,
+    },
+    Blur {
+        source: NodeId,
+    },
+    Warp {
+        source: NodeId,
+        field: NodeId,
+        amount: f32,
+    },
+    SlopeBlur {
+        source: NodeId,
+        field: NodeId,
+        amount: f32,
+    },
+    DirectionalBlur {
+        source: NodeId,
+        angle: f32,
+        amount: f32,
+    },
+    Normal {
+        source: NodeId,
+        strength: f32,
+    },
+    Curvature {
+        source: NodeId,
+        strength: f32,
+    },
+    Levels {
+        source: NodeId,
+        low: f32,
+        high: f32,
+        gamma: f32,
+    },
+    GradientMap {
+        source: NodeId,
+        low: Pixel,
+        high: Pixel,
+    },
+    Weathering {
+        a: NodeId,
+        b: NodeId,
+        mask: NodeId,
+        amount: f32,
+    },
+    Reroute {
+        source: NodeId,
+    },
 }
 
 impl Operation {
-    fn sources(&self) -> [Option<NodeId>; 2] {
+    fn sources(&self) -> [Option<NodeId>; 3] {
         match *self {
-            Self::Mix { a, b, .. } | Self::Multiply { a, b } => [Some(a), Some(b)],
-            Self::Invert { source } | Self::Blur { source } | Self::Normal { source, .. } => {
-                [Some(source), None]
+            Self::Mix { a, b, .. } | Self::Multiply { a, b } => [Some(a), Some(b), None],
+            Self::Weathering { a, b, mask, .. } => [Some(a), Some(b), Some(mask)],
+            Self::Warp { source, field, .. } | Self::SlopeBlur { source, field, .. } => {
+                [Some(source), Some(field), None]
             }
-            _ => [None, None],
+            Self::Invert { source }
+            | Self::Blur { source }
+            | Self::Normal { source, .. }
+            | Self::Curvature { source, .. }
+            | Self::DirectionalBlur { source, .. }
+            | Self::Levels { source, .. }
+            | Self::GradientMap { source, .. }
+            | Self::Reroute { source } => [Some(source), None, None],
+            _ => [None; 3],
+        }
+    }
+
+    fn weight(&self) -> usize {
+        match *self {
+            Self::Perlin { .. } => 4,
+            Self::Cellular { .. } | Self::Voronoi { .. } => 25,
+            Self::Ridged { octaves, .. } => 4 * usize::from(octaves),
+            Self::Blur { .. } => 9,
+            Self::Normal { .. } | Self::Warp { .. } => 8,
+            Self::DirectionalBlur { .. } | Self::SlopeBlur { .. } => 32,
+            Self::Curvature { .. } => 5,
+            _ => 1,
         }
     }
 
@@ -65,10 +175,33 @@ impl Operation {
             Self::Parameter { name, default } => valid_name(name) && valid_pixel(*default),
             Self::Image { name } => valid_name(name),
             Self::Checker { a, b, cells } => valid_pixel(*a) && valid_pixel(*b) && grid(cells),
-            Self::Noise { cells, .. } => grid(cells),
+            Self::Noise { cells, .. }
+            | Self::Perlin { cells, .. }
+            | Self::Voronoi { cells, .. }
+            | Self::Cellular { cells, .. } => grid(cells),
+            Self::Ridged { cells, octaves, .. } => grid(cells) && (1..=5).contains(octaves),
             Self::Frame { scale, offset } => valid_value(*scale) && valid_value(*offset),
-            Self::Mix { factor, .. } => (0.0..=1.0).contains(factor),
-            Self::Normal { strength, .. } => (0.0..=100.0).contains(strength),
+            Self::Mix { factor, .. } | Self::Weathering { amount: factor, .. } => {
+                (0.0..=1.0).contains(factor)
+            }
+            Self::Normal { strength, .. } | Self::Curvature { strength, .. } => {
+                (0.0..=100.0).contains(strength)
+            }
+            Self::Warp { amount, .. } | Self::SlopeBlur { amount, .. } => {
+                (0.0..=0.5).contains(amount)
+            }
+            Self::DirectionalBlur { angle, amount, .. } => {
+                (0.0..=1.0).contains(angle) && (0.0..=0.5).contains(amount)
+            }
+            Self::Levels {
+                low, high, gamma, ..
+            } => {
+                (0.0..=1.0).contains(low)
+                    && (0.0..=1.0).contains(high)
+                    && low < high
+                    && (0.05..=10.0).contains(gamma)
+            }
+            Self::GradientMap { low, high, .. } => valid_pixel(*low) && valid_pixel(*high),
             _ => true,
         }
     }
@@ -136,9 +269,10 @@ impl fmt::Display for GraphError {
 
 impl std::error::Error for GraphError {}
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Program {
     graph: MaterialGraph,
+    portable_sbs: Option<Vec<u8>>,
     index: BTreeMap<NodeId, usize>,
     order: Vec<NodeId>,
 }
@@ -150,6 +284,7 @@ impl MaterialGraph {
         }
         let mut program = Program {
             graph: self,
+            portable_sbs: None,
             index: BTreeMap::new(),
             order: Vec::new(),
         };
@@ -182,6 +317,10 @@ impl MaterialGraph {
 }
 
 impl Program {
+    pub fn graph(&self) -> &MaterialGraph {
+        &self.graph
+    }
+
     pub fn outputs(&self) -> impl Iterator<Item = &str> {
         self.graph.outputs.keys().map(String::as_str)
     }

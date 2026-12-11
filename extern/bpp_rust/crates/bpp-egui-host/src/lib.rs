@@ -2,6 +2,7 @@
 
 mod frame;
 mod input;
+pub mod matgraph;
 pub mod paint;
 mod vulkan;
 

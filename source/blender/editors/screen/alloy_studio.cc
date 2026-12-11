@@ -112,7 +112,7 @@ ARegion *region_for_context(const bContext *C, BppEguiRegion &r_kind)
       break;
     case SPACE_NODE: {
       const SpaceNode *snode = CTX_wm_space_node(C);
-      if (!snode || StringRef(snode->tree_idname) != "ShaderNodeTree") {
+      if (!snode || !ELEM(StringRef(snode->tree_idname), "ShaderNodeTree", "AlloyTextureGraphTree")) {
         return nullptr;
       }
       r_kind = BppEguiRegion_MaterialCanvas;

@@ -410,7 +410,7 @@ _tools = tuple(
     })
     for space, mode in (('VIEW_3D', 'PAINT_TEXTURE'), ('IMAGE_EDITOR', 'PAINT'))
     for key, label, icon in TOOL_ITEMS
-) if _alloy is not None else ()
+) if _alloy is not None and not bpy.app.background else ()
 
 
 def register_runtime():

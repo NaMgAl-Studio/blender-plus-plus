@@ -18,7 +18,8 @@ _CHANNELS = dict(zip(
     ("basecolor", "metallic", "roughness", "normal", "height", "emission", "opacity", "orm", "ambientocclusion"),
     (*alloy_paint.CHANNELS, "orm", "ambient_occlusion"),
 ))
-_CHANNELS.update({"diffuse": "base_color", "emissive": "emission", "alpha": "opacity", "ao": "ambient_occlusion"})
+_CHANNELS.update({"diffuse": "base_color", "emissive": "emission", "alpha": "opacity", "ao": "ambient_occlusion",
+                  "displacement": "displacement"})
 
 
 def _socket(sockets, identifier):
@@ -58,7 +59,7 @@ def _remove_node(tree, node):
         bpy.data.node_groups.remove(group)
 
 
-def _populate(group, uv_map, images, use_ao):
+def _populate(group, uv_map, images, use_ao, use_displacement):
     uv = group.nodes.new('ShaderNodeUVMap')
     uv.uv_map = uv_map
     uv.location = (-650, 0)
@@ -129,10 +130,14 @@ def _populate(group, uv_map, images, use_ao):
         add('Normal', 'NodeSocketVector', normal)
     if "emission" in sources:
         add('Emission Strength', 'NodeSocketFloat', None, default=1.0)
+    if use_displacement and "displacement" in sources:
+        displacement = group.nodes.new('ShaderNodeDisplacement')
+        group.links.new(sources["displacement"], _socket(displacement.inputs, 'Height'))
+        add('Displacement', 'NodeSocketVector', _socket(displacement.outputs, 'Displacement'))
     return identifiers
 
 
-def bind(material, mesh, uv_map, images, *, node_name="", use_ao=False):
+def bind(material, mesh, uv_map, images, *, node_name="", use_ao=False, use_displacement=False):
     """Install a managed PBR group, preserving links from other nodes.
 
     Call from an UNDO operator. Returns the new node and the identifiers of protected inputs.
@@ -149,11 +154,17 @@ def bind(material, mesh, uv_map, images, *, node_name="", use_ao=False):
     node = None
     old_links = []
     try:
-        sockets = _populate(group, uv_map, images, use_ao)
+        sockets = _populate(group, uv_map, images, use_ao, use_displacement)
         skipped = []
         edits = []
         for name, source in sockets.items():
-            target = _socket(shader.inputs, name)
+            if name == "Displacement":
+                output = tree.get_output_node('ALL')
+                if output is None:
+                    raise ValueError("An active Material Output is required for displacement")
+                target = _socket(output.inputs, name)
+            else:
+                target = _socket(shader.inputs, name)
             previous = next(iter(target.links), None)
             if name == "Emission Strength" and previous is None and target.default_value != 0.0:
                 continue

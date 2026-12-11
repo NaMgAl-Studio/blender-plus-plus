@@ -1,9 +1,9 @@
 use crate::{GraphError, MAX_GRAPH_BYTES, MaterialGraph, Node, NodeId, Operation, Pixel, Program};
 use roxmltree::{Document, Node as Xml, ParsingOptions};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::io::{Cursor, Read};
-use zip::ZipArchive;
+use std::io::{Cursor, Read, Write};
+use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackageFormat {
@@ -16,12 +16,14 @@ pub fn read_package(format: PackageFormat, bytes: &[u8]) -> Result<Program, Grap
     if bytes.len() > MAX_GRAPH_BYTES {
         return Err(GraphError::Limit);
     }
-    let graph = match format {
-        PackageFormat::AlloyJson => serde_json::from_slice(bytes).map_err(invalid)?,
-        PackageFormat::Sbs => read_sbs(bytes)?,
-        PackageFormat::Mcmat => read_sbs(&read_mcmat(bytes)?)?,
+    let (graph, portable_sbs) = match format {
+        PackageFormat::AlloyJson => (serde_json::from_slice(bytes).map_err(invalid)?, None),
+        PackageFormat::Sbs => (read_sbs(bytes)?, Some(bytes.to_vec())),
+        PackageFormat::Mcmat => read_mcmat(bytes)?,
     };
-    graph.compile()
+    let mut program = graph.compile()?;
+    program.portable_sbs = portable_sbs;
+    Ok(program)
 }
 
 fn invalid(detail: impl ToString) -> GraphError {
@@ -35,19 +37,53 @@ fn unsupported(node: Option<NodeId>, detail: impl ToString) -> GraphError {
     }
 }
 
-fn read_mcmat(bytes: &[u8]) -> Result<Vec<u8>, GraphError> {
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Marker {
-        version: u32,
-    }
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Marker {
+    version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    encoding: Option<String>,
+}
 
+/// The Alloy extension stores procedural nodes that have no equivalent SBS filter.
+pub fn write_package(program: &Program) -> Result<Vec<u8>, GraphError> {
+    let (entry, payload, encoding) = match &program.portable_sbs {
+        Some(source) => ("source.sbs", source.clone(), None),
+        None => (
+            "graph.json",
+            serde_json::to_vec(program.graph()).map_err(invalid)?,
+            Some("alloy-texture-graph-v1".into()),
+        ),
+    };
+    let manifest = serde_json::to_vec(&Marker {
+        version: 3,
+        encoding,
+    })
+    .map_err(invalid)?;
+    if payload.len() + manifest.len() > MAX_GRAPH_BYTES {
+        return Err(GraphError::Limit);
+    }
+    let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for (name, bytes) in [("material.json", &manifest), (entry, &payload)] {
+        archive.start_file(name, options).map_err(invalid)?;
+        archive.write_all(bytes).map_err(invalid)?;
+    }
+    let bytes = archive.finish().map_err(invalid)?.into_inner();
+    if bytes.len() > MAX_GRAPH_BYTES {
+        return Err(GraphError::Limit);
+    }
+    Ok(bytes)
+}
+
+fn read_mcmat(bytes: &[u8]) -> Result<(MaterialGraph, Option<Vec<u8>>), GraphError> {
     let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(invalid)?;
     if zip.len() > 32 {
         return Err(GraphError::Limit);
     }
     let mut marker = None;
     let mut source = None;
+    let mut graph = None;
     let mut remaining = MAX_GRAPH_BYTES;
     for i in 0..zip.len() {
         let member = zip.by_index(i).map_err(invalid)?;
@@ -61,6 +97,7 @@ fn read_mcmat(bytes: &[u8]) -> Result<Vec<u8>, GraphError> {
         let (target, limit) = match name.as_ref() {
             "material.json" => (&mut marker, 1024),
             "source.sbs" => (&mut source, remaining),
+            "graph.json" => (&mut graph, remaining),
             name if name.starts_with("resources/") => {
                 return Err(unsupported(
                     None,
@@ -98,7 +135,16 @@ fn read_mcmat(bytes: &[u8]) -> Result<Vec<u8>, GraphError> {
             format!("MCMAT version {}", marker.version),
         ));
     }
-    source.ok_or_else(|| invalid("missing source.sbs"))
+    match (marker.encoding.as_deref(), graph, source) {
+        (None, None, Some(source)) => Ok((read_sbs(&source)?, Some(source))),
+        (Some("alloy-texture-graph-v1"), Some(graph), None) => {
+            Ok((serde_json::from_slice(&graph).map_err(invalid)?, None))
+        }
+        (None | Some("alloy-texture-graph-v1"), _, _) => {
+            Err(invalid("missing or ambiguous material graph payload"))
+        }
+        (Some(encoding), _, _) => Err(unsupported(None, format!("MCMAT encoding {encoding}"))),
+    }
 }
 
 fn children<'a, 'input>(
@@ -346,8 +392,6 @@ fn uniform(id: NodeId, filter: Xml<'_, '_>) -> Result<Pixel, GraphError> {
 mod tests {
     use super::*;
     use crate::{CookCache, Request, Role};
-    use std::io::Write;
-    use zip::write::SimpleFileOptions;
 
     const SBS: &str = r#"<package><content><graph>
       <identifier v="Surface"/><graphOutputs><graphoutput><uid v="1"/><identifier v="baseColor"/></graphoutput></graphOutputs>
@@ -364,7 +408,7 @@ mod tests {
       </compNodes></graph></content></package>"#;
 
     fn archive(version: u32, entry: &str, source: &[u8]) -> Vec<u8> {
-        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
         let opts =
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         zip.start_file("material.json", opts).unwrap();
@@ -376,7 +420,10 @@ mod tests {
 
     #[test]
     fn cooks_a_portable_sbs_graph_through_both_readers() {
-        let packed = archive(3, "source.sbs", SBS.as_bytes());
+        let source = read_package(PackageFormat::Sbs, SBS.as_bytes()).unwrap();
+        let packed = write_package(&source).unwrap();
+        let reopened = read_package(PackageFormat::Mcmat, &packed).unwrap();
+        assert_eq!(reopened.portable_sbs.as_deref(), Some(SBS.as_bytes()));
         let req = Request {
             output: "baseColor".into(),
             tile: 1002,
@@ -426,5 +473,20 @@ mod tests {
             read_package(PackageFormat::Sbs, wrong_socket.as_bytes()),
             Err(GraphError::Format(_))
         ));
+    }
+
+    #[test]
+    fn alloy_mcmat_preserves_procedural_nodes_and_channel_links() {
+        let program = read_package(
+            PackageFormat::AlloyJson,
+            br#"{"tileable":true,"nodes":[
+                {"id":8,"op":{"kind":"ridged","cells":[8,6],"seed":17,"octaves":4}},
+                {"id":9,"op":{"kind":"normal","source":8,"strength":1.5}}],
+                "outputs":{"height":8,"normal":9}}"#,
+        )
+        .unwrap();
+        let bytes = write_package(&program).unwrap();
+        let previous = read_package(PackageFormat::Mcmat, &bytes).unwrap();
+        assert_eq!(previous.graph(), program.graph());
     }
 }

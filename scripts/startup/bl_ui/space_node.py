@@ -15,7 +15,7 @@ from bpy.app.translations import (
     contexts as i18n_contexts,
 )
 from bl_ui import anim, node_add_menu
-from .space_alloy_studio import draw_studio_toggle
+from .space_alloy_material import draw_graph_header, graph
 from bl_ui.utils import PresetPanel
 from bl_ui.properties_grease_pencil_common import (
     AnnotationDataPanel,
@@ -54,6 +54,9 @@ class NODE_HT_header(Header):
         is_compositor = snode.tree_type == 'CompositorNodeTree'
 
         layout.template_header()
+        if snode.tree_type == graph.TREE_TYPE:
+            draw_graph_header(context, layout)
+            return
 
         # Now expanded via the `ui_type`.
         # layout.prop(snode, "tree_type", text="")
@@ -61,7 +64,6 @@ class NODE_HT_header(Header):
         display_pin = True
         if snode.tree_type == 'ShaderNodeTree':
             layout.prop(snode, "shader_type", text="")
-            draw_studio_toggle(layout, "Texture Graph")
 
             ob = context.object
             if snode.shader_type == 'OBJECT' and ob:

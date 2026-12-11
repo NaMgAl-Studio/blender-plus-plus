@@ -85,6 +85,13 @@ typedef enum BppEguiStatus {
   BppEguiStatus_Limit = 4,
 } BppEguiStatus;
 
+typedef enum BppMaterialJobState {
+  BppMaterialJobState_Running,
+  BppMaterialJobState_Ready,
+  BppMaterialJobState_Cancelled,
+  BppMaterialJobState_Failed,
+} BppMaterialJobState;
+
 typedef enum BppPaintStatus {
   BppPaintStatus_Ok,
   BppPaintStatus_NoChange,
@@ -168,6 +175,8 @@ typedef struct BppFsrProvider BppFsrProvider;
 typedef struct BppInferenceModel BppInferenceModel;
 
 typedef struct BppMaterialCooker BppMaterialCooker;
+
+typedef struct BppMaterialJob BppMaterialJob;
 
 typedef struct BppSyncClient BppSyncClient;
 
@@ -353,6 +362,13 @@ typedef struct BppMaterialImage {
   uint32_t height;
   bool non_color;
 } BppMaterialImage;
+
+typedef struct BppMaterialJobPoll {
+  enum BppMaterialJobState state;
+  uint32_t completed;
+  uint32_t total;
+  struct BppBytes pixels;
+} BppMaterialJobPoll;
 
 typedef struct BppPaintRect {
   uint32_t x;
@@ -824,6 +840,22 @@ void bpp_ffi_material_close(struct BppMaterialCooker *cooker);
 struct BppBytes bpp_ffi_material_outputs(const struct BppMaterialCooker *cooker);
 
 /**
+ * Borrow the normalized graph JSON owned by the cooker.
+ *
+ * # Safety
+ * A non-null cooker is live and no mutating call may run concurrently.
+ */
+struct BppBytes bpp_ffi_material_graph(const struct BppMaterialCooker *cooker);
+
+/**
+ * Export an Alloy MCMAT archive. The byte view lasts until the next export, preview or close.
+ *
+ * # Safety
+ * A non-null cooker is live and exclusive; optional error storage is writable.
+ */
+struct BppBytes bpp_ffi_material_package(struct BppMaterialCooker *cooker, uint8_t *error);
+
+/**
  * Cook one full tile; the byte view contains native-endian float RGBA until the next cook/close.
  *
  * # Safety
@@ -836,6 +868,50 @@ struct BppBytes bpp_ffi_material_cook(struct BppMaterialCooker *cooker,
                                       const struct BppMaterialImage *images,
                                       size_t image_count,
                                       uint8_t *error);
+
+/**
+ * Cook compact RGB thumbnails for every node. View expires at the next preview/export/close.
+ *
+ * # Safety
+ * Same input, output and exclusivity guarantees as material_cook.
+ */
+struct BppBytes bpp_ffi_material_previews(struct BppMaterialCooker *cooker,
+                                          struct BppMaterialRequest request,
+                                          const struct BppMaterialImage *images,
+                                          size_t image_count,
+                                          uint8_t *error);
+
+/**
+ * Queue a bounded CPU tile cook. No worker holds a pointer into Blender.
+ *
+ * # Safety
+ * Same input and error requirements as material_cook. Caller owns the job and closes it once.
+ */
+struct BppMaterialJob *bpp_ffi_material_job_start(const struct BppMaterialCooker *cooker,
+                                                  struct BppMaterialRequest request,
+                                                  const struct BppMaterialImage *images,
+                                                  size_t image_count,
+                                                  uint8_t *error);
+
+/**
+ * Poll progress without waiting. Completed pixels are borrowed until job closure.
+ *
+ * # Safety
+ * The job is live and exclusive; optional error storage is writable.
+ */
+struct BppMaterialJobPoll bpp_ffi_material_job_poll(struct BppMaterialJob *job, uint8_t *error);
+
+/**
+ * # Safety
+ * A non-null pointer must be a live job.
+ */
+void bpp_ffi_material_job_cancel(const struct BppMaterialJob *job);
+
+/**
+ * # Safety
+ * Caller consumes a non-null job handle exactly once and no calls are pending.
+ */
+void bpp_ffi_material_job_close(struct BppMaterialJob *job);
 
 /**
  * # Safety

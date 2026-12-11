@@ -5,6 +5,7 @@ use std::ptr;
 use std::slice;
 
 use ::egui::{Event, ImeEvent, Key, Modifiers, MouseWheelUnit, PointerButton, TextureId};
+use bpp_egui_host::matgraph::{GraphEditor, GraphModel};
 use bpp_egui_host::paint::{PaintInspector, PaintModel};
 use bpp_egui_host::{BorrowedVulkan, EguiRegionHost, Frame, FrameGeometry, HostError, InputEvent};
 
@@ -217,6 +218,8 @@ pub struct BppEguiHost {
     input_sample: String,
     paint: PaintInspector,
     paint_model: Option<PaintModel>,
+    graph: GraphEditor,
+    graph_model: Option<GraphModel>,
     command: Vec<u8>,
 }
 
@@ -294,6 +297,8 @@ pub unsafe extern "C" fn bpp_ffi_egui_open(
         input_sample: String::new(),
         paint: PaintInspector::default(),
         paint_model: None,
+        graph: GraphEditor::default(),
+        graph_model: None,
         command: Vec::new(),
     }));
     BppEguiStatus::Ready
@@ -322,6 +327,13 @@ pub unsafe extern "C" fn bpp_ffi_egui_set_model(
         BppEguiRegion::PaintInspector => match serde_json::from_slice::<PaintModel>(data) {
             Ok(model) if model.layers.len() <= 32 && model.sets.len() <= 16 => {
                 host.paint_model = Some(model);
+                BppEguiStatus::Ready
+            }
+            _ => BppEguiStatus::Invalid,
+        },
+        BppEguiRegion::MaterialCanvas => match serde_json::from_slice::<GraphModel>(data) {
+            Ok(model) if model.valid() => {
+                host.graph_model = Some(model);
                 BppEguiStatus::Ready
             }
             _ => BppEguiStatus::Invalid,
@@ -498,6 +510,19 @@ pub unsafe extern "C" fn bpp_ffi_egui_frame(
             ::egui::CentralPanel::default().frame(panel).show(ui, |ui| {
                 if let Some(model) = &host.paint_model {
                     if let Some(action) = host.paint.show(ui, model)
+                        && host.command.is_empty()
+                    {
+                        host.command = serde_json::json!({
+                            "material": model.material, "object": model.object,
+                            "revision": model.revision, "action": action,
+                        })
+                        .to_string()
+                        .into_bytes();
+                    }
+                    return;
+                }
+                if let Some(model) = &host.graph_model {
+                    if let Some(action) = host.graph.show(ui, model)
                         && host.command.is_empty()
                     {
                         host.command = serde_json::json!({
