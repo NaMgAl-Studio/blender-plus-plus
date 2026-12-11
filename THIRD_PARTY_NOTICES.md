@@ -32,6 +32,15 @@ notices, including those in [`release/license/`](release/license/) and [`NOTICE`
 - Dōri (`triadwoozie/douri`): First-party reference for the `bpp-updater` staged
   multi-directory update architecture and `bpp-bridge` live-sync protocol.
 
+## egui studio UI fonts
+
+The studio host enables egui's default fonts through `epaint_default_fonts` (`0.38.0`).
+The dependency supplies the unmodified
+[Hack](https://docs.rs/crate/epaint_default_fonts/0.38.0/source/fonts/Hack-Regular.txt)
+and [Ubuntu Light](https://docs.rs/crate/epaint_default_fonts/0.38.0/source/fonts/UFL.txt)
+typefaces and an [MIT-licensed icon subset](https://docs.rs/crate/epaint_default_fonts/0.38.0/source/fonts/emoji-icon-font-mit-license.txt).
+No ArtCraft or Craft Fonts assets are used for these UI labels.
+
 ## Neural Deformable Optimizer and pretrained weights
 
 - Original authors: Jingyu Zhou, Chenyang Zhou, Junjie Cao, Miles Macklin, and

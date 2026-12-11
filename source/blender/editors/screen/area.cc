@@ -519,7 +519,9 @@ void ED_region_do_draw(bContext *C, ARegion *region)
   }
 #ifdef WITH_ALLOY_STUDIO
   else if (ED_alloy_studio_region_draw(C, region)) {
-    /* An opt-in studio replaces only this region's contents. */
+    /* Native layout ran before the studio drew. Do not leave invisible controls hittable. */
+    ui::blocklist_free(C, region);
+    ui::panel_category_clear_all(region);
   }
 #endif
   else if (at->draw) {

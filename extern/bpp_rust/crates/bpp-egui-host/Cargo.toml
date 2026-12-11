@@ -14,7 +14,7 @@ ash.workspace = true
 bpp-fonts = { path = "../bpp-fonts" }
 bpp-theme.workspace = true
 bpp-vse = { path = "../bpp-vse" }
-egui.workspace = true
+egui = { workspace = true, features = ["default_fonts"] }
 image = { workspace = true, optional = true }
 resvg = { workspace = true, optional = true }
 serde.workspace = true

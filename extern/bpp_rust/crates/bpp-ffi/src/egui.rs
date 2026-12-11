@@ -795,6 +795,12 @@ mod tests {
             assert_eq!(first.status, BppEguiStatus::Ready);
             assert!(first.vertex_count > 0);
             assert_eq!(first.texture_update_count, 2);
+            let context = (*host).ui.context();
+            let heading = ::egui::FontId::proportional(16.0);
+            assert!(
+                context.fonts_mut(|fonts| fonts.has_glyphs(&heading, "Texture Sets")),
+                "Studio labels must rasterize real glyphs, not missing-font boxes"
+            );
             let mut update = std::mem::MaybeUninit::uninit();
             for i in 0..first.texture_update_count {
                 assert_eq!(

@@ -151,6 +151,7 @@ class AlloyPaintTest(unittest.TestCase):
 
 
 def test_vulkan_paint_workspace():
+    """Run in the Vulkan GUI with --enable-event-simulate."""
     import tempfile
     import time
     import traceback
@@ -163,16 +164,53 @@ def test_vulkan_paint_workspace():
     test = AlloyPaintTest()
     test.set_up_studio()
     window = bpy.context.window
+    viewport = next(area for area in window.screen.areas if area.type == 'VIEW_3D')
+    with bpy.context.temp_override(window=window, area=viewport):
+        assert bpy.ops.object.mode_set(mode='TEXTURE_PAINT') == {'FINISHED'}
+    viewport.spaces.active.show_region_ui = True
     bpy.context.preferences.view.show_splash = False
-    assert bpy.ops.screen.alloy_paint_workspace() == {'FINISHED'}
     deadline = time.monotonic() + 25
-    phase = "setup"
-    waiting_for = "Texture Paint"
+    phase = "native_sidebar"
+    waiting_for = "native panel category"
+    native_category = None
 
     def step():
-        nonlocal phase, waiting_for
+        nonlocal phase, waiting_for, native_category
         try:
             assert time.monotonic() < deadline, f"Paint workspace timed out during {phase}: {waiting_for}"
+            if phase in {"native_sidebar", "hosted_sidebar", "restore_sidebar", "workspace_start"}:
+                sidebar = next(region for region in viewport.regions if region.type == 'UI')
+                with bpy.context.temp_override(window=window, area=viewport, region=sidebar):
+                    if phase == "native_sidebar":
+                        native_category = sidebar.active_panel_category
+                        if not native_category or sidebar.width < 30 or sidebar.height < 100:
+                            return 0.1
+                        assert _alloy.studio_region_state() is False
+                        assert bpy.ops.screen.alloy_studio_toggle() == {'FINISHED'}
+                        phase = "hosted_sidebar"
+                    elif phase == "hosted_sidebar":
+                        assert _alloy.studio_region_state() is True
+                        # Click the hosted canvas and the former native tab gutter.
+                        for dx, dy in ((sidebar.width // 2, sidebar.height // 2),
+                                       (sidebar.width - 15, sidebar.height - 50)):
+                            x, y = sidebar.x + dx, sidebar.y + dy
+                            window.event_simulate(type='MOUSEMOVE', value='NOTHING', x=x, y=y)
+                            window.event_simulate(type='LEFTMOUSE', value='PRESS', x=x, y=y)
+                            window.event_simulate(type='LEFTMOUSE', value='RELEASE', x=x, y=y)
+                            window.event_simulate(type='WHEELDOWNMOUSE', value='PRESS', x=x, y=y)
+                        phase = "restore_sidebar"
+                    elif phase == "restore_sidebar":
+                        assert _alloy.studio_region_state() is True
+                        assert bpy.ops.screen.alloy_studio_toggle() == {'FINISHED'}
+                        phase = "workspace_start"
+                    else:
+                        assert _alloy.studio_region_state() is False
+                        assert viewport.spaces.active.show_region_ui
+                        assert sidebar.active_panel_category == native_category
+                        assert bpy.ops.screen.alloy_paint_workspace() == {'FINISHED'}
+                        phase = "setup"
+                        waiting_for = "Texture Paint"
+                return 0.25
             if window.workspace.name != "Texture Paint":
                 return 0.1
             areas = {area.type: area for area in window.screen.areas}

@@ -1678,7 +1678,8 @@ static int panel_category_show_active_tab(const bContext &C, ARegion *region, co
   BLI_assert(BKE_regiontype_uses_category_tabs(region->runtime->type));
 
   const View2D *v2d = &region->v2d;
-  const Block *block = region->runtime->block_name_map.lookup_as(panel_category_tabs_block_name);
+  const Block *block = region->runtime->block_name_map.lookup_default_as(
+      panel_category_tabs_block_name, nullptr);
   if (!block) {
     return WM_UI_HANDLER_BREAK;
   }
@@ -2513,14 +2514,14 @@ static bool panel_categories_tab_is_mouse_over(ARegion *region, const wmEvent *e
   const bool is_left = RGN_ALIGN_ENUM_FROM_MASK(region->alignment) != RGN_ALIGN_RIGHT;
 
   const View2D *v2d = &region->v2d;
-  int ymin = region->overlap ? region->v2d.mask.ymax : region->v2d.mask.ymin;
+  int ymin = v2d->mask.ymin;
   if (region->overlap) {
-    if (const Block *block = region->runtime->block_name_map.lookup_as(
-            panel_category_tabs_block_name);
-        block && !block->buttons_ptrs.is_empty())
-    {
-      ymin = std::max(region->v2d.mask.ymin, int(block->buttons_ptrs.last()->rect.ymin));
+    const Block *block = region->runtime->block_name_map.lookup_default_as(
+        panel_category_tabs_block_name, nullptr);
+    if (!block || block->buttons_ptrs.is_empty()) {
+      return false;
     }
+    ymin = std::max(ymin, int(block->buttons_ptrs.last()->rect.ymin));
   }
   const rcti rect = {
       .xmin = is_left ? v2d->mask.xmin + 3 : (v2d->mask.xmax - category_tabs_width),
